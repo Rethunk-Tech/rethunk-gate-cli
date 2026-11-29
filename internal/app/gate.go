@@ -167,6 +167,10 @@ type options struct {
 	trust bool
 	// noLoadWait skips the wait for a quiet machine before each gate.
 	noLoadWait bool
+	// maxLoad and maxLoadWait are the config's max-load and max-load-wait;
+	// zero takes the default. See loadwait.go.
+	maxLoad     float64
+	maxLoadWait time.Duration
 
 	// isolate gives every gate a throwaway HOME and no global git config,
 	// so a push catches what CI rejects instead of passing on what this

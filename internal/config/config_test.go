@@ -414,6 +414,33 @@ func TestLockScope(t *testing.T) {
 	qt.Check(t, qt.ErrorMatches(err, `(?s).*lock\.scope wants.*`))
 }
 
+func TestLoadWaitSettings(t *testing.T) {
+	home := isolate(t)
+	root := t.TempDir()
+	for _, tc := range []struct {
+		file    string
+		load    float64
+		wait    time.Duration
+		refusal string
+	}{
+		{file: "max-load = 32\nmax-load-wait = \"30m\"\n", load: 32, wait: 30 * time.Minute},
+		{file: "max-load = 12.5\n", load: 12.5},
+		{file: "max-load = 0\n", refusal: "max-load wants a load average above 0"},
+		{file: "max-load-wait = \"0\"\n", refusal: "max-load-wait wants a duration above 0"},
+		{file: "max-load-wait = \"soon\"\n", refusal: "max-load-wait wants a duration"},
+	} {
+		testutil.Write(t, home, "gate/config.toml", tc.file)
+		cfg, err := Load(root)
+		if tc.refusal != "" {
+			qt.Check(t, qt.ErrorMatches(err, `(?s).*`+tc.refusal+`.*`), qt.Commentf("%q", tc.file))
+			continue
+		}
+		qt.Assert(t, qt.IsNil(err), qt.Commentf("%q", tc.file))
+		qt.Check(t, qt.Equals(cfg.MaxLoad, tc.load), qt.Commentf("%q", tc.file))
+		qt.Check(t, qt.Equals(cfg.MaxLoadWait, tc.wait), qt.Commentf("%q", tc.file))
+	}
+}
+
 // jobs, fail-fast, trusted-orgs and lock.scope are the run-wide keys a nearer
 // file replaces whole, including a deliberate false or empty list: merging
 // would leave a user-level default the project turned off.

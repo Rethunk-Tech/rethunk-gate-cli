@@ -107,9 +107,11 @@ Flags:
   --trust       run a bare or role gate in a repo that has no .gate.toml and
                 whose origin is not a trusted org (installs run dependency
                 scripts); orgs: trusted-orgs in ~/.config/gate/config.toml
-  --no-load-wait  run gates without first waiting (up to 2m) while the
-                1-minute loadavg exceeds 3x the CPU count (GATE_MAX_LOAD sets
-                it), then one "waited for load" line (also GATE_NO_LOAD_WAIT=1)
+  --no-load-wait  run gates without first waiting (up to 2m, then running
+                anyway) while the 1-minute loadavg exceeds 3x the CPU count,
+                then one "waited for load" line (also GATE_NO_LOAD_WAIT=1;
+                max-load / max-load-wait in ~/.config/gate/config.toml, or
+                GATE_MAX_LOAD / GATE_MAX_LOAD_WAIT, change the two)
   --isolate     give every gate a throwaway HOME, no global git config, and no
                 XDG directories, as CI has; on by itself inside a pre-push hook
                 (also .gate.toml: isolate = false for one gate)
@@ -619,7 +621,7 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 		// config files and the gates stay those of a detected run.
 		wrapped := wrappedConfig(dir)
 		configured.LockScope = wrapped.LockScope
-		st.applyMemory(wrapped)
+		st.applyLimits(wrapped)
 	}
 
 	st.prepareGates(&project, roles)
@@ -1124,15 +1126,17 @@ func (st *runState) applyConfig(cfg config.Config, roles []string) {
 	if cfg.HasFailFast && !st.failFastSet {
 		opts.failFast = cfg.FailFast
 	}
-	st.applyMemory(cfg)
+	st.applyLimits(cfg)
 }
 
-// applyMemory takes [limits] memory unless --mem was given.
-func (st *runState) applyMemory(cfg config.Config) {
+// applyLimits takes [limits] memory unless --mem was given, and the load
+// wait's max-load and max-load-wait.
+func (st *runState) applyLimits(cfg config.Config) {
 	if cfg.HasMemory && !st.memSet {
 		st.opts.memory = cfg.Memory
 	}
 	st.opts.memExplicit = st.memSet || cfg.HasMemory
+	st.opts.maxLoad, st.opts.maxLoadWait = cfg.MaxLoad, cfg.MaxLoadWait
 }
 
 func missingRoles(roles []string, gates []gateSpec) []string {

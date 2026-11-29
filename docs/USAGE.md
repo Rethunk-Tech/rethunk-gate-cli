@@ -168,8 +168,12 @@ the child's output:
 
 Before the first gate, while the 1-minute loadavg exceeds 3 x the CPU count,
 gate waits (polled each second, at most 2m per run) and prints one
-`gate: waited T for load (L/N)` line to stderr. `GATE_MAX_LOAD=<load>` sets the
-ceiling absolutely. `--no-load-wait` or `GATE_NO_LOAD_WAIT=1` skips it. Linux only: no `/proc/loadavg`, no wait.
+`gate: waited T for load (L > MAX)` line to stderr, `L` the load that held it.
+When the bound runs out the run goes ahead and the line ends `, running anyway`.
+Top-level `max-load = 32` and `max-load-wait = "30m"` (in
+`~/.config/gate/config.toml`, or `.gate.toml`) set the ceiling absolutely and
+the bound; `GATE_MAX_LOAD=<load>` and `GATE_MAX_LOAD_WAIT=<duration>` beat
+both. `--no-load-wait` or `GATE_NO_LOAD_WAIT=1` skips it. Linux only: no `/proc/loadavg`, no wait.
 
 ### Isolation: `--isolate`
 
@@ -472,7 +476,7 @@ MDBOOK_VERSION = "0.4"
 ```
 
 Gate keys: `run`, `serial`, `needs`, `timeout`, `dir`, `env`, `allow-failure`, `e2e`, `isolate`.
-Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `trusted-orgs` ([`--trust`](#--trust)), `[detect] exclude`, `[lock] scope` ([`Concurrent runs`](#concurrent-runs)), `[limits] memory` ([Memory cap](#memory-cap)), `[quick] gates` ([`gate quick`](#gate-quick)). `run` is a shell string (`sh` / `cmd`). It runs under `sh -c` without `-e`, so in a multi-line `run` only the last command's status counts: guard earlier lines with `|| exit 1`, or start the string with `set -e`.
+Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `trusted-orgs` ([`--trust`](#--trust)), `max-load`, `max-load-wait` ([Load wait](#load-wait)), `[detect] exclude`, `[lock] scope` ([`Concurrent runs`](#concurrent-runs)), `[limits] memory` ([Memory cap](#memory-cap)), `[quick] gates` ([`gate quick`](#gate-quick)). `run` is a shell string (`sh` / `cmd`). It runs under `sh -c` without `-e`, so in a multi-line `run` only the last command's status counts: guard earlier lines with `|| exit 1`, or start the string with `set -e`.
 `timeout` is the same grammar as `--timeout` (`5m`, `90s`, `1m30s`, `0`).
 `jobs` is an integer >= 1 (no cap when absent, unless the 1-minute loadavg
 exceeds nproc, then nproc/2). `fail-fast` is a bool

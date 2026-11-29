@@ -139,6 +139,12 @@ type Config struct {
 	// repository; empty means per worktree.
 	LockScope string
 
+	// MaxLoad is the 1-minute loadavg above which a run waits before its
+	// first gate, and MaxLoadWait the longest it waits. Zero takes the app
+	// default (3 x the CPU count, 2m).
+	MaxLoad     float64
+	MaxLoadWait time.Duration
+
 	// Exclude names directories detection found that the project does not
 	// want gated: patterns for the name of a nested or CI-run gate (its
 	// directory), layered user file first. See Excluded.
@@ -179,12 +185,14 @@ var DefaultTrustedOrgs = []string{
 // `workdir` or `continue-on-error` is refused as an unknown key by
 // DisallowUnknownFields, the same as any typo, rather than silently accepted.
 type File struct {
-	Budget     *string   `toml:"budget"`
-	FuzzBudget *string   `toml:"fuzz-budget"`
-	Jobs       *int      `toml:"jobs"`
-	FailFast   *bool     `toml:"fail-fast"`
-	Trusted    *[]string `toml:"trusted-orgs"`
-	Detect     struct {
+	Budget      *string   `toml:"budget"`
+	FuzzBudget  *string   `toml:"fuzz-budget"`
+	Jobs        *int      `toml:"jobs"`
+	FailFast    *bool     `toml:"fail-fast"`
+	Trusted     *[]string `toml:"trusted-orgs"`
+	MaxLoad     *float64  `toml:"max-load"`
+	MaxLoadWait *string   `toml:"max-load-wait"`
+	Detect      struct {
 		Exclude []string `toml:"exclude"`
 	} `toml:"detect"`
 	Lock struct {
@@ -408,6 +416,30 @@ func (c *Config) merge(path string, data []byte) error {
 	return nil
 }
 
+// mergeLoadWait layers max-load and max-load-wait and returns the ones it
+// refused.
+func (c *Config) mergeLoadWait(f File) (unusable []string) {
+	if f.MaxLoad != nil {
+		if *f.MaxLoad <= 0 {
+			unusable = append(unusable, fmt.Sprintf("max-load wants a load average above 0, got %g", *f.MaxLoad))
+		} else {
+			c.MaxLoad = *f.MaxLoad
+		}
+	}
+	if f.MaxLoadWait != nil {
+		d, err := ParseTimeout(*f.MaxLoadWait)
+		switch {
+		case err != nil:
+			unusable = append(unusable, fmt.Sprintf("max-load-wait %v", err))
+		case d == 0:
+			unusable = append(unusable, fmt.Sprintf("max-load-wait wants a duration above 0, got %q", *f.MaxLoadWait))
+		default:
+			c.MaxLoadWait = d
+		}
+	}
+	return unusable
+}
+
 // mergeSettings layers the run-wide keys and returns the ones it refused.
 func (c *Config) mergeSettings(f File) (unusable []string) {
 	// Same parse as a gate's timeout, and the same refusal for a value that
@@ -449,6 +481,8 @@ func (c *Config) mergeSettings(f File) (unusable []string) {
 	if f.FailFast != nil {
 		c.FailFast, c.HasFailFast = *f.FailFast, true
 	}
+
+	unusable = append(unusable, c.mergeLoadWait(f)...)
 
 	if f.Limits.Memory != nil {
 		s, err := ParseMemory(*f.Limits.Memory)

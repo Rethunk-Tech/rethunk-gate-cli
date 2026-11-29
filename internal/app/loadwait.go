@@ -11,25 +11,44 @@ import (
 )
 
 const (
-	// loadWaitBound is the longest a run waits for the machine to quiet down.
-	// Past it the gate runs anyway: a host that never idles must not hang the run.
+	// loadWaitBound is the default longest a run waits for the machine to
+	// quiet down. Past it the gate runs anyway: a host that never idles must
+	// not hang the run.
 	loadWaitBound = 2 * time.Minute
 	loadWaitPoll  = time.Second
 	// loadWaitOffEnv disables the wait when set to anything non-empty.
 	loadWaitOffEnv = "GATE_NO_LOAD_WAIT"
 	// loadMaxEnv sets the wait ceiling as an absolute 1-minute load average.
 	loadMaxEnv = "GATE_MAX_LOAD"
+	// loadBoundEnv sets the longest wait, as a duration.
+	loadBoundEnv = "GATE_MAX_LOAD_WAIT"
 	// loadCeilingPerCPU is the default ceiling per CPU: a box runs gates fine
 	// well past load == nproc, and waiting at nproc stalls every run.
 	loadCeilingPerCPU = 3
 )
 
-// loadCeiling is the load above which a run waits.
-func loadCeiling(cpus int) float64 {
+// loadCeiling is the load above which a run waits: GATE_MAX_LOAD, else the
+// configured max-load, else loadCeilingPerCPU per CPU.
+func loadCeiling(configured float64, cpus int) float64 {
 	if v, err := strconv.ParseFloat(os.Getenv(loadMaxEnv), 64); err == nil && v > 0 {
 		return v
 	}
+	if configured > 0 {
+		return configured
+	}
 	return float64(cpus * loadCeilingPerCPU)
+}
+
+// loadBound is the longest a run waits: GATE_MAX_LOAD_WAIT, else the
+// configured max-load-wait, else loadWaitBound.
+func loadBound(configured time.Duration) time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(loadBoundEnv)); err == nil && d > 0 {
+		return d
+	}
+	if configured > 0 {
+		return configured
+	}
+	return loadWaitBound
 }
 
 // overloaded is the decision: the 1-minute load average exceeds the CPU count.
@@ -58,6 +77,7 @@ type loadWaiter struct {
 	read   func() (float64, int)
 	poll   time.Duration
 	bound  time.Duration
+	max    float64
 	once   sync.Once
 	waited time.Duration
 }
@@ -66,7 +86,7 @@ func newLoadWaiter(opts options, stderr io.Writer) *loadWaiter {
 	if opts.noLoadWait || os.Getenv(loadWaitOffEnv) != "" {
 		return nil
 	}
-	return &loadWaiter{stderr: stderr, read: systemLoad, poll: loadWaitPoll, bound: loadWaitBound}
+	return &loadWaiter{stderr: stderr, read: systemLoad, poll: loadWaitPoll, bound: loadBound(opts.maxLoadWait), max: opts.maxLoad}
 }
 
 // wait holds the whole run back once, before its first gate: the first caller
@@ -99,14 +119,19 @@ func waitedNote(d time.Duration) string {
 
 func (w *loadWaiter) poll1(ctx context.Context) time.Duration {
 	start := time.Now()
-	var load float64
-	var cpus int
+	var ceiling float64
+	first, gaveUp := -1.0, false
 	for {
-		load, cpus = w.read()
-		if cpus <= 0 || load <= loadCeiling(cpus) {
+		load, cpus := w.read()
+		ceiling = loadCeiling(w.max, cpus)
+		if first < 0 {
+			first = load
+		}
+		if cpus <= 0 || load <= ceiling {
 			break
 		}
 		if time.Since(start) >= w.bound {
+			gaveUp = true
 			break
 		}
 		select {
@@ -117,7 +142,11 @@ func (w *loadWaiter) poll1(ctx context.Context) time.Duration {
 	}
 	elapsed := time.Since(start)
 	if elapsed >= w.poll {
-		fmt.Fprintf(w.stderr, "gate: waited %s for load (%.1f/%d)\n", elapsed.Round(time.Second), load, cpus)
+		anyway := ""
+		if gaveUp {
+			anyway = ", running anyway"
+		}
+		fmt.Fprintf(w.stderr, "gate: waited %s for load (%.1f > %g)%s\n", elapsed.Round(time.Second), first, ceiling, anyway)
 	}
 	return elapsed
 }
