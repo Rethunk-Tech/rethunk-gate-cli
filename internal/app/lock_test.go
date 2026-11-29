@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,7 +55,7 @@ func TestConcurrentRunsSerializeAndShareTheResult(t *testing.T) {
 
 	qt.Check(t, qt.Equals(firstCode, Success))
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.StringContains(stderr, "gate: waiting for the gate already running here (pid "))
+	qt.Check(t, qt.StringContains(stderr, "for another gate in "+lockRepo(lockKey(t.Context(), root, ""))+" (pid "+strconv.Itoa(os.Getpid())+")"))
 	qt.Check(t, qt.StringContains(stdout, "gate: ok (unchanged since "))
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 1))
 }
@@ -76,14 +77,19 @@ func TestForceStillWaitsForTheLock(t *testing.T) {
 	qt.Check(t, qt.Equals(<-done, Success))
 }
 
-func TestWorktreesDoNotShareALock(t *testing.T) {
-	root := lockTestRepo(t, "true")
+func TestWorktreeScopeKeepsWorktreesApart(t *testing.T) {
+	t.Setenv(activeRootsVar, "")
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
+	testutil.Write(t, root, ".gate.toml", "[lock]\nscope = \"worktree\"\n\n[gates.g0]\nrun = \"true\"\n")
+	committedRepo(t, root)
 	other := filepath.Join(t.TempDir(), "wt")
 	cmd := exec.CommandContext(t.Context(), "git", "-C", root, "worktree", "add", "--quiet", "--detach", other) //nolint:gosec // fixed git argv in a test
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("git worktree: %v: %s", err, out)
 	}
-	release := holdLock(t, t.Context(), root)
+	release, ok := acquireWorkspaceLock(t.Context(), root, "worktree", &bytes.Buffer{})
+	qt.Assert(t, qt.IsTrue(ok))
 	defer release()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -91,7 +97,65 @@ func TestWorktreesDoNotShareALock(t *testing.T) {
 	var stderr bytes.Buffer
 	code := Run(ctx, "v", []string{"-C", other}, &bytes.Buffer{}, &stderr)
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr.String()))
-	qt.Check(t, qt.IsFalse(strings.Contains(stderr.String(), "waiting")))
+	qt.Check(t, qt.IsFalse(strings.Contains(stderr.String(), "for another gate")))
+}
+
+// Two full runs in two worktrees of one repository take turns: the second
+// reports whose run it waited for, and its gate starts only after the first
+// one's finished.
+func TestFullRunsInTwoWorktreesTakeTurns(t *testing.T) {
+	events := filepath.Join(t.TempDir(), "events")
+	release := filepath.Join(t.TempDir(), "release")
+	root := lockTestRepo(t, "echo start >> "+events+"; while [ ! -f "+release+" ]; do sleep 0.01; done; echo end >> "+events)
+	other := filepath.Join(t.TempDir(), "other")
+	out, err := exec.CommandContext(t.Context(), "git", "-C", root, "worktree", "add", "--quiet", "--detach", other).CombinedOutput() //nolint:gosec // test fixture paths
+	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
+	blocked := make(chan struct{})
+	prev := onLockWait
+	onLockWait = func() { close(blocked) }
+	t.Cleanup(func() { onLockWait = prev })
+
+	var wg sync.WaitGroup
+	var firstCode Code
+	wg.Go(func() { _, _, firstCode = runGateTest(t, "-C", root) })
+	waitFor(t, events)
+	var stderr string
+	var code Code
+	// --force: the second run would otherwise reuse the first one's pass.
+	wg.Go(func() { _, stderr, code = runGateTest(t, "-C", other, "--force") })
+	<-blocked
+	qt.Assert(t, qt.IsNil(os.WriteFile(release, []byte("x"), 0o600)))
+	wg.Wait()
+
+	qt.Check(t, qt.Equals(firstCode, Success))
+	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.Matches(stderr, `(?s).*gate: waited \d+s for another gate in `+regexp.QuoteMeta(lockRepo(lockKey(t.Context(), root, "")))+` \(pid `+strconv.Itoa(os.Getpid())+`\)\n.*`))
+	data, err := os.ReadFile(events) //nolint:gosec // the test's own file
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(string(data), "start\nend\nstart\nend\n"), qt.Commentf("the two runs' gates overlapped"))
+}
+
+func TestNoLockSkipsTheLock(t *testing.T) {
+	for _, tc := range []struct {
+		name, env string
+		args      []string
+	}{
+		{"flag", "", []string{"--no-lock"}},
+		{"env", "1", nil},
+		{"wrapped command without [lock] scope", "", []string{"--", "true"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := lockTestRepo(t, "true")
+			t.Setenv(noLockEnv, tc.env)
+			release := holdLock(t, t.Context(), root)
+			defer release()
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			var stderr bytes.Buffer
+			code := Run(ctx, "v", append([]string{"-C", root}, tc.args...), &bytes.Buffer{}, &stderr)
+			qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr.String()))
+		})
+	}
 }
 
 func TestWrappedCommandTakesTheConfiguredRepoLock(t *testing.T) {
@@ -139,7 +203,7 @@ func TestReadOnlyCommandsTakeNoLock(t *testing.T) {
 	for _, args := range [][]string{{"--list"}, {"--version"}, {"doctor"}} {
 		var stderr bytes.Buffer
 		Run(t.Context(), "v", append([]string{"-C", root}, args...), &bytes.Buffer{}, &stderr)
-		qt.Check(t, qt.IsFalse(strings.Contains(stderr.String(), "waiting")), qt.Commentf("%v", args))
+		qt.Check(t, qt.IsFalse(strings.Contains(stderr.String(), "for another gate")), qt.Commentf("%v", args))
 	}
 }
 
@@ -222,7 +286,7 @@ func TestLockKeyWithoutPathFormatStillKeysTheWorktree(t *testing.T) {
 	qt.Assert(t, qt.IsNil(os.Mkdir(sub, 0o750)))
 
 	ctx := t.Context()
-	qt.Check(t, qt.Equals(lockKey(ctx, sub, ""), lockKey(ctx, root, "")),
+	qt.Check(t, qt.Equals(lockKey(ctx, sub, "worktree"), lockKey(ctx, root, "worktree")),
 		qt.Commentf("a subdirectory keyed separately when git lacked --path-format"))
 	qt.Check(t, qt.Equals(lockKey(ctx, sub, "repo"), lockKey(ctx, root, "repo")),
 		qt.Commentf("repo scope keyed separately when git lacked --path-format"))
@@ -287,23 +351,25 @@ func TestPruneDoesNotRemoveAHeldReplacement(t *testing.T) {
 	qt.Check(t, qt.IsNil(err), qt.Commentf("the held lock file was unlinked"))
 }
 
-// Under scope "repo" two worktrees of one repository share a lock, where the
-// default scope gives each its own.
+// The default scope and "repo" are the repository's: two worktrees of one
+// repository share a lock.
 func TestRepoScopeSerialisesTwoWorktrees(t *testing.T) {
 	root := lockTestRepo(t, "true")
 	other := filepath.Join(t.TempDir(), "other")
 	out, err := exec.CommandContext(t.Context(), "git", "-C", root, "worktree", "add", "--quiet", "--detach", other).CombinedOutput() //nolint:gosec // test fixture paths
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
-	release, ok := acquireWorkspaceLock(t.Context(), root, "repo", &bytes.Buffer{})
-	qt.Assert(t, qt.IsTrue(ok))
-	defer release()
+	for _, scope := range []string{"", "repo"} {
+		release, ok := acquireWorkspaceLock(t.Context(), root, scope, &bytes.Buffer{})
+		qt.Assert(t, qt.IsTrue(ok))
 
-	// Keyed first, so the bounded wait below only ever waits on the flock.
-	qt.Assert(t, qt.Equals(lockKey(t.Context(), other, "repo"), lockKey(t.Context(), root, "repo")))
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
-	_, ok = acquireWorkspaceLock(ctx, other, "repo", &bytes.Buffer{})
-	qt.Check(t, qt.IsFalse(ok), qt.Commentf("a second worktree ran under the repo lock"))
+		// Keyed first, so the bounded wait below only ever waits on the flock.
+		qt.Assert(t, qt.Equals(lockKey(t.Context(), other, scope), lockKey(t.Context(), root, scope)))
+		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		_, ok = acquireWorkspaceLock(ctx, other, scope, &bytes.Buffer{})
+		cancel()
+		release()
+		qt.Check(t, qt.IsFalse(ok), qt.Commentf("scope %q: a second worktree ran under the repo lock", scope))
+	}
 }
 
 // A waiter that won the flock on a file pruneLocks then unlinked holds a lock
@@ -320,25 +386,22 @@ func TestAcquireReopensALockFileUnlinkedUnderIt(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsTrue(locked))
 
-	var stderr syncBuffer
+	blocked := make(chan struct{})
+	prev := onLockWait
+	onLockWait = func() { close(blocked) }
+	t.Cleanup(func() { onLockWait = prev })
 	type result struct {
 		release func()
 		ok      bool
 	}
 	done := make(chan result, 1)
 	go func() {
-		release, ok := acquireWorkspaceLock(t.Context(), root, "", &stderr)
+		release, ok := acquireWorkspaceLock(t.Context(), root, "", &bytes.Buffer{})
 		done <- result{release, ok}
 	}()
-	// The waiter announces itself once it has opened the old file and failed
-	// to lock it; only then is the unlink what it must notice.
-	for !strings.Contains(stderr.String(), "waiting") {
-		select {
-		case <-t.Context().Done():
-			t.Fatal("the waiter never started waiting")
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
+	// The waiter reports itself blocked once it has opened the old file and
+	// failed to lock it; only then is the unlink what it must notice.
+	<-blocked
 	qt.Assert(t, qt.IsNil(os.Remove(path)))
 	_ = holder.Close()
 
@@ -348,22 +411,4 @@ func TestAcquireReopensALockFileUnlinkedUnderIt(t *testing.T) {
 	data, err := os.ReadFile(path) //nolint:gosec // the lock path
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("the winner holds an unlinked file"))
 	qt.Check(t, qt.StringContains(string(data), strconv.Itoa(os.Getpid())))
-}
-
-// syncBuffer is a writer the test can read while another goroutine writes.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }

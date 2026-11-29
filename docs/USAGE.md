@@ -676,15 +676,20 @@ the run) is reported `killed: memory cap <SIZE>`, not `FAIL exit 137`.
 
 ## Concurrent runs
 
-One run at a time per workspace, the git worktree root (separate worktrees of
-one repo are separate workspaces; outside git, the directory). A bare run,
-`gate run <role>` and a wrapped command all take an exclusive lock under the
-user cache dir (`gate/locks/`, keyed by a hash of the path). A second run
-prints one line to stderr and waits:
+One run at a time per repository: the lock is keyed on its common git dir, so
+every worktree of one repo shares it (outside git, the directory). A bare run,
+`gate run <role>` and `gate quick` take an exclusive flock under the user cache
+dir (`gate/locks/`, keyed by a hash of the path). A second run waits, then
+prints one line to stderr:
 
 ```text
-gate: waiting for the gate already running here (pid 4242, started 14:03:07)
+gate: waited 41s for another gate in /src/repo (pid 4242)
 ```
+
+The lock comes before the [load wait](#load-wait), so gates queued behind it
+do not all start at once when the load drops. A wrapped command (`gate --
+CMD`) takes no lock unless `.gate.toml` sets `[lock] scope`: a focused test
+must not queue behind a full gate. `--no-lock` or `GATE_NO_LOCK=1` skips it.
 
 It then takes the normal path: if the tree and gate set are unchanged it
 returns the first run's result (`gate: ok (unchanged since ...)`), otherwise it
@@ -695,9 +700,10 @@ its holder dies, so a stale file never blocks. A run started by another gate
 (`GATE_ACTIVE_ROOTS` set) takes no lock, since its parent holds one. Off unix
 the lock is a no-op.
 
-`[lock] scope = "repo"` in `.gate.toml` keys the lock on the repository's
-common git dir instead, serialising every worktree of it; use it when the tests
-share one resource such as a local database. Default is `"worktree"`.
+`[lock] scope = "worktree"` in `.gate.toml` keys the lock on the git worktree
+root instead, so separate worktrees run at once. `"repo"` is the default, and
+setting it also locks wrapped commands; use it when the tests share one
+resource such as a local database.
 
 ## Interrupting a run
 

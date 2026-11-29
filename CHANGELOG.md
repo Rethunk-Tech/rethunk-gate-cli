@@ -6,6 +6,10 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The run lock is the repository's by default (its common git dir), so gates in two worktrees of one repo take turns; `[lock] scope = "worktree"` keeps the old per-worktree lock. A wrapped command (`gate -- CMD`) takes no lock unless `[lock] scope` is set. A waiting run prints one `waited Ns for another gate in <repo> (pid P)` line once it has the lock. `--no-lock` / `GATE_NO_LOCK=1` skips it.
+
 ### Added
 
 - `gate doctor` and `gate fix` pin to the newest tag repo-ops has proven (else the newest published `vX.Y`), resolved once a day with its commit SHA; offline they keep the built-in tag.

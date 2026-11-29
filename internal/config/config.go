@@ -135,8 +135,9 @@ type Config struct {
 	FailFast    bool
 	HasFailFast bool
 
-	// LockScope is "repo" to serialise runs across every worktree of one
-	// repository; empty means per worktree.
+	// LockScope is "worktree" to give each worktree its own lock; empty or
+	// "repo" serialises runs across every worktree of one repository. Set at
+	// all, it also locks a wrapped command.
 	LockScope string
 
 	// MaxLoad is the 1-minute loadavg above which a run waits before its

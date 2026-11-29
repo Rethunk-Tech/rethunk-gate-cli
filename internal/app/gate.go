@@ -167,6 +167,8 @@ type options struct {
 	trust bool
 	// noLoadWait skips the wait for a quiet machine before each gate.
 	noLoadWait bool
+	// noLock skips the repository lock a bare or role run takes. See lock.go.
+	noLock bool
 	// maxLoad and maxLoadWait are the config's max-load and max-load-wait;
 	// zero takes the default. See loadwait.go.
 	maxLoad     float64

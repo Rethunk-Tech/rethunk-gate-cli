@@ -19,12 +19,20 @@ import (
 // interrupted by a context. A var so the suite can shorten it.
 var lockPoll = 100 * time.Millisecond
 
-// lockKey names what a run is exclusive over: the git worktree root, or the
-// repository's common git dir for scope "repo". Outside git it is dir itself.
+// noLockEnv skips the lock, like --no-lock, when set to anything non-empty.
+const noLockEnv = "GATE_NO_LOCK"
+
+// onLockWait runs once when a run first finds its lock held; the suite uses
+// it to know a waiter is blocked.
+var onLockWait = func() {}
+
+// lockKey names what a run is exclusive over: the repository's common git
+// dir, so every worktree of one repo shares it, or the git worktree root for
+// scope "worktree". Outside git it is dir itself.
 func lockKey(ctx context.Context, dir, scope string) string {
-	flag := "--show-toplevel"
-	if scope == "repo" {
-		flag = "--git-common-dir"
+	flag := "--git-common-dir"
+	if scope == "worktree" {
+		flag = "--show-toplevel"
 	}
 	key := dir
 	if out, ok := gitLockPath(ctx, dir, "--path-format=absolute", flag); ok {
@@ -97,7 +105,8 @@ func acquireWorkspaceLock(ctx context.Context, dir, scope string, stderr io.Writ
 		return func() {}, true
 	}
 	var f *os.File
-	announced := false
+	var waitStart time.Time
+	holder := ""
 open:
 	for {
 		f, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // path is built from the user cache dir and a hash
@@ -113,9 +122,9 @@ open:
 			if locked {
 				break
 			}
-			if !announced {
-				announced = true
-				fmt.Fprintln(stderr, "gate: waiting for the gate already running here"+holderNote(f))
+			if waitStart.IsZero() {
+				waitStart, holder = time.Now(), holderNote(f)
+				onLockWait()
 			}
 			select {
 			case <-ctx.Done():
@@ -133,10 +142,22 @@ open:
 	}
 	_ = f.Truncate(0)
 	_, _ = f.WriteAt([]byte(fmt.Sprintf("%d %d\n", os.Getpid(), time.Now().Unix())), 0)
+	if !waitStart.IsZero() {
+		fmt.Fprintf(stderr, "gate: waited %s for another gate in %s%s\n", time.Since(waitStart).Round(time.Second), lockRepo(own), holder)
+	}
 	return func() { _ = f.Close() }, true
 }
 
-// holderNote reads "pid N, started HH:MM:SS" from the lock file, or nothing.
+// lockRepo names a lock key for a person: the worktree a common dir `.git`
+// sits in, else the key itself.
+func lockRepo(key string) string {
+	if filepath.Base(key) == ".git" {
+		return filepath.Dir(key)
+	}
+	return key
+}
+
+// holderNote reads " (pid N)" from the lock file, or nothing.
 func holderNote(f *os.File) string {
 	buf := make([]byte, 64)
 	n, _ := f.ReadAt(buf, 0)
@@ -144,11 +165,10 @@ func holderNote(f *os.File) string {
 	if len(fields) != 2 {
 		return ""
 	}
-	secs, err := strconv.ParseInt(fields[1], 10, 64)
-	if err != nil {
+	if _, err := strconv.Atoi(fields[0]); err != nil {
 		return ""
 	}
-	return fmt.Sprintf(" (pid %s, started %s)", fields[0], time.Unix(secs, 0).Format("15:04:05"))
+	return fmt.Sprintf(" (pid %s)", fields[0])
 }
 
 // linked reports whether f is still the file at path.

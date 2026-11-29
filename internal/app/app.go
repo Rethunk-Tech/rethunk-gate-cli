@@ -112,6 +112,8 @@ Flags:
                 then one "waited for load" line (also GATE_NO_LOAD_WAIT=1;
                 max-load / max-load-wait in ~/.config/gate/config.toml, or
                 GATE_MAX_LOAD / GATE_MAX_LOAD_WAIT, change the two)
+  --no-lock     do not wait for another bare or role gate in this repository
+                (any worktree) to finish first (also GATE_NO_LOCK=1)
   --isolate     give every gate a throwaway HOME, no global git config, and no
                 XDG directories, as CI has; on by itself inside a pre-push hook
                 (also .gate.toml: isolate = false for one gate)
@@ -246,6 +248,7 @@ func (st *runState) defineFlags(flags *flag.FlagSet) {
 	flags.BoolVar(&opts.profile, "profile", false, "")
 	flags.BoolVar(&opts.forceCache, "force-cache", false, "")
 	flags.BoolVar(&opts.noLoadWait, "no-load-wait", false, "")
+	flags.BoolVar(&opts.noLock, "no-lock", false, "")
 	flags.BoolVar(&st.isolate, "isolate", false, "")
 	flags.BoolVar(&st.noIsolate, "no-isolate", false, "")
 	flags.BoolVar(&opts.failed, "failed", false, "")
@@ -646,7 +649,11 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	// the child and the parent's temp dir leaked.
 	scopeRun(opts.memory, opts.memExplicit)
 
-	release, code, done := st.lockAndSkip(ctx, dir, project, configured, len(command) == 0 && len(roles) == 0, stdout, stderr)
+	// A wrapped command is a focused run and must not queue behind a full
+	// gate; it takes the lock only where .gate.toml sets [lock] scope,
+	// which is a project saying its runs share a resource.
+	lock := (detected || configured.LockScope != "") && !st.opts.noLock && os.Getenv(noLockEnv) == ""
+	release, code, done := st.lockAndSkip(ctx, dir, project, configured, lock, len(command) == 0 && len(roles) == 0, stdout, stderr)
 	if done {
 		return code
 	}
@@ -663,15 +670,18 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	return runGates(ctx, *opts, stdout, stderr)
 }
 
-// lockAndSkip takes the workspace lock, then answers from the stored result
-// when a bare run's tree is unchanged since the pass. done means the run ends
-// with code and the lock is already released.
-func (st *runState) lockAndSkip(ctx context.Context, dir string, project detect.Project, cfg config.Config, bare bool, stdout, stderr io.Writer) (release func(), code Code, done bool) {
+// lockAndSkip takes the workspace lock when lock is set, then answers from
+// the stored result when a bare run's tree is unchanged since the pass. done
+// means the run ends with code and the lock is already released.
+func (st *runState) lockAndSkip(ctx context.Context, dir string, project detect.Project, cfg config.Config, lock, bare bool, stdout, stderr io.Writer) (release func(), code Code, done bool) {
 	lockDir := project.Root
 	if lockDir == "" {
 		lockDir = dir
 	}
-	release, ok := acquireWorkspaceLock(ctx, lockDir, cfg.LockScope, stderr)
+	release, ok := func() {}, true
+	if lock {
+		release, ok = acquireWorkspaceLock(ctx, lockDir, cfg.LockScope, stderr)
+	}
 	if !ok {
 		return nil, Interrupted, true
 	}
