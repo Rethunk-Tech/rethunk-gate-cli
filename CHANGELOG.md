@@ -15,6 +15,7 @@ Notable changes to `gate`. The format follows
 - `gate doctor` and `gate fix` pin to the newest tag repo-ops has proven (else the newest published `vX.Y`), resolved once a day with its commit SHA; offline they keep the built-in tag.
 - `gate --failed` on a stale record prints the failing gate names as a `gate run ...` command.
 - A `--mem` or `[limits] memory` larger than an enclosing cap says the enclosing cap is lower.
+- A bare run in a clean tree reuses a fresh full pass of the same HEAD from another worktree of the repository, when everything the pass was keyed on matches apart from the root's path, writes it as this root's record, and prints `gate: reused the pass from <other root> for <short sha>`. A removed worktree's pass still counts.
 - `max-load` and `max-load-wait` in `~/.config/gate/config.toml` (or `GATE_MAX_LOAD_WAIT`) set the load wait's ceiling and bound; defaults are unchanged. The wait line names the load and ceiling, `(L > MAX)`, and ends `, running anyway` when the bound ran out.
 
 ### Fixed

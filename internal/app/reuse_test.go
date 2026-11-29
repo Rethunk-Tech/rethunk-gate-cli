@@ -1,0 +1,100 @@
+package app
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/go-quicktest/qt"
+
+	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
+)
+
+// gitIn runs git in dir under a config that cannot reach the developer's own.
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...) //nolint:gosec // fixed git operations on a test repository
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Skipf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// reuseRepo is unchangedSkipRepo plus a second worktree of it at the same HEAD.
+func reuseRepo(t *testing.T) (root, other, marker string) {
+	t.Helper()
+	root, marker = unchangedSkipRepo(t)
+	other = filepath.Join(t.TempDir(), "other")
+	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
+	return root, other, marker
+}
+
+// A clean pass in one worktree stands in for the same HEAD in another, even
+// once the worktree that ran it is gone, and becomes that root's own record.
+func TestCleanPassIsReusedAcrossWorktrees(t *testing.T) {
+	root, other, marker := reuseRepo(t)
+	head := gitIn(t, root, "rev-parse", "HEAD")
+	_, stderr, code := runGateTest(t, "-C", other)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	from := stored.Canonical(other)
+	gitIn(t, root, "worktree", "remove", "--force", other)
+
+	stdout, stderr, code := runGateTest(t, "-C", root)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.StringContains(stdout, "gate: reused the pass from "+from+" for "+head[:7]+"\n"))
+	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 1), qt.Commentf("the reused pass ran again"))
+
+	rec := readRecord(t, root)
+	qt.Check(t, qt.Equals(rec.Root, stored.Canonical(root)))
+	qt.Check(t, qt.Equals(rec.Head, head))
+	_, stderr, code = runGateTest(t, "-C", root, "record")
+	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout, _, _ = runGateTest(t, "-C", root)
+	qt.Check(t, qt.StringContains(stdout, "gate: ok (unchanged since "))
+}
+
+func TestPassFromAnotherWorktreeIsNotReused(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first []string
+		// before runs between the run in the other worktree and the root's.
+		before func(t *testing.T, other, root string)
+		second []string
+	}{
+		{name: "dirty tree", before: func(t *testing.T, _, root string) {
+			qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(root, "new.txt"), []byte("x"), 0o600)))
+		}},
+		{name: "another head", before: func(t *testing.T, _, root string) {
+			gitIn(t, root, "commit", "--quiet", "--allow-empty", "-m", "second")
+		}},
+		{name: "build env differs", before: func(t *testing.T, _, _ string) {
+			t.Setenv("GOFLAGS", "-tags=other")
+		}},
+		{name: "partial pass", first: []string{"run", "g0"}},
+		{name: "failed pass", before: func(t *testing.T, other, _ string) {
+			path, ok := repoPassPath(t.Context(), other)
+			qt.Assert(t, qt.IsTrue(ok))
+			rec, err := readRecordAt(path)
+			qt.Assert(t, qt.IsNil(err))
+			rec.Exit = 1
+			qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
+		}},
+		{name: "force", second: []string{"--force"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, other, marker := reuseRepo(t)
+			runGateTest(t, append([]string{"-C", other}, tc.first...)...)
+			if tc.before != nil {
+				tc.before(t, other, root)
+			}
+			before := markerHits(t, marker, "ran")
+			stdout, stderr, _ := runGateTest(t, append([]string{"-C", root}, tc.second...)...)
+			qt.Check(t, qt.IsFalse(strings.Contains(stdout, "reused the pass")), qt.Commentf("stdout = %q", stdout))
+			qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), before+1), qt.Commentf("stderr = %q", stderr))
+		})
+	}
+}

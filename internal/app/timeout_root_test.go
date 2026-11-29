@@ -56,7 +56,7 @@ func TestSaveRecordKeepsCachedPassesOutOfTheDurationHistory(t *testing.T) {
 		{spec: hit, started: true, elapsed: 20 * time.Millisecond, cache: cacheVerdict{cached: 1, total: 1}},
 		{spec: cold, started: true, elapsed: 3 * time.Second},
 	}
-	saveRecord(io.Discard, options{root: root}, results, stored.State{OK: true, Head: "h"}, "fp", time.Now(), time.Second, 0, Success)
+	saveRecord(t.Context(), io.Discard, options{root: root}, results, stored.State{OK: true, Head: "h"}, "fp", "", time.Now(), time.Second, 0, Success)
 
 	history := stored.LoadDurations(root)
 	qt.Check(t, qt.HasLen(history[cold.short()], 1))

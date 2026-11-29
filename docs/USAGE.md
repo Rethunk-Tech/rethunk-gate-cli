@@ -45,6 +45,17 @@ the tree hash misses them), and these environment variables: `GOFLAGS`,
 declares in `.gate.toml`, and the limit each gate runs under (`--timeout`, a
 `.gate.toml` `timeout`, or `off`). A change to any of them runs the gates.
 
+A clean tree also takes the pass of another worktree of the same repository:
+a full, clean, exit-0 run of this HEAD younger than 10 minutes, of the same
+gates, whose keys above match this root's once the root's own path is taken
+out of them. That pass becomes this root's record (so `gate record` is fresh)
+and the run prints `gate: reused the pass from <other root> for <short sha>`.
+Each repository keeps its newest such pass per project under
+`$XDG_STATE_HOME/gate/repos/`, keyed by the common git dir and the project's
+path in the worktree, so it outlives a removed worktree. This is what lets
+`rgit land --branch`, which gates the branch worktree and then fast-forwards
+main to that commit, skip gating main again.
+
 `--list` shows the decision and runs nothing. `--json` is the same listing for
 a program: `"schema": 1`, then each gate's `name`, resolved `argv`, `display`,
 `source`, `shadows`, `group`; plus `root`, `config`, `notes`, `warnings`. Gates

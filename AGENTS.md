@@ -128,7 +128,9 @@ first failure in declaration order, or first non-allowed one.
 ## State
 
 One result record per root (`record.go`;
-[docs/USAGE.md](docs/USAGE.md#result-record)). `gate record` exits 0 only while
+[docs/USAGE.md](docs/USAGE.md#result-record)), plus each repository's newest
+clean full pass per project, which another worktree at that HEAD reuses only
+when its root-free fingerprint matches (`repoPassPath`). `gate record` exits 0 only while
 schema, head, and status still match and the run exited 0. `status` hashes
 raw `diff-index`, `diff-files`, `ls-files`, and each changed file's bytes
 (including skip-worktree and assume-unchanged, which `diff-files` hides),

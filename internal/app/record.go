@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -71,6 +72,9 @@ type record struct {
 	// allow-failure, so a changed command (in an ignored .gate.toml or the
 	// user config) or a different limit is not mistaken for the same run.
 	Fingerprint string `json:"fingerprint,omitempty"`
+	// PortableFingerprint is Fingerprint with the root's path taken out, so
+	// another worktree of the repository can tell this pass is its own.
+	PortableFingerprint string `json:"portable_fingerprint,omitempty"`
 
 	// LoadWaitMs is how long the run waited for the machine to quiet down
 	// before its first gate; the budget judges wall time minus this.
@@ -87,6 +91,10 @@ func writeRecord(rec record) error {
 	if err != nil {
 		return err
 	}
+	return writeRecordAt(path, rec)
+}
+
+func writeRecordAt(path string, rec record) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -267,32 +275,87 @@ func runRecord(ctx context.Context, dir string, asJSON bool, stdout, stderr io.W
 const unchangedAge = 10 * time.Minute
 
 // skipUnchanged reports a stored pass that is still true of this tree, so a
-// bare gate does not run again. false means the caller must run.
+// bare gate does not run again: this root's own, else a clean pass of the
+// same HEAD from another worktree of the repository, which then becomes this
+// root's record. false means the caller must run.
 func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Writer) bool {
 	if root == "" || opts.force || opts.e2e || opts.ndjson || opts.forceCache || opts.partial {
 		return false
 	}
-	rec, err := loadRecord(root)
-	if err != nil {
+	canon := stored.Canonical(root)
+	var state stored.State
+	var exact, portable string
+	read := sync.OnceFunc(func() {
+		state = stored.ReadTree(ctx, root)
+		exact, portable = gateFingerprints(ctx, opts)
+	})
+	if rec, err := loadRecord(root); err == nil && rec.Root == canon && standsIn(rec, opts.gates) {
+		read()
+		if fresh, _ := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state); fresh && rec.Fingerprint == exact {
+			if !opts.quiet {
+				fmt.Fprintf(stdout, "gate: ok (unchanged since %s)\n", rec.Finished.Local().Format("15:04:05"))
+			}
+			return true
+		}
+	}
+	path, ok := repoPassPath(ctx, root)
+	if !ok {
 		return false
 	}
-	if rec.Root != stored.Canonical(root) {
+	rec, err := readRecordAt(path)
+	if err != nil || rec.Root == canon || !standsIn(rec, opts.gates) {
 		return false
 	}
-	// A finish time ahead of now means the clock stepped back since the run;
-	// the pass's age is unknowable, so it cannot stand in for a new run.
-	// Checked before the tree is read: neither it nor the gate list needs it.
-	if age := time.Since(rec.Finished); rec.Finished.IsZero() || age < 0 || age >= unchangedAge || !sameRunGates(opts.gates, rec.Gates) {
+	read()
+	if !state.OK || state.Dirty || rec.Head != state.Head || rec.Schema != recordSchema || rec.Dirty || rec.Partial || rec.Exit != 0 ||
+		rec.PortableFingerprint == "" || rec.PortableFingerprint != portable {
 		return false
 	}
-	state := stored.ReadTree(ctx, root)
-	if fresh, _ := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state); !fresh || rec.Fingerprint != gatesFingerprint(ctx, opts) {
+	from := rec.Root
+	rec.Root, rec.Status, rec.Fingerprint = canon, state.Status, exact
+	if writeRecord(rec) != nil {
 		return false
 	}
 	if !opts.quiet {
-		fmt.Fprintf(stdout, "gate: ok (unchanged since %s)\n", rec.Finished.Local().Format("15:04:05"))
+		fmt.Fprintf(stdout, "gate: reused the pass from %s for %s\n", from, rec.Head[:min(7, len(rec.Head))])
 	}
 	return true
+}
+
+// standsIn is whether a pass is recent enough, and of the same gates, to
+// stand in for a new run. A finish time ahead of now means the clock stepped
+// back since the run; the pass's age is unknowable, so it cannot. Checked
+// before the tree is read: neither it nor the gate list needs it.
+func standsIn(rec record, gates []gateSpec) bool {
+	age := time.Since(rec.Finished)
+	return !rec.Finished.IsZero() && age >= 0 && age < unchangedAge && sameRunGates(gates, rec.Gates)
+}
+
+// repoPassPath is where the newest clean full pass of root's project, from
+// any worktree of its repository, is kept: keyed by the common git dir and
+// the project's place in the worktree, under the state dir, so a pass
+// outlives the worktree that ran it.
+func repoPassPath(ctx context.Context, root string) (string, bool) {
+	rel, err := filepath.Rel(lockKey(ctx, root, "worktree"), stored.Canonical(root))
+	if err != nil {
+		return "", false
+	}
+	dir, err := stored.StateDir()
+	if err != nil {
+		return "", false
+	}
+	sum := sha256.Sum256([]byte(lockKey(ctx, root, "repo") + "\x00" + filepath.ToSlash(rel)))
+	return filepath.Join(dir, "gate", "repos", hex.EncodeToString(sum[:])+".json"), true
+}
+
+func readRecordAt(path string) (record, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // a path repoPassPath built under the state dir
+	if err != nil {
+		return record{}, err
+	}
+	var rec record
+	err = json.Unmarshal(data, &rec)
+	return rec, err
 }
 
 func sameRunGates(gates []gateSpec, stored []result) bool {
@@ -481,9 +544,17 @@ func buildEnv() map[string]string {
 // .env files it loads, the build-affecting environment, and the limit the run
 // holds each gate to.
 func gatesFingerprint(ctx context.Context, opts options) string {
+	exact, _ := gateFingerprints(ctx, opts)
+	return exact
+}
+
+// gateFingerprints is gatesFingerprint, and the same hash with every
+// occurrence of the root's path replaced by a NUL (which JSON never writes
+// raw), so two worktrees of one repository with the same inputs agree.
+func gateFingerprints(ctx context.Context, opts options) (exact, portable string) {
 	gates := opts.gates
-	h := sha256.New()
-	enc := json.NewEncoder(h)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
 	for _, g := range gates {
 		// A limit derived from the gate's own history follows the machine's
 		// load, not anything the caller asked for, so it is left out: hashing
@@ -518,7 +589,14 @@ func gatesFingerprint(ctx context.Context, opts options) string {
 	_ = enc.Encode(dotenvFiles(ctx, gates, opts.root))
 	_ = enc.Encode(buildEnv())
 	_ = enc.Encode(opts.memory)
-	return hex.EncodeToString(h.Sum(nil))
+	sum := sha256.Sum256(buf.Bytes())
+	exact = hex.EncodeToString(sum[:])
+	if opts.root == "" {
+		return exact, ""
+	}
+	quoted, _ := json.Marshal(opts.root)
+	sum = sha256.Sum256(bytes.ReplaceAll(buf.Bytes(), quoted[1:len(quoted)-1], []byte{0}))
+	return exact, hex.EncodeToString(sum[:])
 }
 
 func lastFailedName(g result) string {

@@ -564,11 +564,12 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	// as stale afterwards, not as the state the run began on. The fingerprint
 	// is read with it, so both describe what the run started on.
 	var start struct {
-		tree        stored.State
-		fingerprint string
+		tree                  stored.State
+		fingerprint, portable string
 	}
 	if opts.root != "" {
-		start.tree, start.fingerprint = stored.ReadTree(ctx, opts.root), gatesFingerprint(ctx, opts)
+		start.tree = stored.ReadTree(ctx, opts.root)
+		start.fingerprint, start.portable = gateFingerprints(ctx, opts)
 	}
 	sc := groupRun{userStopped: func() bool { return ctx.Err() != nil }, loads: newLoadWaiter(opts, stderr), opts: opts, results: results, stream: stream, needed: resolveNeeds(opts.gates), done: make([]chan struct{}, len(opts.gates))}
 	for i := range sc.done {
@@ -653,7 +654,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	}
 	if opts.root != "" {
 		if start.tree.OK {
-			saveRecord(stderr, opts, results, start.tree, start.fingerprint, started, wall, waited, code)
+			saveRecord(ctx, stderr, opts, results, start.tree, start.fingerprint, start.portable, started, wall, waited, code)
 		} else if start.tree.Unreadable {
 			warnUnreadableTree(stderr, opts)
 		}
@@ -670,11 +671,11 @@ func warnUnreadableTree(stderr io.Writer, opts options) {
 // saveRecord writes the run's result record. Reported, never fatal: the
 // record is a convenience for other tools, and the run's own status is the
 // verdict.
-func saveRecord(stderr io.Writer, opts options, results []gateResult, state stored.State, fingerprint string, started time.Time, wall, waited time.Duration, code Code) {
+func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []gateResult, state stored.State, fingerprint, portable string, started time.Time, wall, waited time.Duration, code Code) {
 	rec := record{
 		Schema: recordSchema, Root: stored.Canonical(opts.root), Head: state.Head, Dirty: state.Dirty, Status: state.Status,
 		Partial: opts.partial || len(opts.partialWhy) > 0, Started: started, Finished: started.Add(wall), Exit: int(code),
-		Fingerprint: fingerprint, LoadWaitMs: waited.Milliseconds(),
+		Fingerprint: fingerprint, PortableFingerprint: portable, LoadWaitMs: waited.Milliseconds(),
 		Gates: make([]result, 0, len(results)),
 	}
 	for _, res := range results {
@@ -683,6 +684,14 @@ func saveRecord(stderr io.Writer, opts options, results []gateResult, state stor
 	if !rec.Partial || code != Success || !freshFullPass(rec.Root, state) {
 		if err := writeRecord(rec); err != nil {
 			fmt.Fprintf(stderr, "gate: cannot write the result record: %v\n", err)
+		}
+	}
+	// Another worktree of the repository at this HEAD may stand on this pass.
+	if !rec.Partial && !rec.Dirty && code == Success {
+		if path, ok := repoPassPath(ctx, opts.root); ok {
+			if err := writeRecordAt(path, rec); err != nil {
+				fmt.Fprintf(stderr, "gate: cannot write the repository's pass: %v\n", err)
+			}
 		}
 	}
 	// Cached passes are skipped: their speed says nothing about a cold run.
