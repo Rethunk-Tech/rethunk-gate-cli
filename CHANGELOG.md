@@ -8,7 +8,8 @@ Notable changes to `gate`. The format follows
 
 ### Changed
 
-- The run lock is the repository's by default (its common git dir), so gates in two worktrees of one repo take turns; `[lock] scope = "worktree"` keeps the old per-worktree lock. A wrapped command (`gate -- CMD`) takes no lock unless `[lock] scope` is set. A waiting run prints one `waited Ns for another gate in <repo> (pid P)` line once it has the lock. `--no-lock` / `GATE_NO_LOCK=1` skips it.
+- The run lock is the repository's by default (its common git dir), so gates in two worktrees of one repo take turns; `[lock] scope = "worktree"` keeps the old per-worktree lock. A wrapped command (`gate -- CMD`) takes no lock unless `[lock] scope` is set. A waiting run prints one `waited Ns for another gate in <repo> (pid P)` line once it has the lock. `--no-lock` / `GATE_NO_LOCK=1` skips it. `gate quick` takes the same lock, so it waits for a full gate in another worktree.
+- `--version`'s `flags and defaults:` line names `max-load`, `max-load-wait` and the lock scope in force (or `load wait off` / `lock off`).
 
 ### Added
 

@@ -295,9 +295,19 @@ func ParseMemory(value string) (string, error) {
 // back to defaults after failing to understand a file the caller wrote is the
 // classic configuration failure, and it is silent.
 func Load(projectRoot string) (Config, error) {
+	return loadFiles(userPath(), filepath.Join(projectRoot, ProjectFile))
+}
+
+// LoadUser reads the user-level config alone, for what holds outside any
+// project.
+func LoadUser() (Config, error) {
+	return loadFiles(userPath())
+}
+
+func loadFiles(paths ...string) (Config, error) {
 	cfg := Config{Gates: map[string]Gate{}}
 
-	for _, path := range []string{userPath(), filepath.Join(projectRoot, ProjectFile)} {
+	for _, path := range paths {
 		if path == "" {
 			continue
 		}

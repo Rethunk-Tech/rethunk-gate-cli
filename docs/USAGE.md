@@ -441,6 +441,11 @@ the changes (not a repository, a `safe.directory` refusal), quick prints why on
 stderr and runs the gates over the whole project. Changes inside initialised
 submodules count too, named from the project root.
 
+Like a bare run, it takes the [repository lock](#concurrent-runs) first, so it
+waits for a bare or role gate running in any worktree of the same repo (one
+`waited Ns for another gate` line). `--no-lock` skips the wait; `[lock] scope
+= "worktree"` limits it to this worktree.
+
 Detection is the project's usual set. `.gate.toml` may name a different list:
 
 ```toml
@@ -735,7 +740,7 @@ When any step failed, the report ends with one line per failure,
 `gate: failed: <name> (gate run <role>) -> <full log path>`, after the summary, so
 `tail -3` names what failed and where.
 
-`--version` prints a `flags and defaults:` line (built-in values and any flags given, not `.gate.toml`) naming timeout, budget, memory cap, log directory, retention.
+`--version` prints a `flags and defaults:` line (built-in values and any flags given, not `.gate.toml`) naming timeout, budget, memory cap, the load wait's `max-load` and `max-load-wait` (or `load wait off`), the lock scope (or `lock off`), log directory, retention. The load wait and lock values also take the environment and `~/.config/gate/config.toml`.
 
 ## Temporary files
 

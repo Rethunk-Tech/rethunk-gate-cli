@@ -584,7 +584,8 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	// `gate --timeout 5m --version` reports 5m instead of the default it
 	// would have printed had it exited on sight.
 	if st.showVersion {
-		writeVersion(stdout, version, st.timeout, st.budget, st.opts.memory)
+		user, _ := config.LoadUser()
+		writeVersion(stdout, version, st.timeout, st.budget, st.opts.memory, describeWaits(st.opts, user))
 		return Success
 	}
 	if code, ok := st.finalizeFlags(stderr); !ok {

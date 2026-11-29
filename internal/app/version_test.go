@@ -7,12 +7,14 @@ import (
 	"time"
 
 	"github.com/go-quicktest/qt"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 )
 
 // version renders the version output for one set of settings.
 func version(ldflags string, timeout, budget time.Duration) string {
 	var out bytes.Buffer
-	writeVersion(&out, ldflags, timeout, budget, defaultMemory)
+	writeVersion(&out, ldflags, timeout, budget, defaultMemory, "max-load 96, max-load-wait 2m0s, lock repo")
 	return out.String()
 }
 
@@ -78,7 +80,7 @@ func TestResolveVersionPrefersLdflagsAndIsNeverEmpty(t *testing.T) {
 func TestVersionNamesLogRetention(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	writeVersion(&out, "v1.2.3", time.Minute, defaultBudget, defaultMemory)
+	writeVersion(&out, "v1.2.3", time.Minute, defaultBudget, defaultMemory, "")
 	qt.Check(t, qt.StringContains(out.String(), "kept 7 days"), qt.Commentf("version = %q", out.String()))
 }
 
@@ -86,6 +88,36 @@ func TestVersionNamesTheMemoryCap(t *testing.T) {
 	t.Parallel()
 	qt.Check(t, qt.StringContains(version("v1.2.3", defaultTimeout, defaultBudget), "memory "+defaultMemory+","))
 	var out bytes.Buffer
-	writeVersion(&out, "v1.2.3", defaultTimeout, defaultBudget, "0")
+	writeVersion(&out, "v1.2.3", defaultTimeout, defaultBudget, "0", "")
 	qt.Check(t, qt.StringContains(out.String(), "memory off,"))
+}
+
+// The load wait and the lock are on the line with the values in force: the
+// flags and environment, then the user config, then the built-in ones.
+func TestVersionNamesTheLoadWaitAndLock(t *testing.T) {
+	t.Setenv(loadMaxEnv, "")
+	t.Setenv(loadBoundEnv, "")
+	t.Setenv(loadWaitOffEnv, "")
+	t.Setenv(noLockEnv, "")
+	user := config.Config{MaxLoad: 32, MaxLoadWait: 30 * time.Minute}
+	for _, c := range []struct {
+		name string
+		opts options
+		user config.Config
+		env  map[string]string
+		want string
+	}{
+		{name: "user config", user: user, want: "max-load 32, max-load-wait 30m0s, lock repo"},
+		{name: "env beats user config", user: user, env: map[string]string{loadMaxEnv: "40", loadBoundEnv: "5m"}, want: "max-load 40, max-load-wait 5m0s, lock repo"},
+		{name: "worktree lock", user: config.Config{LockScope: "worktree"}, want: ", lock worktree"},
+		{name: "flags off", opts: options{noLoadWait: true, noLock: true}, user: user, want: "load wait off, lock off"},
+		{name: "env off", env: map[string]string{loadWaitOffEnv: "1", noLockEnv: "1"}, want: "load wait off, lock off"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			qt.Check(t, qt.StringContains(describeWaits(c.opts, c.user), c.want))
+		})
+	}
 }
