@@ -558,11 +558,14 @@ func gateFingerprints(ctx context.Context, opts options) (exact, portable string
 	for _, g := range gates {
 		// A limit derived from the gate's own history follows the machine's
 		// load, not anything the caller asked for, so it is left out: hashing
-		// it would stop a fresh pass ever standing in for a new run. The same
+		// it would stop a fresh pass ever standing in for a new run. So is the
+		// default a root without that history falls back to, or a new
+		// worktree's pass could never stand in for its main checkout. The same
 		// holds for the fuzz gate's rotation, whose limit follows how many
 		// targets this run's slice holds.
 		timeout := ""
-		if !g.derivedTimeout && g.fingerprintArgv == nil {
+		machineChosen := g.derivedTimeout || (!g.hasTimeout && !opts.timeoutSet && g.timeout == defaultTimeout)
+		if !machineChosen && g.fingerprintArgv == nil {
 			timeout = describeTimeout(g.timeout)
 		}
 		argv := g.argv

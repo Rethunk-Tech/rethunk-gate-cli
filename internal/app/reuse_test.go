@@ -10,6 +10,7 @@ import (
 	"github.com/go-quicktest/qt"
 
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
 // gitIn runs git in dir under a config that cannot reach the developer's own.
@@ -97,4 +98,42 @@ func TestPassFromAnotherWorktreeIsNotReused(t *testing.T) {
 			qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), before+1), qt.Commentf("stderr = %q", stderr))
 		})
 	}
+}
+
+// The landing shape: main has the duration history that derives its limits,
+// the branch's new worktree has none and an install dir git ignores, and main
+// fast-forwards to the worktree's HEAD once the worktree is gone.
+func TestWorktreePassIsReusedByMainAfterAFastForward(t *testing.T) {
+	root, marker := unchangedSkipRepo(t)
+	testutil.Write(t, root, ".gitignore", "node_modules/\n")
+	gitIn(t, root, "add", ".gitignore")
+	gitIn(t, root, "commit", "--quiet", "-m", "ignore installs")
+	testutil.Write(t, root, "node_modules/pkg/index.js", "main\n")
+	_, stderr, code := runGateTest(t, "-C", root)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	slow := map[string]int64{}
+	for _, g := range readRecord(t, root).Gates {
+		slow[g.Display] = 10 * 60 * 1000
+	}
+	for range minTimeoutSamples {
+		qt.Assert(t, qt.IsNil(stored.AppendDurations(root, slow)))
+	}
+
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, root, "worktree", "add", "--quiet", "-b", "feature", other)
+	testutil.Write(t, other, "node_modules/pkg/index.js", "worktree\n")
+	testutil.Write(t, other, "feature.txt", "x\n")
+	gitIn(t, other, "add", "feature.txt")
+	gitIn(t, other, "commit", "--quiet", "-m", "feature")
+	_, stderr, code = runGateTest(t, "-C", other)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	from := stored.Canonical(other)
+	gitIn(t, root, "worktree", "remove", "--force", other)
+	gitIn(t, root, "merge", "--quiet", "--ff-only", "feature")
+
+	before := markerHits(t, marker, "ran")
+	stdout, stderr, code := runGateTest(t, "-C", root)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.StringContains(stdout, "gate: reused the pass from "+from), qt.Commentf("stdout = %q", stdout))
+	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), before), qt.Commentf("the worktree's pass ran again"))
 }
