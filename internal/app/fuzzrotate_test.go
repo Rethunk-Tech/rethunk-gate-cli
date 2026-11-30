@@ -16,7 +16,7 @@ func TestRotateFuzzFuzzesEveryTargetInCIAndAFitLocally(t *testing.T) {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	argv := []string{"sh", "-c", "x", "sh"}
 	for _, n := range []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"} {
-		argv = append(argv, "./p:Fuzz"+n)
+		argv = append(argv, "./p"+n+":Fuzz"+n)
 	}
 	g := detect.Gate{Name: "fuzz", Argv: argv, Source: "convention: go (Fuzz targets)"}
 	mkenv := func(m map[string]string) env.Env {
@@ -53,7 +53,7 @@ func TestRotateFuzzTimeoutScalesWithTheTargetsRun(t *testing.T) {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	argv := []string{"sh", "-c", "x", "sh"}
 	for _, n := range []string{"A", "B", "C", "D", "E", "F", "G", "H", "I"} {
-		argv = append(argv, "./p:Fuzz"+n)
+		argv = append(argv, "./p"+n+":Fuzz"+n)
 	}
 	g := detect.Gate{Name: "fuzz", Argv: argv, Source: "convention: go (Fuzz targets)"}
 	mkenv := func(m map[string]string) env.Env {
@@ -64,7 +64,7 @@ func TestRotateFuzzTimeoutScalesWithTheTargetsRun(t *testing.T) {
 		return e
 	}
 
-	// Nine targets over four lanes is three waves of 2s + 60s.
+	// Nine packages over four lanes is three waves of 2s + 60s.
 	ci, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(map[string]string{"CI": "true"}))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(ci.Timeout, 3*(62*time.Second)))
@@ -72,7 +72,7 @@ func TestRotateFuzzTimeoutScalesWithTheTargetsRun(t *testing.T) {
 	// Locally only the targets that fit the budget count.
 	local, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(nil))
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(local.Timeout, detect.FuzzTimeout(len(local.Argv[4:]), 2*time.Second, defaultTimeout)))
+	qt.Check(t, qt.Equals(local.Timeout, detect.FuzzTimeout(local.Argv[4:], 2*time.Second, defaultTimeout)))
 	all, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(map[string]string{"GATE_FUZZ_BUDGET": "0"}))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(all.Timeout, 3*(62*time.Second)))

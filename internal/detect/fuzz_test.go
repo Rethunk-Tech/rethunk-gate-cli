@@ -31,7 +31,8 @@ func TestFuzzGatesNamesEachTargetAndSkipsModulesWithout(t *testing.T) {
 func rotationGate(n int) Gate {
 	argv := []string{"sh", "-c", "x", "sh"}
 	for i := range n {
-		argv = append(argv, "./p:Fuzz"+string(rune('A'+i)))
+		l := string(rune('A' + i))
+		argv = append(argv, "./p"+l+":Fuzz"+l)
 	}
 	return Gate{Name: "fuzz", Argv: argv, Source: FuzzSource}
 }
@@ -39,24 +40,24 @@ func rotationGate(n int) Gate {
 func TestRotateFuzzTakesLeastRecentFirstWithinTheBudget(t *testing.T) {
 	g := rotationGate(6)
 	state := map[string]FuzzStat{
-		"./p:FuzzA": {At: 500, Cost: 4 * time.Second},
-		"./p:FuzzB": {At: 100, Cost: 4 * time.Second},
-		"./p:FuzzC": {At: 300, Cost: 4 * time.Second},
+		"./pA:FuzzA": {At: 500, Cost: 4 * time.Second},
+		"./pB:FuzzB": {At: 100, Cost: 4 * time.Second},
+		"./pC:FuzzC": {At: 300, Cost: 4 * time.Second},
 		// D, E and F were never fuzzed: first, by name, at 2s+3s each.
 	}
 	// D, E and F (5s each) and B (4s) fill the four lanes to 5s; C would put a
 	// lane at 8s.
 	got := RotateFuzz(g, 5*time.Second, 2*time.Second, state, "/s/state")
-	qt.Check(t, qt.DeepEquals(got.Argv[4:], []string{"./p:FuzzD", "./p:FuzzE", "./p:FuzzF", "./p:FuzzB"}))
+	qt.Check(t, qt.DeepEquals(got.Argv[4:], []string{"./pD:FuzzD", "./pE:FuzzE", "./pF:FuzzF", "./pB:FuzzB"}))
 	qt.Check(t, qt.Equals(got.Env["GATE_FUZZ_STATE"], "/s/state"))
 	qt.Check(t, qt.Equals(got.Summary, "go test -fuzz (4/6 targets, rotating)"))
 
 	// Once those have run, the oldest of the rest come next. Perfect packing
 	// would fit B and C in 3s of four lanes (8s of cost / 4 lanes); the real
 	// makespan is 4s, so only B runs.
-	state["./p:FuzzD"], state["./p:FuzzE"], state["./p:FuzzF"] = FuzzStat{At: 900, Cost: time.Second}, FuzzStat{At: 900, Cost: time.Second}, FuzzStat{At: 900, Cost: time.Second}
+	state["./pD:FuzzD"], state["./pE:FuzzE"], state["./pF:FuzzF"] = FuzzStat{At: 900, Cost: time.Second}, FuzzStat{At: 900, Cost: time.Second}, FuzzStat{At: 900, Cost: time.Second}
 	got = RotateFuzz(g, 3*time.Second, 2*time.Second, state, "/s/state")
-	qt.Check(t, qt.DeepEquals(got.Argv[4:], []string{"./p:FuzzB"}))
+	qt.Check(t, qt.DeepEquals(got.Argv[4:], []string{"./pB:FuzzB"}))
 
 	// A budget smaller than one target still runs one.
 	got = RotateFuzz(g, time.Millisecond, 2*time.Second, nil, "/s/state")
@@ -80,7 +81,21 @@ func TestLoadFuzzStateKeepsTheLatestLinePerTarget(t *testing.T) {
 }
 
 func TestFuzzTimeoutCountsWavesAndKeepsTheFloor(t *testing.T) {
-	qt.Check(t, qt.Equals(FuzzTimeout(3, 2*time.Second, time.Minute), 62*time.Second))
-	qt.Check(t, qt.Equals(FuzzTimeout(5, 2*time.Second, time.Minute), 124*time.Second))
-	qt.Check(t, qt.Equals(FuzzTimeout(1, time.Second, 5*time.Minute), 5*time.Minute))
+	pkgs := func(n int) []string { return rotationGate(n).Argv[4:] }
+	qt.Check(t, qt.Equals(FuzzTimeout(pkgs(3), 2*time.Second, time.Minute), 62*time.Second))
+	qt.Check(t, qt.Equals(FuzzTimeout(pkgs(5), 2*time.Second, time.Minute), 124*time.Second))
+	qt.Check(t, qt.Equals(FuzzTimeout(pkgs(1), time.Second, 5*time.Minute), 5*time.Minute))
+	// Targets of one package share a compile allowance and run serially.
+	qt.Check(t, qt.Equals(FuzzTimeout([]string{"./p:FuzzA", "./p:FuzzB", "./p:FuzzC"}, 20*time.Second, time.Minute), 120*time.Second))
+}
+
+func TestRotateFuzzRunsAPackagesTargetsTogetherAndCostsThemAsOneGroup(t *testing.T) {
+	g := Gate{Name: "fuzz", Source: FuzzSource, Argv: []string{"sh", "-c", "x", "sh", "./p:FuzzA", "./q:FuzzB", "./p:FuzzC"}}
+	// A and B are older than C, which joins A's lane at fuzztime without a second startup.
+	state := map[string]FuzzStat{"./p:FuzzA": {At: 1}, "./q:FuzzB": {At: 2}, "./p:FuzzC": {At: 3}}
+	got := RotateFuzz(g, 7*time.Second, 2*time.Second, state, "/s/state")
+	qt.Check(t, qt.DeepEquals(got.Argv[4:], []string{"./p:FuzzA", "./p:FuzzC", "./q:FuzzB"}))
+	// C on A's lane makes 7s, over a 6s budget: only A and B run.
+	got = RotateFuzz(g, 6*time.Second, 2*time.Second, state, "/s/state")
+	qt.Check(t, qt.DeepEquals(got.Argv[4:], []string{"./p:FuzzA", "./q:FuzzB"}))
 }

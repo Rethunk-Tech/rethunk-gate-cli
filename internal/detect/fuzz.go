@@ -17,19 +17,24 @@ const FuzzSource = "convention: go (Fuzz targets)"
 
 var fuzzTarget = regexp.MustCompile(`(?m)^func (Fuzz\w+)\(\w+ \*testing\.F\)`)
 
-// fuzzScript runs each "dir:Target" argument with a short -fuzztime, four at
-// a time, each with -parallel a share of half the CPUs (go test otherwise starts
-// one worker per CPU per target): go test takes one -fuzz target and one package per run. A crasher
-// stays in the package's testdata/fuzz, and go test prints that path in the
-// failure. Output is held until a target finishes so failures do not
-// interleave.
+// fuzzScript runs each "dir:Target" argument with a short -fuzztime. The
+// targets of one package run one after another in one worker, so they share its
+// instrumented build; four packages run at a time, each target with -parallel a
+// share of half the CPUs (go test otherwise starts one worker per CPU per
+// target): go test takes one -fuzz target and one package per run. Minimising a
+// finding is left to the scheduled fuzz workflow. A crasher stays in the
+// package's testdata/fuzz, and go test prints that path in the failure. Output
+// is held until a package finishes so failures do not interleave.
 const fuzzScript = `[ -n "$GATE_FUZZ_STATE" ] && mkdir -p "${GATE_FUZZ_STATE%/*}"
-printf '%s\n' "$@" | xargs -P 4 -I{} sh -c '
-d=${1%%:*}; t=${1#*:}; rc=0
+printf '%s\n' "$@" | awk -F: '{ if (!($1 in g)) o[++n] = $1; g[$1] = g[$1] (g[$1] == "" ? "" : ",") $2 } END { for (i = 1; i <= n; i++) print o[i] ":" g[o[i]] }' | xargs -P 4 -I{} sh -c '
+d=${1%%:*}; rc=0; all=
+for t in $(printf %s "${1#*:}" | tr , " "); do
 s=$(date +%s%3N)
-out=$(cd "$d" && go test -run='"'"'^$'"'"' -fuzz="^$t\$" -parallel=${GATE_FUZZ_PARALLEL:-@PAR@} -fuzztime="${GATE_FUZZTIME:-2s}" . 2>&1) || rc=1
-if [ $rc = 0 ] && [ -n "$GATE_FUZZ_STATE" ]; then e=$(date +%s%3N); printf "%s\t%s\t%s\n" "$1" "$((e/1000))" "$((e-s))" >> "$GATE_FUZZ_STATE"; fi
-printf "%s\n%s\n" "$1" "$out"; exit $rc' _ {}`
+ok=; out=$(cd "$d" && go test -run='"'"'^$'"'"' -fuzz="^$t\$" -fuzzminimizetime=0 -parallel=${GATE_FUZZ_PARALLEL:-@PAR@} -fuzztime="${GATE_FUZZTIME:-2s}" . 2>&1) && ok=1 || rc=1
+if [ -n "$ok" ] && [ -n "$GATE_FUZZ_STATE" ]; then e=$(date +%s%3N); printf "%s\t%s\t%s\n" "$d:$t" "$((e/1000))" "$((e-s))" >> "$GATE_FUZZ_STATE"; fi
+all=$(printf "%s%s:%s\n%s\n" "$all" "$d" "$t" "$out")
+done
+printf "%s\n" "$all"; exit $rc' _ {}`
 
 // fuzzGates is one gate for a module that declares Fuzz targets, none where
 // it declares none. GATE_FUZZTIME overrides the 2s each target gets.

@@ -275,15 +275,16 @@ file a test opened) than it saves.
    hook, and `GATE_ACTIONS_REFRESH=1` discards this repository's; a repo that requires SHA pins fails any ref that is not a full
    commit SHA); a bun workspace's `vuln` gate (`audit-bun`, else
    `bun audit`); a Go module's `fuzz` gate (each `Fuzz*` target in the module for
-   `GATE_FUZZTIME`, default `2s`, four at a time, each with a `-parallel` that keeps
+   `GATE_FUZZTIME`, default `2s`, with `-fuzzminimizetime=0`; a package's targets run
+   one after another in one worker so they share its build, four packages at a time, each with a `-parallel` that keeps
    the workers at half the CPUs, or at `--jobs` where that is lower; a local run skips
    the gate, listed as skipped like e2e, unless `gate --fuzz` or `GATE_FUZZ=1` asks,
    and a pre-push hook and CI always run it; locally only the targets that fit
-   `GATE_FUZZ_BUDGET` / `fuzz-budget` (default `8s`, `0` = all) run, least recently
+   `GATE_FUZZ_BUDGET` / `fuzz-budget` (default `5s`, `0` = all) run, least recently
    fuzzed first, judged by the projected finish of the busiest of the four lanes,
    and CI runs all; the record fingerprint takes the whole target list, not the
    rotating subset, so a fresh pass still stands in on an unchanged tree; none declared: no gate; a crasher
-   fails the gate and `go test` prints its `testdata/fuzz/<Target>/<hash>` path; with no `--timeout` or `timeout` key the gate's limit is `ceil(targets/4)` x (fuzztime + 60s), at least 1m, counting the targets that run);
+   fails the gate and `go test` prints its `testdata/fuzz/<Target>/<hash>` path; with no `--timeout` or `timeout` key the gate's limit is the busiest of four lanes, each package costing 60s + its targets x fuzztime, at least 1m, counting the targets that run);
    `markdownlint-cli2` where a `.markdownlint-cli2.*` config exists and no
    package script already runs it (bare when the config sets `globs`, else over
    `**/*.md`); `shellcheck` over the project's `.sh` files; `canon verify .`

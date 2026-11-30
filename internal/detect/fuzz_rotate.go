@@ -76,24 +76,39 @@ func RotateFuzz(g Gate, budget, fuzztime time.Duration, state map[string]FuzzSta
 	slices.SortStableFunc(targets, func(a, b string) int {
 		return cmp.Or(cmp.Compare(state[a].At, state[b].At), strings.Compare(a, b))
 	})
+	// A package's targets run serially in one worker and share its build, so
+	// a later target of a package already chosen costs its fuzztime (or its
+	// measured cost) on that package's lane, with no startup.
 	var lanes [fuzzLanes]time.Duration
+	laneOf := map[string]int{}
 	n := 0
 	for _, t := range targets {
 		cost := fuzztime + fuzzStartup
-		if st, ok := state[t]; ok && st.Cost > 0 {
+		st, measured := state[t]
+		measured = measured && st.Cost > 0
+		if measured {
 			cost = st.Cost
 		}
-		// The target goes on the least-loaded lane, as xargs hands it to the
-		// first lane to free up; the run ends when the busiest lane does.
-		lane := slices.Index(lanes[:], slices.Min(lanes[:]))
+		dir := fuzzDir(t)
+		lane, grouped := laneOf[dir]
+		if grouped {
+			if !measured {
+				cost = fuzztime
+			}
+		} else {
+			// The group goes on the least-loaded lane, as xargs hands it to the
+			// first lane to free up; the run ends when the busiest lane does.
+			lane = slices.Index(lanes[:], slices.Min(lanes[:]))
+		}
 		if n > 0 && max(slices.Max(lanes[:]), lanes[lane]+cost) > budget {
 			break
 		}
 		lanes[lane] += cost
+		laneOf[dir] = lane
 		n++
 	}
 	out := g
-	out.Argv = append(slices.Clone(head), targets[:n]...)
+	out.Argv = append(slices.Clone(head), groupFuzzTargets(targets[:n])...)
 	out.Env = maps.Clone(g.Env)
 	if out.Env == nil {
 		out.Env = map[string]string{}
@@ -106,13 +121,51 @@ func RotateFuzz(g Gate, budget, fuzztime time.Duration, state map[string]FuzzSta
 	return out
 }
 
+// fuzzDir is the package of a "dir:Target" argument.
+func fuzzDir(target string) string {
+	dir, _, _ := strings.Cut(target, ":")
+	return dir
+}
+
+// groupFuzzTargets puts the targets of one package next to each other,
+// packages in order of their first target.
+func groupFuzzTargets(targets []string) []string {
+	var dirs []string
+	byDir := map[string][]string{}
+	for _, t := range targets {
+		d := fuzzDir(t)
+		if _, ok := byDir[d]; !ok {
+			dirs = append(dirs, d)
+		}
+		byDir[d] = append(byDir[d], t)
+	}
+	out := make([]string, 0, len(targets))
+	for _, d := range dirs {
+		out = append(out, byDir[d]...)
+	}
+	return out
+}
+
 // fuzzCompile is what each target may cost beyond its -fuzztime in a gate
 // timeout: the instrumented build, with one worker on a small runner.
 const fuzzCompile = 60 * time.Second
 
-// FuzzTimeout is the time n targets need across the four lanes, each target
-// taking its fuzztime plus a compile allowance, never under floor.
-func FuzzTimeout(n int, fuzztime, floor time.Duration) time.Duration {
-	waves := (n + fuzzLanes - 1) / fuzzLanes
-	return max(floor, time.Duration(waves)*(fuzztime+fuzzCompile))
+// FuzzTimeout is the time the targets need across the four lanes: a package
+// is one worker job taking one compile allowance plus each target's fuzztime,
+// handed to the first lane to free up. Never under floor.
+func FuzzTimeout(targets []string, fuzztime, floor time.Duration) time.Duration {
+	var lanes [fuzzLanes]time.Duration
+	counts := map[string]int{}
+	var dirs []string
+	for _, t := range targets {
+		d := fuzzDir(t)
+		if counts[d] == 0 {
+			dirs = append(dirs, d)
+		}
+		counts[d]++
+	}
+	for _, d := range dirs {
+		lanes[slices.Index(lanes[:], slices.Min(lanes[:]))] += fuzzCompile + time.Duration(counts[d])*fuzztime
+	}
+	return max(floor, slices.Max(lanes[:]))
 }
