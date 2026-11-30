@@ -74,6 +74,20 @@ func runSuite(m *testing.M) int {
 	if err := os.Setenv(activeRootsVar, lockKey(context.Background(), ".", "")+"\n"+dir); err != nil {
 		panic(err)
 	}
+	// XDG_CACHE_HOME below would move go's default build cache and make
+	// every child go command rebuild the standard library cold.
+	if os.Getenv("GOCACHE") == "" {
+		if out, err := exec.CommandContext(context.Background(), "go", "env", "GOCACHE").Output(); err == nil {
+			if err := os.Setenv("GOCACHE", strings.TrimSpace(string(out))); err != nil {
+				panic(err)
+			}
+		}
+	}
+	if cache, err := os.UserCacheDir(); err == nil && os.Getenv("GOLANGCI_LINT_CACHE") == "" {
+		if err := os.Setenv("GOLANGCI_LINT_CACHE", filepath.Join(cache, "golangci-lint")); err != nil {
+			panic(err)
+		}
+	}
 	for k, v := range map[string]string{
 		"XDG_STATE_HOME":  filepath.Join(dir, "state"),
 		"XDG_CONFIG_HOME": filepath.Join(dir, "config"),
