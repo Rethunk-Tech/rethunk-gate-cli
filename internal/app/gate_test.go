@@ -3353,7 +3353,8 @@ func TestForceCacheRewritesAGoTestGateAndSetsTurboForce(t *testing.T) {
 
 // A .gate.toml `run` string is sh -c, so the argv rewrite that inserts make -B
 // never sees make. MAKEFLAGS=-B is what makes an up-to-date target rebuild,
-// and GOFLAGS=-count=1 is what a nested go test inherits through the same shell.
+// and GOFLAGS=-count=1 is what a nested go test inherits through the same shell,
+// with or without the flag (skipGoTestCache).
 func TestForceCacheBustsMakeAndGoTestInsideARunString(t *testing.T) {
 	t.Parallel()
 	setenv(t, "MAKEFLAGS", "")
@@ -3381,7 +3382,7 @@ func TestForceCacheBustsMakeAndGoTestInsideARunString(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	qt.Assert(t, qt.Equals(strings.TrimSpace(string(without)), ""))
+	qt.Assert(t, qt.Equals(strings.TrimSpace(string(without)), "-count=1"))
 
 	_, stderr, code = runGateTest(t, "-C", root, "--force-cache")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))

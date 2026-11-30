@@ -191,6 +191,27 @@ func (s *cacheScanner) verdict() cacheVerdict {
 	return cacheVerdict{}
 }
 
+// skipGoTestCache adds -count=1 to the GOFLAGS of a gate's child environment
+// so a go test anywhere under it, behind make or a script too, never consults
+// Go's test-result cache. Gate's own pass record already skips an unchanged
+// tree, and on a miss go test first hashes every file each test opened, which
+// can cost several times the tests themselves. A -count already in the
+// effective GOFLAGS (the last one in childEnv, as os/exec keeps) is left alone.
+// It is applied at exec, not to the gate spec, so listings and the pass
+// fingerprint show only what the project set.
+func skipGoTestCache(childEnv []string) []string {
+	flags := ""
+	for _, kv := range childEnv {
+		if v, ok := strings.CutPrefix(kv, "GOFLAGS="); ok {
+			flags = v
+		}
+	}
+	if strings.Contains(flags, "-count") {
+		return childEnv
+	}
+	return append(childEnv, "GOFLAGS="+strings.TrimSpace(flags+" -count=1"))
+}
+
 // applyForceCache rewrites spec so the fleet's three cache-bearing tools
 // cannot serve it from cache, when --force-cache asked for that. It is
 // additive and best-effort only: a command it does not recognise runs

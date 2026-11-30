@@ -104,6 +104,16 @@ func TestCacheScannerCapsAnOversizedLineLikeLineTrackerDoes(t *testing.T) {
 	qt.Assert(t, qt.Equals(s.verdict().label(), ""))
 }
 
+func TestSkipGoTestCacheAddsCountOneAndKeepsAnExplicitCount(t *testing.T) {
+	t.Parallel()
+	qt.Assert(t, qt.DeepEquals(skipGoTestCache([]string{"A=1"}), []string{"A=1", "GOFLAGS=-count=1"}))
+	// The gate's own GOFLAGS, appended after the process one, is the one extended.
+	got := skipGoTestCache([]string{"GOFLAGS=-mod=mod", "GOFLAGS=-race"})
+	qt.Assert(t, qt.Equals(got[len(got)-1], "GOFLAGS=-race -count=1"))
+	explicit := []string{"GOFLAGS=-count=3"}
+	qt.Assert(t, qt.DeepEquals(skipGoTestCache(explicit), explicit))
+}
+
 func TestApplyForceCacheSetsTurboForceUnconditionally(t *testing.T) {
 	t.Parallel()
 	setenv(t, "MAKEFLAGS", "")
