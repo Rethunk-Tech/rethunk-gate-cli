@@ -51,7 +51,7 @@ func TestKnownGoodPrefersTheNewestProvenTag(t *testing.T) {
 	qt.Check(t, qt.HasLen(calls, 1), qt.Commentf("calls = %v", calls))
 }
 
-// Offline there is no answer, so doctor keeps its built-in tag.
+// Offline there is no answer, so doctor falls back to the repository's own pins.
 func TestKnownGoodFailsWhenOffline(t *testing.T) {
 	_, _, err := knownGood(t.TempDir(), "2026-11-22", "", func(string) ([]byte, error) { return nil, errors.New("offline") })
 	qt.Check(t, qt.IsNotNil(err))

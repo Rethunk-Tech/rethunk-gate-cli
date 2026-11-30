@@ -51,15 +51,13 @@ type Finding struct {
 	Fix string
 }
 
-// KnownGoodActionsTag is the newest shared-actions tag this build knows about,
-// and what doctor falls back to when the caller has not resolved a newer one
+// The shared-actions tag pins are measured against, as a caller resolved it
 // with SetKnownGood. Doctor itself never reaches the network: a project's
-// health must not depend on a remote being reachable.
-const KnownGoodActionsTag = "v1.36"
-
+// health must not depend on a remote being reachable, so with none resolved
+// it measures against the newest tag the repository's own workflows pin.
 var (
 	knownGoodMu  sync.Mutex
-	knownGoodTag = KnownGoodActionsTag
+	knownGoodTag string
 	knownGoodSHA string
 )
 
@@ -606,6 +604,7 @@ func checkWorkflows(proj detect.Project, add func(Finding)) {
 		},
 	}
 
+	good := pinTarget(root)
 	for _, path := range detect.WorkflowFiles(root) {
 		body := readFile(path)
 		if body == "" {
@@ -614,7 +613,7 @@ func checkWorkflows(proj detect.Project, add func(Finding)) {
 		for _, t := range tools {
 			t.observe(body, path, []string{root, proj.Root})
 		}
-		checkWorkflowFile(body, path, root, proj, add)
+		checkWorkflowFile(body, path, root, good, proj, add)
 	}
 	for _, t := range tools {
 		t.report(add)
@@ -756,7 +755,7 @@ func workflowJobs(body string) []string {
 }
 
 // checkWorkflowFile reports the gaps one workflow file has on its own.
-func checkWorkflowFile(body, path, root string, proj detect.Project, add func(Finding)) {
+func checkWorkflowFile(body, path, root, good string, proj detect.Project, add func(Finding)) {
 	if corepackFightsBun(body, root, proj.Root) {
 		add(Finding{
 			Warn:  true,
@@ -768,7 +767,6 @@ func checkWorkflowFile(body, path, root string, proj detect.Project, add func(Fi
 		})
 	}
 
-	good, _ := KnownGood()
 	type pin struct{ ref, version string }
 	counts := map[pin]int{}
 	var order []pin
@@ -790,16 +788,16 @@ func checkWorkflowFile(body, path, root string, proj detect.Project, add func(Fi
 				Where: path,
 				What:  "shared action pinned to a moving ref (" + k.ref + ")",
 				Why:   uses + "a moving ref changes what CI runs without any commit here recording it",
-				Fix:   "pin to the commit SHA of tag " + good + ", with the tag in a trailing comment",
+				Fix:   pinRemedy(good),
 			})
 			continue
 		}
-		if olderThanKnownGood(k.version) {
+		if olderThan(k.version, good) {
 			add(Finding{
 				Check: "actions-stale-ref",
 				Where: path,
 				What:  "shared action pinned to " + k.ref,
-				Why:   uses + "that pin is " + k.version + " and this build knows of " + good + "; newer tags are not flagged, so this really is behind",
+				Why:   uses + "that pin is " + k.version + " and the newest known is " + good + "; newer tags are not flagged, so this really is behind",
 				Fix:   "bump to " + good + " or newer",
 			})
 		}
@@ -1024,15 +1022,40 @@ func floatingRef(ref string) bool {
 
 var majorOnly = regexp.MustCompile(`^v\d+$`)
 
-// olderThanKnownGood compares vMAJOR.MINOR tags numerically. Anything it
-// cannot parse -- a commit sha, an unusual scheme -- is left alone rather than
-// guessed at.
-func olderThanKnownGood(ref string) bool {
+// pinTarget is the tag a caller resolved, or else the newest one any of the
+// repository's workflows pins: a pin behind its own siblings is stale whether
+// or not a newer release exists.
+func pinTarget(root string) string {
+	if tag, _ := KnownGood(); tag != "" {
+		return tag
+	}
+	newest := ""
+	for _, path := range detect.WorkflowFiles(root) {
+		for _, ref := range actionRefs(readFile(path)) {
+			if v := ref.version(); newest == "" || olderThan(newest, v) {
+				if _, _, ok := ParseTag(v); ok {
+					newest = v
+				}
+			}
+		}
+	}
+	return newest
+}
+
+func pinRemedy(good string) string {
+	if good == "" {
+		return "pin to the commit SHA of the newest shared-actions release tag, with the tag in a trailing comment"
+	}
+	return "pin to the commit SHA of tag " + good + ", with the tag in a trailing comment"
+}
+
+// olderThan compares vMAJOR.MINOR tags numerically. Anything it cannot parse
+// -- a commit sha, an unusual scheme -- is left alone rather than guessed at.
+func olderThan(ref, good string) bool {
 	major, minor, ok := ParseTag(ref)
 	if !ok {
 		return false
 	}
-	good, _ := KnownGood()
 	goodMajor, goodMinor, ok := ParseTag(good)
 	if !ok {
 		return false

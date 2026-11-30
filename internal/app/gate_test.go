@@ -1067,8 +1067,8 @@ func TestGateEnvCannotOverrideActiveRoots(t *testing.T) {
 func TestDoctorRendersFindingsAndNeverFailsTheBuild(t *testing.T) {
 	t.Parallel()
 
-	// A workflow with an aggregating gate but no govulncheck, pinned to a tag
-	// older than KnownGoodActionsTag: the CI gap and the stale pin, which
+	// A workflow with an aggregating gate but no govulncheck, with one pin
+	// behind its sibling: the CI gap and the stale pin, which
 	// between them exercise every field of the rendering. The assertions name
 	// the finding they want rather than counting them, so a new check does
 	// not fail a test about the renderer.
@@ -1076,13 +1076,14 @@ func TestDoctorRendersFindingsAndNeverFailsTheBuild(t *testing.T) {
 	wf := filepath.Join(dir, ".github", "workflows")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(wf, 0o750)))
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
-	testutil.Write(t, wf, "ci.yml", "jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.7\n")
+	testutil.Write(t, wf, "ci.yml", "jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.7\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.9\n")
 
 	stdout, stderr, code := runGateTest(t, "-C", dir, "doctor")
 
 	// Advice that failed the build would stop being advice.
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("doctor = %d, want 0 -- stderr = %q", code, stderr))
 	qt.Check(t, qt.StringContains(stdout, "ci-govulncheck-off"), qt.Commentf("doctor did not report the CI gap: %q", stdout))
+	qt.Check(t, qt.StringContains(stdout, "actions-stale-ref"), qt.Commentf("doctor did not report the stale pin: %q", stdout))
 	// Every finding carries what, why and fix; a check that cannot say why it
 	// fired is a preference, and the renderer is what makes that visible.
 	for _, field := range []string{"what", "why", "fix", "[warn]"} {

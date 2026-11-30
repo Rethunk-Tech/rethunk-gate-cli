@@ -24,8 +24,8 @@ var releaseTag = regexp.MustCompile(`^v\d+\.\d+$`)
 // worth pinning to, and the commit it names. The target is the newest tag
 // repo-ops has proven, or the newest vX.Y tag when it records none. The
 // answer is cached for the day like the allowed-actions settings, and any
-// failure leaves doctor on its built-in tag with no SHA, which fix refuses to
-// pin with.
+// failure leaves doctor on the newest tag the repository already pins, with no
+// SHA, which fix refuses to pin with.
 func resolveKnownGood(ctx context.Context, dir string) {
 	if testing.Testing() {
 		return

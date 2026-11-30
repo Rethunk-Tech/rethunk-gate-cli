@@ -13,7 +13,7 @@ Notable changes to `gate`. The format follows
 
 ### Added
 
-- `gate doctor` and `gate fix` pin to the newest tag repo-ops has proven (else the newest published `vX.Y`), resolved once a day with its commit SHA; offline they keep the built-in tag.
+- `gate doctor` and `gate fix` pin to the newest tag repo-ops has proven (else the newest published `vX.Y`), resolved once a day with its commit SHA; offline they measure against the newest tag the repository's own workflows pin, so no constant goes stale and the weekly shared-actions-tag check is gone.
 - `gate --failed` on a stale record prints the failing gate names as a `gate run ...` command.
 - A `--mem` or `[limits] memory` larger than an enclosing cap says the enclosing cap is lower.
 - A bare run in a clean tree reuses a fresh full pass of the same HEAD from another worktree of the repository, when everything the pass was keyed on matches apart from the root's path, writes it as this root's record, and prints `gate: reused the pass from <other root> for <short sha>`. A removed worktree's pass still counts.
