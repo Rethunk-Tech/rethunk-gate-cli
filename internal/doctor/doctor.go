@@ -55,7 +55,7 @@ type Finding struct {
 // and what doctor falls back to when the caller has not resolved a newer one
 // with SetKnownGood. Doctor itself never reaches the network: a project's
 // health must not depend on a remote being reachable.
-const KnownGoodActionsTag = "v1.33"
+const KnownGoodActionsTag = "v1.36"
 
 var (
 	knownGoodMu  sync.Mutex
