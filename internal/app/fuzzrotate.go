@@ -13,7 +13,7 @@ import (
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
-const defaultFuzzBudget = 8 * time.Second
+const defaultFuzzBudget = 5 * time.Second
 
 // fuzzParallelEnv carries the per-target -parallel a --jobs cap lowers.
 const fuzzParallelEnv = "GATE_FUZZ_PARALLEL"
@@ -57,6 +57,6 @@ func rotateFuzz(g detect.Gate, cfg config.Config, root string, jobs int, e env.E
 			g = detect.RotateFuzz(g, budget, fuzztime, detect.LoadFuzzState(path), path)
 		}
 	}
-	g.Timeout = detect.FuzzTimeout(len(g.Argv[4:]), fuzztime, defaultTimeout)
+	g.Timeout = detect.FuzzTimeout(g.Argv[4:], fuzztime, defaultTimeout)
 	return g, nil
 }
