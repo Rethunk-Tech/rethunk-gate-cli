@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -390,7 +391,7 @@ func conventionGates(ctx context.Context, root string, proj *Project) ([]Gate, [
 	var gates []Gate
 	var skipped []Skip
 	for _, ladder := range []func() ([]Gate, []Skip){
-		func() ([]Gate, []Skip) { return goConventionGates(root, proj) },
+		func() ([]Gate, []Skip) { return goConventionGates(ctx, root, proj) },
 		func() ([]Gate, []Skip) { return rustConventionGates(root, proj) },
 		func() ([]Gate, []Skip) { return dotnetConventionGates(root, proj) },
 		func() ([]Gate, []Skip) { return pythonConventionGates(root, proj) },
@@ -419,10 +420,38 @@ func conventionGates(ctx context.Context, root string, proj *Project) ([]Gate, [
 // module whose only package is main leaves a binary in the tree.
 var goConventionBuild = []string{"go", "build", "-o", "/dev/null", "./..."}
 
-func goConventionGates(root string, proj *Project) (gates []Gate, skipped []Skip) {
+// goTestsCompileEverything reports whether `go test ./...` compiles every
+// package of the module: each has test files or is a dependency of a test
+// binary. A package main nothing imports and without tests is not covered. It
+// is false whenever the check cannot run, so the build gate stays.
+func goTestsCompileEverything(ctx context.Context, root string) bool {
+	cmd := exec.CommandContext(ctx, "go", "list", "-test", "-f", `{{.ImportPath}}{{"\t"}}{{join .Deps " "}}`, "./...")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	var pkgs []string
+	covered := map[string]bool{}
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		importPath, deps, _ := strings.Cut(line, "\t")
+		if strings.HasSuffix(importPath, ".test") {
+			for d := range strings.FieldsSeq(deps) {
+				covered[d] = true
+			}
+		} else if !strings.Contains(importPath, " [") {
+			pkgs = append(pkgs, importPath)
+		}
+	}
+	return len(pkgs) > 0 && !slices.ContainsFunc(pkgs, func(p string) bool { return !covered[p] })
+}
+
+func goConventionGates(ctx context.Context, root string, proj *Project) (gates []Gate, skipped []Skip) {
 	if exists(filepath.Join(root, "go.mod")) {
+		if !goTestsCompileEverything(ctx, root) {
+			gates = append(gates, Gate{Name: "build", Argv: slices.Clone(goConventionBuild), Source: "convention: go"})
+		}
 		gates = append(gates,
-			Gate{Name: "build", Argv: slices.Clone(goConventionBuild), Source: "convention: go"},
 			// -race because that is what the fleet's CI runs: the shared setup-go
 			// action's run-test-race step and most workflows call
 			// `go test -race ./...`, and a plain run passes data races CI fails.

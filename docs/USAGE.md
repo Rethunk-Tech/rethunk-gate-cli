@@ -255,7 +255,9 @@ file a test opened) than it saves.
 1. **Makefile** targets
 2. **turbo.json** tasks (inside a workspace member, only that package's tasks)
 3. **package.json** scripts
-4. **Conventions** for remaining roles: `go build` / `go test` /
+4. **Conventions** for remaining roles: `go build` (dropped when `go test`
+   compiles every package: each has tests or is a dependency of a tested one,
+   per `go list -test`; kept when the check cannot run) / `go test` /
    `golangci-lint run --allow-parallel-runners` / `govulncheck`; `cargo build`
    / `test` / `clippy` / `audit`, plus `cargo fmt --check` as `format`; `dotnet build <sln-or-proj> -c Release`,
    `dotnet format <sln-or-proj> --verify-no-changes`, and, with a test
