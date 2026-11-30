@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+
 	"github.com/go-quicktest/qt"
 )
 
@@ -330,7 +332,7 @@ func TestStateDir(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", "")
 			qt.Assert(t, qt.IsNil(os.Unsetenv("XDG_STATE_HOME")))
 		}
-		got, err := StateDir()
+		got, err := StateDir(env.Env(os.Environ()))
 		qt.Assert(t, qt.IsNil(err), qt.Commentf("xdg=%q set=%v", c.xdg, c.set))
 		qt.Check(t, qt.Equals(got, c.want), qt.Commentf("xdg=%q set=%v", c.xdg, c.set))
 	}
@@ -355,18 +357,18 @@ func TestCanonical(t *testing.T) {
 func TestLoad(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
-	_, err := Load(root)
+	_, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.ErrorIs(err, os.ErrNotExist))
 
-	path, err := Path(Canonical(root))
+	path, err := Path(env.Env(os.Environ()), Canonical(root))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Dir(path), 0o700)))
 	qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte("{"), 0o600)))
-	_, err = Load(root)
+	_, err = Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
 
 	qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte(`{"schema":2,"head":"abc","status":"def","partial":true,"exit":1}`), 0o600)))
-	got, err := Load(root)
+	got, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(got, Loaded{Schema: 2, Head: "abc", Status: "def", Partial: true, Exit: 1, Path: path}))
 }
@@ -417,9 +419,9 @@ func TestAppendDurationsKeepsTheNewest(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	for i := range maxSamples + 3 {
-		qt.Assert(t, qt.IsNil(AppendDurations(root, map[string]int64{"test": int64(i)})))
+		qt.Assert(t, qt.IsNil(AppendDurations(env.Env(os.Environ()), root, map[string]int64{"test": int64(i)})))
 	}
-	got := LoadDurations(root)["test"]
+	got := LoadDurations(env.Env(os.Environ()), root)["test"]
 	qt.Check(t, qt.HasLen(got, maxSamples))
 	qt.Check(t, qt.Equals(got[len(got)-1], int64(maxSamples+2)))
 }
@@ -488,15 +490,15 @@ func TestReadTreeSeesAStagedSubmoduleBumpAndRefusesAnUnreadableOne(t *testing.T)
 func TestRead(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
-	path, err := Path(Canonical(root))
+	path, err := Path(env.Env(os.Environ()), Canonical(root))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Dir(path), 0o700)))
-	_, err = Read(root)
+	_, err = Read(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.ErrorIs(err, os.ErrNotExist))
 
 	body := []byte(`{"schema":3,"head":"h"}`)
 	qt.Assert(t, qt.IsNil(os.WriteFile(path, body, 0o600)))
-	got, err := Read(root)
+	got, err := Read(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.DeepEquals(got, body))
 }
@@ -507,43 +509,43 @@ func TestRecordPathsFailWithoutHome(t *testing.T) {
 	qt.Assert(t, qt.IsNil(os.Unsetenv("HOME")))
 	qt.Assert(t, qt.IsNil(os.Unsetenv("XDG_STATE_HOME")))
 	root := t.TempDir()
-	_, err := Path(root)
+	_, err := Path(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
-	_, err = Read(root)
+	_, err = Read(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
-	_, err = Load(root)
+	_, err = Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
-	qt.Check(t, qt.IsNil(LoadDurations(root)))
-	qt.Assert(t, qt.IsNotNil(AppendDurations(root, map[string]int64{"g": 1})))
+	qt.Check(t, qt.IsNil(LoadDurations(env.Env(os.Environ()), root)))
+	qt.Assert(t, qt.IsNotNil(AppendDurations(env.Env(os.Environ()), root, map[string]int64{"g": 1})))
 }
 
 func TestLoadDurationsIgnoresUnreadableHistory(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
-	qt.Check(t, qt.IsNil(LoadDurations(root)))
-	qt.Assert(t, qt.IsNil(AppendDurations(root, nil)))
-	path, err := Path(Canonical(root))
+	qt.Check(t, qt.IsNil(LoadDurations(env.Env(os.Environ()), root)))
+	qt.Assert(t, qt.IsNil(AppendDurations(env.Env(os.Environ()), root, nil)))
+	path, err := Path(env.Env(os.Environ()), Canonical(root))
 	qt.Assert(t, qt.IsNil(err))
 	dpath := strings.TrimSuffix(path, ".json") + ".durations.json"
 	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Dir(dpath), 0o700)))
 	qt.Assert(t, qt.IsNil(os.WriteFile(dpath, []byte("{"), 0o600)))
-	qt.Check(t, qt.IsNil(LoadDurations(root)))
+	qt.Check(t, qt.IsNil(LoadDurations(env.Env(os.Environ()), root)))
 }
 
 func TestAppendDurationsReportsUnwritableState(t *testing.T) {
 	blocked := filepath.Join(t.TempDir(), "blocked")
 	qt.Assert(t, qt.IsNil(os.WriteFile(blocked, []byte("x"), 0o600)))
 	t.Setenv("XDG_STATE_HOME", blocked)
-	qt.Assert(t, qt.IsNotNil(AppendDurations(t.TempDir(), map[string]int64{"g": 1})))
+	qt.Assert(t, qt.IsNotNil(AppendDurations(env.Env(os.Environ()), t.TempDir(), map[string]int64{"g": 1})))
 
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
 	root := t.TempDir()
-	path, err := Path(Canonical(root))
+	path, err := Path(env.Env(os.Environ()), Canonical(root))
 	qt.Assert(t, qt.IsNil(err))
 	dpath := strings.TrimSuffix(path, ".json") + ".durations.json"
 	qt.Assert(t, qt.IsNil(os.MkdirAll(dpath, 0o700)))
-	qt.Assert(t, qt.IsNotNil(AppendDurations(root, map[string]int64{"g": 1})))
+	qt.Assert(t, qt.IsNotNil(AppendDurations(env.Env(os.Environ()), root, map[string]int64{"g": 1})))
 }
 
 func TestReadTreeUnreadable(t *testing.T) {

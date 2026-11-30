@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
@@ -32,13 +33,13 @@ const activeRootsVar = "GATE_ACTIVE_ROOTS"
 // refusal can name what to wait on. The path is last: it may hold spaces.
 const activeRunVar = "GATE_ACTIVE_RUN"
 
-func activeRun() (pid, log string, ok bool) {
-	return strings.Cut(os.Getenv(activeRunVar), " ")
+func activeRun(e env.Env) (pid, log string, ok bool) {
+	return strings.Cut(e.Getenv(activeRunVar), " ")
 }
 
 // activeRoots reports the projects an enclosing gate is already running.
-func activeRoots() []string {
-	value := os.Getenv(activeRootsVar)
+func activeRoots(e env.Env) []string {
+	value := e.Getenv(activeRootsVar)
 	if value == "" {
 		return nil
 	}
@@ -55,15 +56,15 @@ func activeRoots() []string {
 // It is per run rather than a fixed path: whatever a killed or timed-out step
 // leaves in it -- go-build trees, fixture directories -- is then this run's to
 // delete in one go. GOCACHE is untouched, so a warm build stays warm.
-func pinTempDir(dir string, env []string) []string {
+func pinTempDir(e env.Env, dir string, childEnv []string) []string {
 	if dir == "" {
-		return env
+		return childEnv
 	}
-	return append(append(env, pinLogBase(dir)...), "TMPDIR="+dir, "GOTMPDIR="+dir)
+	return append(append(childEnv, pinLogBase(e, dir)...), "TMPDIR="+dir, "GOTMPDIR="+dir)
 }
 
-func activeRootsValue(dirs ...string) string {
-	roots := activeRoots()
+func activeRootsValue(e env.Env, dirs ...string) string {
+	roots := activeRoots(e)
 	for _, dir := range dirs {
 		if dir == "" {
 			continue
@@ -89,21 +90,20 @@ var repoBoundEnv = map[string]bool{
 	"GIT_NAMESPACE": true, "GIT_PUSH_OPTION_COUNT": true,
 }
 
-func childEnviron() []string {
-	env := os.Environ()
-	out := make([]string, 0, len(env))
-	for _, e := range env {
-		k, _, _ := strings.Cut(e, "=")
+func childEnviron(e env.Env) []string {
+	out := make([]string, 0, len(e))
+	for _, kv := range e {
+		k, _, _ := strings.Cut(kv, "=")
 		if repoBoundEnv[k] || strings.HasPrefix(k, "GIT_PUSH_OPTION_") {
 			continue
 		}
-		out = append(out, e)
+		out = append(out, kv)
 	}
 	return out
 }
 
-func markRoot(dirs ...string) []string {
-	return append(childEnviron(), activeRootsVar+"="+activeRootsValue(dirs...))
+func markRoot(e env.Env, dirs ...string) []string {
+	return append(childEnviron(e), activeRootsVar+"="+activeRootsValue(e, dirs...))
 }
 
 // childPWD names the child's own directory: os/exec only sets PWD when Env is nil,
@@ -119,15 +119,33 @@ func childPWD(env []string, dir string) []string {
 
 // quickRaceExit drops the second a race-built binary sleeps at exit, which a test
 // that re-executes its own binary pays per call. A GORACE the caller set stands.
-func quickRaceExit(env []string) []string {
-	if _, set := os.LookupEnv("GORACE"); set {
-		return env
+func quickRaceExit(e env.Env, childEnv []string) []string {
+	if _, set := e.Lookup("GORACE"); set {
+		return childEnv
 	}
-	return append(env, "GORACE=atexit_sleep_ms=0")
+	return append(childEnv, "GORACE=atexit_sleep_ms=0")
+}
+
+// environ is the environment of the run; an options built without one reads the process's.
+func (o options) environ() env.Env {
+	if o.env != nil {
+		return o.env
+	}
+	return env.Env(os.Environ())
+}
+
+// withEnv is o with ctx's environment where o carries none.
+func (o options) withEnv(ctx context.Context) options {
+	if o.env == nil {
+		o.env = env.From(ctx)
+	}
+	return o
 }
 
 // options is one resolved invocation of gate.
 type options struct {
+	// env is what this run reads and its children inherit.
+	env env.Env
 	// timeoutSet is whether --timeout set the limit, which then beats a gate's own key.
 	timeoutSet bool
 	tail       int
@@ -544,7 +562,8 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	// ends. A step that is killed cannot clean up after itself, so the
 	// directory its children were pointed at is the only place their
 	// leftovers land -- and this run knows where that is.
-	opts.tempDir = prepareTempDirs(stderr, opts.quiet)
+	opts = opts.withEnv(ctx)
+	opts.tempDir = prepareTempDirs(opts.environ(), stderr, opts.quiet)
 	if opts.tempDir != "" {
 		defer func() { _ = os.RemoveAll(opts.tempDir) }()
 	}
@@ -672,6 +691,7 @@ func warnUnreadableTree(stderr io.Writer, opts options) {
 // record is a convenience for other tools, and the run's own status is the
 // verdict.
 func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []gateResult, state stored.State, fingerprint, portable string, started time.Time, wall, waited time.Duration, code Code) {
+	opts = opts.withEnv(ctx)
 	rec := record{
 		Schema: recordSchema, Root: stored.Canonical(opts.root), Head: state.Head, Dirty: state.Dirty, Status: state.Status,
 		Partial: opts.partial || len(opts.partialWhy) > 0, Started: started, Finished: started.Add(wall), Exit: int(code),
@@ -681,8 +701,8 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 	for _, res := range results {
 		rec.Gates = append(rec.Gates, toResult(res))
 	}
-	if !rec.Partial || code != Success || !freshFullPass(rec.Root, state) {
-		if err := writeRecord(rec); err != nil {
+	if !rec.Partial || code != Success || !freshFullPass(opts.environ(), rec.Root, state) {
+		if err := writeRecord(opts.environ(), rec); err != nil {
 			fmt.Fprintf(stderr, "gate: cannot write the result record: %v\n", err)
 		}
 	}
@@ -701,7 +721,7 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 			passed[res.spec.short()] = res.elapsed.Milliseconds()
 		}
 	}
-	if err := stored.AppendDurations(opts.root, passed); err != nil {
+	if err := stored.AppendDurations(opts.environ(), opts.root, passed); err != nil {
 		fmt.Fprintf(stderr, "gate: cannot write the duration history: %v\n", err)
 	}
 }
@@ -709,8 +729,8 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 // freshFullPass is whether root's stored record is a whole-project pass of
 // this very tree. A passing partial run (`gate quick`, `gate run x`) proves
 // less and must not replace it, or the next bare gate reruns everything.
-func freshFullPass(root string, state stored.State) bool {
-	l, err := stored.Load(root)
+func freshFullPass(e env.Env, root string, state stored.State) bool {
+	l, err := stored.Load(e, root)
 	if err != nil {
 		return false
 	}
@@ -1272,17 +1292,18 @@ var stopGrace = 5 * time.Second
 // isolatedHomeBase is where a throwaway HOME is made: on disk, as a runner's
 // /home/runner is, and outside the temp and runtime directories that tests of
 // sandboxing code refuse a HOME or workdir in. The temp dir is the fallback.
-func isolatedHomeBase() string {
-	if cache, err := os.UserCacheDir(); err == nil {
+func isolatedHomeBase(e env.Env) string {
+	if cache, err := e.UserCacheDir(); err == nil {
 		base := filepath.Join(cache, "gate", "homes")
 		if os.MkdirAll(base, 0o700) == nil {
 			return base
 		}
 	}
-	return cmp.Or(childTempDir(), os.TempDir())
+	return cmp.Or(childTempDir(e), e.TempDir())
 }
 
 func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
+	opts = opts.withEnv(ctx)
 	res := gateResult{spec: spec, logPath: opts.logPath, ran: true}
 
 	// The throwaway HOME is made once per gate rather than once per run, so a
@@ -1291,7 +1312,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	isolated := isolateAware(opts, spec)
 	home := ""
 	if isolated {
-		dir, err := os.MkdirTemp(isolatedHomeBase(), isolatedHomePrefix+strconv.FormatInt(int64(os.Getpid()), 36)+"-")
+		dir, err := os.MkdirTemp(isolatedHomeBase(opts.environ()), isolatedHomePrefix+strconv.FormatInt(int64(os.Getpid()), 36)+"-")
 		if err != nil {
 			res.fatalErr = fmt.Errorf("cannot create an isolated HOME: %w", err)
 			return res
@@ -1300,7 +1321,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		defer func() { _ = os.RemoveAll(home) }()
 	}
 
-	logFile, err := openLog(&res, spec)
+	logFile, err := openLog(opts.environ(), &res, spec)
 	if err != nil {
 		res.fatalErr = err
 		return res
@@ -1316,7 +1337,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		defer cancel()
 	}
 
-	cmd := exec.CommandContext(runCtx, spec.argv[0], spec.argv[1:]...) //nolint:gosec // gate intentionally runs the configured command
+	cmd := opts.environ().Command(runCtx, spec.argv[0], spec.argv[1:]...)
 	// Stop the whole process group, not just the child: a test runner that
 	// spawned workers would otherwise leave them behind holding a port.
 	setProcessGroup(cmd)
@@ -1337,7 +1358,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	// invariant.
 	cmd.WaitDelay = stopGrace
 	cmd.Dir = spec.dir
-	cmd.Env = childPWD(quickRaceExit(pinTempDir(opts.tempDir, childEnviron())), spec.dir)
+	cmd.Env = childPWD(quickRaceExit(opts.environ(), pinTempDir(opts.environ(), opts.tempDir, childEnviron(opts.environ()))), spec.dir)
 	// Appended after the process environment, so the gate wins over an
 	// inherited value the way a prefix on the command line would. os/exec
 	// keeps the last of duplicate keys, which is what makes appending an
@@ -1348,7 +1369,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
 	runEntry := activeRunVar + "=" + strconv.Itoa(os.Getpid()) + " " + res.logPath
-	cmd.Env = append(cmd.Env, activeRootsVar+"="+activeRootsValue(spec.root, spec.dir), runEntry)
+	cmd.Env = append(cmd.Env, activeRootsVar+"="+activeRootsValue(opts.environ(), spec.root, spec.dir), runEntry)
 	if isolated {
 		cmd.Env = isolatedEnv(cmd.Env, home)
 	}
@@ -1491,7 +1512,7 @@ func (l *lenientWriter) Write(p []byte) (int, error) {
 // Both branches create it 0600 rather than os.Create's 0666-minus-umask: a log
 // holds whatever the command printed, which can include tokens and connection
 // strings.
-func openLog(res *gateResult, spec gateSpec) (*os.File, error) {
+func openLog(e env.Env, res *gateResult, spec gateSpec) (*os.File, error) {
 	if res.logPath != "" {
 		// A path the caller chose with --log: create it, but do not impose
 		// gate's own privacy on a location it does not own.
@@ -1508,7 +1529,7 @@ func openLog(res *gateResult, spec gateSpec) (*os.File, error) {
 	// gate's own directory is private. An existing path that is a symlink is
 	// refused rather than followed: MkdirAll and Stat would otherwise chmod
 	// and write through a planted link in a shared 1777 parent.
-	dir := logDir()
+	dir := logDir(e)
 	if err := prepareLogDir(dir); err != nil {
 		return nil, fmt.Errorf("cannot create log directory: %w", err)
 	}

@@ -30,11 +30,11 @@ func TestLoadWaiterWaitsOncePerRun(t *testing.T) {
 			return 2, 32
 		},
 	}
-	w.wait(t.Context())
+	w.wait(testCtx(t))
 	after := reads
 	// A later gate sees high load again but must not wait or announce.
 	w.read = func() (float64, int) { reads++; return 200, 32 }
-	w.wait(t.Context())
+	w.wait(testCtx(t))
 	qt.Check(t, qt.Equals(reads, after))
 	qt.Check(t, qt.Equals(strings.Count(out.String(), "gate: waited "), 1))
 }
@@ -48,13 +48,14 @@ func TestLoadWaiterBoundIsPerRun(t *testing.T) {
 	}
 	start := time.Now()
 	for range 5 {
-		w.wait(t.Context())
+		w.wait(testCtx(t))
 	}
 	qt.Check(t, qt.IsTrue(time.Since(start) < 2*time.Second))
 	qt.Check(t, qt.Equals(strings.Count(out.String(), "gate: waited "), 1))
 }
 
 func TestLoadWaiterCeilingAndBound(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, env        string
 		configured, want float64
@@ -65,8 +66,8 @@ func TestLoadWaiterCeilingAndBound(t *testing.T) {
 		{"junk env falls back to config", "junk", 32, 32},
 		{"junk env falls back to default", "junk", 0, 96},
 	} {
-		t.Setenv(loadMaxEnv, tc.env)
-		qt.Check(t, qt.Equals(loadCeiling(tc.configured, 32), tc.want), qt.Commentf(tc.name))
+		setenv(t, loadMaxEnv, tc.env)
+		qt.Check(t, qt.Equals(loadCeiling(testEnv(t), tc.configured, 32), tc.want), qt.Commentf(tc.name))
 	}
 	for _, tc := range []struct {
 		name, env        string
@@ -78,31 +79,32 @@ func TestLoadWaiterCeilingAndBound(t *testing.T) {
 		{"junk env falls back to config", "soon", 30 * time.Minute, 30 * time.Minute},
 		{"zero env falls back to default", "0s", 0, loadWaitBound},
 	} {
-		t.Setenv(loadBoundEnv, tc.env)
-		qt.Check(t, qt.Equals(loadBound(tc.configured), tc.want), qt.Commentf(tc.name))
+		setenv(t, loadBoundEnv, tc.env)
+		qt.Check(t, qt.Equals(loadBound(testEnv(t), tc.configured), tc.want), qt.Commentf(tc.name))
 	}
-	t.Setenv(loadMaxEnv, "")
-	t.Setenv(loadBoundEnv, "")
-	t.Setenv(loadWaitOffEnv, "")
-	configured := newLoadWaiter(options{maxLoad: 32, maxLoadWait: 30 * time.Minute}, &bytes.Buffer{})
+	setenv(t, loadMaxEnv, "")
+	setenv(t, loadBoundEnv, "")
+	setenv(t, loadWaitOffEnv, "")
+	configured := newLoadWaiter(options{env: testEnv(t), maxLoad: 32, maxLoadWait: 30 * time.Minute}, &bytes.Buffer{})
 	qt.Check(t, qt.Equals(configured.bound, 30*time.Minute))
 	qt.Check(t, qt.Equals(configured.max, 32.0))
 
-	t.Setenv(loadMaxEnv, "")
+	setenv(t, loadMaxEnv, "")
 	var out bytes.Buffer
 	reads := 0
 	w := &loadWaiter{
 		stderr: &out, poll: time.Millisecond, bound: time.Minute,
 		read: func() (float64, int) { reads++; return 90, 32 },
 	}
-	w.wait(t.Context())
+	w.wait(testCtx(t))
 	qt.Check(t, qt.Equals(reads, 1), qt.Commentf("load 90 of 32 cpus is under 3x and must not wait"))
 }
 
 // The line names the load that held the run and the ceiling, and says when
 // the bound ran out and the run went ahead anyway.
 func TestLoadWaiterLine(t *testing.T) {
-	t.Setenv(loadMaxEnv, "")
+	t.Parallel()
+	setenv(t, loadMaxEnv, "")
 	for _, tc := range []struct {
 		name  string
 		after float64
@@ -123,7 +125,7 @@ func TestLoadWaiterLine(t *testing.T) {
 				return tc.after, 8
 			},
 		}
-		w.wait(t.Context())
+		w.wait(testCtx(t))
 		qt.Check(t, qt.StringContains(out.String(), "gate: waited "), qt.Commentf(tc.name))
 		qt.Check(t, qt.IsTrue(strings.HasSuffix(out.String(), tc.want)), qt.Commentf("%s: %q", tc.name, out.String()))
 	}
@@ -132,7 +134,7 @@ func TestLoadWaiterLine(t *testing.T) {
 func TestNilLoadWaiterDoesNotWait(t *testing.T) {
 	t.Parallel()
 	var w *loadWaiter
-	w.wait(t.Context())
+	w.wait(testCtx(t))
 }
 
 func TestDefaultJobsFollowsLoad(t *testing.T) {
@@ -156,7 +158,7 @@ func TestPoll1ReturnsHowLongItWaited(t *testing.T) {
 			return 2, 32
 		},
 	}
-	w.wait(t.Context())
+	w.wait(testCtx(t))
 	qt.Check(t, qt.IsTrue(w.waitedFor() >= 10*time.Millisecond))
 	var nilWaiter *loadWaiter
 	qt.Check(t, qt.Equals(nilWaiter.waitedFor(), time.Duration(0)))

@@ -13,11 +13,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // Schema is bumped on any change a reader must know about. See
@@ -163,12 +164,13 @@ func ReadTree(ctx context.Context, root string) State {
 // gitReader runs git in root with the hashing environment, from an attributes
 // source of emptyTree.
 func gitReader(ctx context.Context, root, emptyTree string) gitRead {
+	e := env.From(ctx)
 	return func(stdin []byte, args ...string) ([]byte, bool) {
-		cmd := exec.CommandContext(ctx, "git", append([]string{ //nolint:gosec // repository inspection uses fixed git arguments
+		cmd := e.Command(ctx, "git", append([]string{
 			"-C", root,
 			"-c", "core.fsmonitor=",
 		}, args...)...)
-		cmd.Env = gitEnv(emptyTree)
+		cmd.Env = gitEnv(e, emptyTree)
 		if len(stdin) > 0 {
 			cmd.Stdin = bytes.NewReader(stdin)
 		}
@@ -202,8 +204,9 @@ func hashNoCommitRepo(ctx context.Context, root string) (string, bool) {
 // gitTree is the object id of the empty tree in root's object format, which
 // is what an attributes source with nothing bound to anything resolves to.
 func gitTree(ctx context.Context, root string) (string, bool) {
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "hash-object", "-t", "tree", "--stdin") //nolint:gosec // fixed git arguments
-	cmd.Env = gitEnv("")
+	e := env.From(ctx)
+	cmd := e.Command(ctx, "git", "-C", root, "hash-object", "-t", "tree", "--stdin")
+	cmd.Env = gitEnv(e, "")
 	cmd.Stdin = strings.NewReader("")
 	out, err := cmd.Output()
 	if err != nil {
@@ -220,10 +223,9 @@ func gitTree(ctx context.Context, root string) (string, bool) {
 // stdout is a tty. An inherited GIT_ATTR_SOURCE is dropped too: the caller
 // passing attrSource decides which attributes apply, and inheriting one would
 // silently read a tree other than the one this read names.
-func gitEnv(attrSource string) []string {
-	env := os.Environ()
-	out := make([]string, 0, len(env)+3)
-	for _, e := range env {
+func gitEnv(base env.Env, attrSource string) []string {
+	out := make([]string, 0, len(base)+3)
+	for _, e := range base {
 		k, _, _ := strings.Cut(e, "=")
 		switch k {
 		case "GIT_EXTERNAL_DIFF", "GIT_PAGER", "GIT_ASKPASS", "GIT_DIFF_OPTS", "GIT_ATTR_SOURCE":
@@ -562,12 +564,13 @@ const StateDirEnv = "GATE_STATE_DIR"
 // StateDir is $GATE_STATE_DIR when absolute, else $XDG_STATE_HOME, or
 // ~/.local/state where that is unset or not absolute, which is what the XDG
 // spec says a reader must then assume.
-func StateDir() (string, error) {
-	return StateDirFrom(os.Getenv, "")
+func StateDir(e env.Env) (string, error) {
+	home, _ := e.UserHomeDir()
+	return StateDirFrom(e.Getenv, home)
 }
 
 // StateDirFrom is StateDir over an arbitrary lookup. home is used when the
-// lookup yields no absolute state directory; empty means os.UserHomeDir.
+// lookup yields no absolute state directory; empty is an error.
 func StateDirFrom(lookup func(string) string, home string) (string, error) {
 	if dir := lookup(StateDirEnv); filepath.IsAbs(dir) {
 		return dir, nil
@@ -576,10 +579,7 @@ func StateDirFrom(lookup func(string) string, home string) (string, error) {
 		return dir, nil
 	}
 	if home == "" {
-		var err error
-		if home, err = os.UserHomeDir(); err != nil {
-			return "", err
-		}
+		return "", errors.New("$HOME is not defined")
 	}
 	return filepath.Join(home, ".local", "state"), nil
 }
@@ -595,8 +595,8 @@ func Canonical(root string) string {
 
 // Path is where root's record lives: the hex SHA-256 of the canonical root,
 // so any path maps to one flat file name. root is used as given.
-func Path(root string) (string, error) {
-	dir, err := StateDir()
+func Path(e env.Env, root string) (string, error) {
+	dir, err := StateDir(e)
 	if err != nil {
 		return "", err
 	}
@@ -622,8 +622,8 @@ func readFile(path string) ([]byte, error) {
 }
 
 // Read reads the record written for root, keyed the same way a run writes it.
-func Read(root string) ([]byte, error) {
-	path, err := Path(Canonical(root))
+func Read(e env.Env, root string) ([]byte, error) {
+	path, err := Path(e, Canonical(root))
 	if err != nil {
 		return nil, err
 	}
@@ -632,8 +632,8 @@ func Read(root string) ([]byte, error) {
 
 // Load reads the fields a freshness check compares. A missing file is
 // os.ErrNotExist.
-func Load(root string) (Loaded, error) {
-	path, err := Path(Canonical(root))
+func Load(e env.Env, root string) (Loaded, error) {
+	path, err := Path(e, Canonical(root))
 	if err != nil {
 		return Loaded{}, err
 	}

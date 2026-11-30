@@ -11,7 +11,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
@@ -354,15 +354,15 @@ func (st *runState) finalizeFlags(stderr io.Writer) (code Code, ok bool) {
 	if opts.ndjson {
 		opts.quiet = true
 	}
-	opts.stream = resolveStream(st.forceStream, st.noStream, opts.ndjson || opts.jsonList, os.Getenv)
-	opts.actions = os.Getenv("GITHUB_ACTIONS") == "true"
+	opts.stream = resolveStream(st.forceStream, st.noStream, opts.ndjson || opts.jsonList, opts.environ().Getenv)
+	opts.actions = opts.environ().Getenv("GITHUB_ACTIONS") == "true"
 
 	if st.refuseFix {
 		fmt.Fprintln(stderr, "gate: --fix is not a flag; run `gate fix`")
 		return InvalidUsage, false
 	}
 	if !st.jobsSet {
-		if v := os.Getenv("GATE_JOBS"); v != "" {
+		if v := opts.environ().Getenv("GATE_JOBS"); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 1 {
 				fmt.Fprintf(stderr, "gate: GATE_JOBS wants an integer >= 1, got %q\n", v)
@@ -371,7 +371,7 @@ func (st *runState) finalizeFlags(stderr io.Writer) (code Code, ok bool) {
 			opts.jobs, st.jobsSet = n, true
 		}
 	}
-	if v := os.Getenv("GATE_FUZZ"); v != "" && v != "0" && v != "false" {
+	if v := opts.environ().Getenv("GATE_FUZZ"); v != "" && v != "0" && v != "false" {
 		opts.fuzz = true
 	}
 	return Success, true
@@ -411,7 +411,7 @@ func (st *runState) runVerb(ctx context.Context, dir string, args []string, stdo
 	case word == "man":
 		return runMan(args[1:], stdout, stderr), true
 	case word == "isolate-env" && len(args) == 1:
-		return runIsolateEnv(stdout, stderr), true
+		return runIsolateEnv(st.opts.environ(), stdout, stderr), true
 	case word == "actions-allowed":
 		return runActionsAllowed(ctx, dir, args[1:], stdout, stderr), true
 	case word == "doctor" && len(args) == 1:
@@ -548,7 +548,7 @@ func (st *runState) splitRun(args []string, explicit bool, stdout, stderr io.Wri
 
 // Run parses gate's own arguments and runs the gates that follow them.
 func Run(ctx context.Context, version string, args []string, stdout, stderr io.Writer) Code {
-	st := runState{opts: options{tail: defaultTail, memory: defaultMemory}, timeout: defaultTimeout, budget: defaultBudget}
+	st := runState{opts: options{env: env.From(ctx), tail: defaultTail, memory: defaultMemory}, timeout: defaultTimeout, budget: defaultBudget}
 
 	dir, args, ok := parseChdir(args, stderr)
 	if !ok {
@@ -584,8 +584,8 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	// `gate --timeout 5m --version` reports 5m instead of the default it
 	// would have printed had it exited on sight.
 	if st.showVersion {
-		user, _ := config.LoadUser()
-		writeVersion(stdout, version, st.timeout, st.budget, st.opts.memory, describeWaits(st.opts, user))
+		user, _ := config.LoadUser(st.opts.environ())
+		writeVersion(stdout, st.opts.environ(), version, st.timeout, st.budget, st.opts.memory, describeWaits(st.opts, user))
 		return Success
 	}
 	if code, ok := st.finalizeFlags(stderr); !ok {
@@ -623,7 +623,7 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	} else {
 		// Only the lock scope applies to a named command; the listing of
 		// config files and the gates stay those of a detected run.
-		wrapped := wrappedConfig(dir)
+		wrapped := wrappedConfig(st.opts.environ(), dir)
 		configured.LockScope = wrapped.LockScope
 		st.applyLimits(wrapped)
 	}
@@ -653,7 +653,7 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	// A wrapped command is a focused run and must not queue behind a full
 	// gate; it takes the lock only where .gate.toml sets [lock] scope,
 	// which is a project saying its runs share a resource.
-	lock := (detected || configured.LockScope != "") && !st.opts.noLock && os.Getenv(noLockEnv) == ""
+	lock := (detected || configured.LockScope != "") && !st.opts.noLock && st.opts.environ().Getenv(noLockEnv) == ""
 	release, code, done := st.lockAndSkip(ctx, dir, project, configured, lock, len(command) == 0 && len(roles) == 0, stdout, stderr)
 	if done {
 		return code
@@ -709,7 +709,7 @@ func (st *runState) prepareGates(project *detect.Project, roles []string) {
 		}
 	}
 	if !st.timeoutSet && st.timeout == defaultTimeout && opts.root != "" {
-		history := stored.LoadDurations(opts.root)
+		history := stored.LoadDurations(opts.environ(), opts.root)
 		load, cpus := systemLoad()
 		for i := range opts.gates {
 			g := &opts.gates[i]
@@ -727,7 +727,7 @@ func (st *runState) prepareGates(project *detect.Project, roles []string) {
 	// detection found it before forcing rewrote it.
 	if opts.forceCache {
 		for i := range opts.gates {
-			applyForceCache(&opts.gates[i])
+			applyForceCache(opts.environ(), &opts.gates[i])
 		}
 	}
 
@@ -771,7 +771,7 @@ func wholeCIRoot(ctx context.Context, dir string, command []string) string {
 	if !ok {
 		return ""
 	}
-	if cfg, err := config.Load(root); err != nil || len(cfg.Gates) > 0 {
+	if cfg, err := config.Load(env.From(ctx), root); err != nil || len(cfg.Gates) > 0 {
 		return ""
 	}
 	return root
@@ -780,12 +780,12 @@ func wholeCIRoot(ctx context.Context, dir string, command []string) string {
 // wrappedConfig is the .gate.toml of the project root above dir, for a run
 // that names its command and so never detects one. A missing or unreadable
 // file leaves the defaults; a bad one is reported by the runs that detect.
-func wrappedConfig(dir string) config.Config {
+func wrappedConfig(e env.Env, dir string) config.Config {
 	root, err := detect.ProjectRoot(dir)
 	if err != nil {
 		return config.Config{}
 	}
-	cfg, err := config.Load(root)
+	cfg, err := config.Load(e, root)
 	if err != nil {
 		return config.Config{}
 	}
@@ -917,16 +917,16 @@ func (st *runState) detectGates(ctx context.Context, dir string, roles []string,
 	// which runs a suite that calls Run, so the loop is reachable here and
 	// does not terminate. Only detection is refused: wrapping a command is
 	// not recursion.
-	if slices.Contains(activeRoots(), proj.Root) {
+	if slices.Contains(activeRoots(st.opts.environ()), proj.Root) {
 		fmt.Fprintf(stderr, "gate: refusing to detect gates in %s\n", proj.Root)
 		fmt.Fprintln(stderr, "gate: a gate from that project is already running, so this would not terminate")
-		if pid, log, ok := activeRun(); ok {
+		if pid, log, ok := activeRun(st.opts.environ()); ok {
 			fmt.Fprintf(stderr, "gate: running as pid %s, log %s\n", pid, log)
 		}
 		fmt.Fprintln(stderr, "gate: name the command instead, e.g. `gate go test ./...`, or pick one of these gates:")
 		// Detection is refused for the run, not for this listing: it is what
 		// `gate --list` would print, which that command cannot print from here.
-		if cfg, err = config.Load(proj.Root); err == nil {
+		if cfg, err = config.Load(st.opts.environ(), proj.Root); err == nil {
 			if project, _, ok = st.buildGates(ctx, proj, cfg, roles, io.Discard); ok {
 				writeListing(stderr, project, cfg.Files, st.opts)
 			}
@@ -936,7 +936,7 @@ func (st *runState) detectGates(ctx context.Context, dir string, roles []string,
 
 	// Configuration is found from the DETECTED root, which is what makes
 	// `gate -C <elsewhere>` pick up that project's config for free.
-	cfg, err = config.Load(proj.Root)
+	cfg, err = config.Load(st.opts.environ(), proj.Root)
 	if err != nil {
 		fmt.Fprintf(stderr, "gate: %v\n", err)
 		return project, cfg, InvalidUsage, false
@@ -982,7 +982,7 @@ func selectedGates(pkg detect.Gate, include []string) []detect.Gate {
 // means the error was printed.
 func (st *runState) addDetected(g detect.Gate, cfg config.Config, root string, stderr io.Writer) bool {
 	full := g.Argv
-	g, err := rotateFuzz(g, cfg, root, st.opts.jobs, os.Getenv)
+	g, err := rotateFuzz(g, cfg, root, st.opts.jobs, st.opts.environ())
 	if err != nil {
 		fmt.Fprintf(stderr, "gate: %v\n", err)
 		return false
@@ -1125,7 +1125,7 @@ func (st *runState) applyConfig(cfg config.Config, roles []string) {
 	// same: the last run already chose those gates, including e2e.
 	opts.skipE2E = !opts.e2e && len(roles) == 0 && !opts.failed
 	// Fuzz is opt-in locally, but a pre-push hook and CI run it.
-	opts.skipFuzz = !opts.fuzz && len(roles) == 0 && !opts.failed && !ciEnv(os.Getenv) && !inPrePushHook()
+	opts.skipFuzz = !opts.fuzz && len(roles) == 0 && !opts.failed && !ciEnv(opts.environ().Getenv) && !inPrePushHook()
 	if cfg.HasBudget && !st.budgetSet {
 		st.budget = cfg.Budget
 	}
@@ -1418,7 +1418,7 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 // runInstall runs one install, quoting its output on stderr only where it
 // failed, and returns its status.
 func runInstall(ctx context.Context, install detect.Install, root string, stderr io.Writer) Code {
-	cmd := exec.CommandContext(ctx, install.Argv[0], install.Argv[1:]...) //nolint:gosec // package manager argv comes from recognized lockfiles
+	cmd := env.From(ctx).Command(ctx, install.Argv[0], install.Argv[1:]...)
 	setProcessGroup(cmd)
 	var killBy time.Time
 	cmd.Cancel = func() error {
@@ -1427,7 +1427,7 @@ func runInstall(ctx context.Context, install detect.Install, root string, stderr
 	}
 	cmd.WaitDelay = stopGrace
 	cmd.Dir = install.Dir
-	cmd.Env = markRoot(root)
+	cmd.Env = markRoot(env.From(ctx), root)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out

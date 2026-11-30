@@ -9,6 +9,7 @@ import (
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
@@ -19,7 +20,8 @@ const fuzzParallelEnv = "GATE_FUZZ_PARALLEL"
 
 // rotateFuzz applies the fuzz budget to the convention fuzz gate: the env var
 // beats the config key, which beats the default. CI fuzzes every target.
-func rotateFuzz(g detect.Gate, cfg config.Config, root string, jobs int, getenv func(string) string) (detect.Gate, error) {
+func rotateFuzz(g detect.Gate, cfg config.Config, root string, jobs int, e env.Env) (detect.Gate, error) {
+	getenv := e.Getenv
 	if g.Name != "fuzz" {
 		return g, nil
 	}
@@ -50,7 +52,7 @@ func rotateFuzz(g detect.Gate, cfg config.Config, root string, jobs int, getenv 
 			budget = d
 		}
 		// No state directory: fuzz everything, record nothing.
-		if path, err := stored.Path(stored.Canonical(root)); err == nil {
+		if path, err := stored.Path(e, stored.Canonical(root)); err == nil {
 			path = strings.TrimSuffix(path, ".json") + ".fuzz.tsv"
 			g = detect.RotateFuzz(g, budget, fuzztime, detect.LoadFuzzState(path), path)
 		}

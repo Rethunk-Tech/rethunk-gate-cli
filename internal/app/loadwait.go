@@ -4,10 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 const (
@@ -29,8 +30,8 @@ const (
 
 // loadCeiling is the load above which a run waits: GATE_MAX_LOAD, else the
 // configured max-load, else loadCeilingPerCPU per CPU.
-func loadCeiling(configured float64, cpus int) float64 {
-	if v, err := strconv.ParseFloat(os.Getenv(loadMaxEnv), 64); err == nil && v > 0 {
+func loadCeiling(e env.Env, configured float64, cpus int) float64 {
+	if v, err := strconv.ParseFloat(e.Getenv(loadMaxEnv), 64); err == nil && v > 0 {
 		return v
 	}
 	if configured > 0 {
@@ -41,8 +42,8 @@ func loadCeiling(configured float64, cpus int) float64 {
 
 // loadBound is the longest a run waits: GATE_MAX_LOAD_WAIT, else the
 // configured max-load-wait, else loadWaitBound.
-func loadBound(configured time.Duration) time.Duration {
-	if d, err := time.ParseDuration(os.Getenv(loadBoundEnv)); err == nil && d > 0 {
+func loadBound(e env.Env, configured time.Duration) time.Duration {
+	if d, err := time.ParseDuration(e.Getenv(loadBoundEnv)); err == nil && d > 0 {
 		return d
 	}
 	if configured > 0 {
@@ -73,6 +74,7 @@ func defaultJobs(read func() (float64, int)) int {
 // loadWaiter holds a run back while the machine is oversubscribed, reporting
 // the wait once.
 type loadWaiter struct {
+	env    env.Env
 	stderr io.Writer
 	read   func() (float64, int)
 	poll   time.Duration
@@ -83,10 +85,10 @@ type loadWaiter struct {
 }
 
 func newLoadWaiter(opts options, stderr io.Writer) *loadWaiter {
-	if opts.noLoadWait || os.Getenv(loadWaitOffEnv) != "" {
+	if opts.noLoadWait || opts.environ().Getenv(loadWaitOffEnv) != "" {
 		return nil
 	}
-	return &loadWaiter{stderr: stderr, read: systemLoad, poll: loadWaitPoll, bound: loadBound(opts.maxLoadWait), max: opts.maxLoad}
+	return &loadWaiter{env: opts.environ(), stderr: stderr, read: systemLoad, poll: loadWaitPoll, bound: loadBound(opts.environ(), opts.maxLoadWait), max: opts.maxLoad}
 }
 
 // wait holds the whole run back once, before its first gate: the first caller
@@ -123,7 +125,7 @@ func (w *loadWaiter) poll1(ctx context.Context) time.Duration {
 	first, gaveUp := -1.0, false
 	for {
 		load, cpus := w.read()
-		ceiling = loadCeiling(w.max, cpus)
+		ceiling = loadCeiling(w.env, w.max, cpus)
 		if first < 0 {
 			first = load
 		}

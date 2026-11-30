@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -294,14 +295,14 @@ func ParseMemory(value string) (string, error) {
 // A missing file is not an error. An unreadable or malformed one is: falling
 // back to defaults after failing to understand a file the caller wrote is the
 // classic configuration failure, and it is silent.
-func Load(projectRoot string) (Config, error) {
-	return loadFiles(userPath(), filepath.Join(projectRoot, ProjectFile))
+func Load(e env.Env, projectRoot string) (Config, error) {
+	return loadFiles(userPath(e), filepath.Join(projectRoot, ProjectFile))
 }
 
 // LoadUser reads the user-level config alone, for what holds outside any
 // project.
-func LoadUser() (Config, error) {
-	return loadFiles(userPath())
+func LoadUser(e env.Env) (Config, error) {
+	return loadFiles(userPath(e))
 }
 
 func loadFiles(paths ...string) (Config, error) {
@@ -379,10 +380,10 @@ func (c *Config) checkNeeds() error {
 // falling back to ~/.config/gate/config.toml. A relative XDG_CONFIG_HOME is
 // treated as unset, which is what the XDG spec requires -- otherwise Load
 // would read a config from whatever directory the caller happened to stand in.
-func userPath() string {
-	base := os.Getenv("XDG_CONFIG_HOME")
+func userPath(e env.Env) string {
+	base := e.Getenv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(base) {
-		home, err := os.UserHomeDir()
+		home, err := e.UserHomeDir()
 		if err != nil {
 			return ""
 		}

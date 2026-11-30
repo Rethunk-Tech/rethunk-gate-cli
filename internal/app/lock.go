@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // lockPoll is how often a waiting run retries; flock itself cannot be
@@ -55,8 +56,9 @@ func lockKey(ctx context.Context, dir, scope string) string {
 }
 
 func gitLockPath(ctx context.Context, dir string, args ...string) (string, bool) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "rev-parse"}, args...)...) //nolint:gosec // fixed argv, dir is detected
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	e := env.From(ctx)
+	cmd := e.Command(ctx, "git", append([]string{"-C", dir, "rev-parse"}, args...)...)
+	cmd.Env = append(e.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	out, err := cmd.Output()
 	if err != nil {
 		return "", false
@@ -64,16 +66,16 @@ func gitLockPath(ctx context.Context, dir string, args ...string) (string, bool)
 	return strings.TrimSpace(string(out)), true
 }
 
-func lockDir() (string, error) {
-	base, err := os.UserCacheDir()
+func lockDir(e env.Env) (string, error) {
+	base, err := e.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(base, "gate", "locks"), nil
 }
 
-func lockPath(key string) (string, error) {
-	dir, err := lockDir()
+func lockPath(e env.Env, key string) (string, error) {
+	dir, err := lockDir(e)
 	if err != nil {
 		return "", err
 	}
@@ -97,10 +99,10 @@ func acquireWorkspaceLock(ctx context.Context, dir, scope string, stderr io.Writ
 	// be reached through a symlink, so it is keyed the same way before
 	// comparing; under scope "repo" that key is the repository's.
 	own := lockKey(ctx, dir, scope)
-	if slices.ContainsFunc(activeRoots(), func(root string) bool { return lockKey(ctx, root, scope) == own }) {
+	if slices.ContainsFunc(activeRoots(env.From(ctx)), func(root string) bool { return lockKey(ctx, root, scope) == own }) {
 		return func() {}, true
 	}
-	path, err := lockPath(own)
+	path, err := lockPath(env.From(ctx), own)
 	if err != nil {
 		return func() {}, true
 	}
@@ -185,8 +187,8 @@ func linked(f *os.File, path string) bool {
 // returns how many. A file is unlinked while its flock is held, and a waiter
 // that won the same inode sees it is no longer linked and reopens
 // (acquireWorkspaceLock), so a removal never lets two runs share a workspace.
-func pruneLocks() (removed int) {
-	dir, err := lockDir()
+func pruneLocks(e env.Env) (removed int) {
+	dir, err := lockDir(e)
 	if err != nil {
 		return 0
 	}

@@ -23,11 +23,10 @@ func personalHome(t *testing.T) string {
 	home := t.TempDir()
 	testutil.Write(t, home, ".gitconfig", "[user]\n\tname = Personal Person\n")
 	testutil.Write(t, home, ".marker", "present\n")
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	setenv(t, "HOME", home)
+	setenv(t, "XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	// Under an isolated gate (a pre-push run) this is /dev/null and would hide the identity above.
-	t.Setenv("GIT_CONFIG_GLOBAL", "")
-	_ = os.Unsetenv("GIT_CONFIG_GLOBAL")
+	unsetenv(t, "GIT_CONFIG_GLOBAL")
 	return home
 }
 
@@ -43,6 +42,7 @@ if [ -e "$HOME/.marker" ]; then echo "marker=visible"; else echo "marker=hidden"
 // identity nor a dotfile in the real one is visible, and that HOME does not
 // outlive the run.
 func TestIsolatedGateSeesNoPersonalHOMEOrGitConfig(t *testing.T) {
+	t.Parallel()
 	home := personalHome(t)
 	dir := t.TempDir()
 	log := tempLog(t)
@@ -67,6 +67,7 @@ func TestIsolatedGateSeesNoPersonalHOMEOrGitConfig(t *testing.T) {
 // personal as the caller's own shell, which is the whole point of the flag
 // being opt-in.
 func TestGatesKeepTheMachineEnvironmentWithoutIsolate(t *testing.T) {
+	t.Parallel()
 	home := personalHome(t)
 	log := tempLog(t)
 
@@ -81,7 +82,7 @@ func TestGatesKeepTheMachineEnvironmentWithoutIsolate(t *testing.T) {
 // them would be a cold build every time, and CI parity does not require
 // re-downloading the module cache.
 func TestIsolatedGoTestGateStillUsesTheWarmModuleCache(t *testing.T) {
-	out, err := exec.CommandContext(t.Context(), "go", "env", "GOMODCACHE", "GOCACHE").Output()
+	out, err := exec.CommandContext(testCtx(t), "go", "env", "GOMODCACHE", "GOCACHE").Output()
 	qt.Assert(t, qt.IsNil(err))
 	want := strings.Fields(string(out))
 	qt.Assert(t, qt.HasLen(want, 2))
@@ -104,6 +105,7 @@ func TestIsolatedGoTestGateStillUsesTheWarmModuleCache(t *testing.T) {
 // `isolate = false` is a gate's own statement that it needs this machine, and
 // it holds even when the whole run is isolated.
 func TestConfiguredGateOptsOutOfIsolation(t *testing.T) {
+	t.Parallel()
 	home := personalHome(t)
 	root := t.TempDir()
 	testutil.Write(t, root, ".gate.toml", `[gates.own]
@@ -144,7 +146,7 @@ func TestProcArgvReadsTheParentOfAProcessNamedWithAParenthesis(t *testing.T) {
 	// a just-written file fails with ETXTBSY while a parallel test forks.
 	bin := filepath.Join(t.TempDir(), "a) S 7 x")
 	qt.Assert(t, qt.IsNil(os.Symlink(sleep, bin)))
-	cmd := exec.CommandContext(t.Context(), bin, "30") //nolint:gosec // fixture binary
+	cmd := exec.CommandContext(testCtx(t), bin, "30") //nolint:gosec // fixture binary
 	qt.Assert(t, qt.IsNil(cmd.Start()))
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
 
@@ -259,12 +261,13 @@ func TestIsolatedEnvKeepsToolHomes(t *testing.T) {
 }
 
 func TestIsolatedEnvKeepsTheCallersStateDir(t *testing.T) {
+	t.Parallel()
 	has := func(env []string, want string) bool { return slices.Contains(env, want) }
 	qt.Check(t, qt.IsTrue(has(isolatedEnv([]string{"HOME=/home/u", "XDG_STATE_HOME=/st"}, "/tmp/fresh"), "GATE_STATE_DIR=/st")))
 	qt.Check(t, qt.IsTrue(has(isolatedEnv([]string{"HOME=/home/u"}, "/tmp/fresh"), "GATE_STATE_DIR=/home/u/.local/state")))
 	qt.Check(t, qt.IsTrue(has(isolatedEnv([]string{"HOME=/home/u", "XDG_STATE_HOME=rel"}, "/tmp/fresh"), "GATE_STATE_DIR=/home/u/.local/state")))
-	t.Setenv("GATE_STATE_DIR", "/st")
-	dir, err := stored.StateDir()
+	setenv(t, "GATE_STATE_DIR", "/st")
+	dir, err := stored.StateDir(testEnv(t))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(dir, "/st"))
 }
@@ -284,16 +287,17 @@ func TestIsolatedEnvDropsGitConfigInjectedThroughTheEnvironment(t *testing.T) {
 // The sandbox that binds gate's caches reads them from this verb, so it must
 // name exactly what isolatedEnv passes through.
 func TestIsolateEnvVerbListsTheCachesIsolatedEnvKeeps(t *testing.T) {
-	t.Setenv("HOME", "/home/u")
-	t.Setenv("GOLANGCI_LINT_CACHE", "/lint")
-	t.Setenv("RUSTUP_HOME", "")
+	t.Parallel()
+	setenv(t, "HOME", "/home/u")
+	setenv(t, "GOLANGCI_LINT_CACHE", "/lint")
+	setenv(t, "RUSTUP_HOME", "")
 	var out, errBuf bytes.Buffer
-	qt.Assert(t, qt.Equals(Run(t.Context(), "v0.0.0-test", []string{"isolate-env"}, &out, &errBuf), Success), qt.Commentf("stderr = %q", errBuf.String()))
+	qt.Assert(t, qt.Equals(Run(testCtx(t), "v0.0.0-test", []string{"isolate-env"}, &out, &errBuf), Success), qt.Commentf("stderr = %q", errBuf.String()))
 	var got map[string]string
 	qt.Assert(t, qt.IsNil(json.Unmarshal(out.Bytes(), &got)))
 	qt.Check(t, qt.Equals(got["GOLANGCI_LINT_CACHE"], "/lint"))
 	qt.Check(t, qt.Equals(got["RUSTUP_HOME"], "/home/u/.rustup"))
-	env := isolatedEnv(os.Environ(), "/tmp/fresh")
+	env := isolatedEnv(testEnv(t), "/tmp/fresh")
 	for k, v := range got {
 		qt.Check(t, qt.IsTrue(slices.Contains(env, k+"="+v)), qt.Commentf("%s=%s", k, v))
 	}

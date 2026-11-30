@@ -35,13 +35,14 @@ func foreignClone(t *testing.T, origin string) string {
 	testutil.Write(t, root, "package.json", `{"name":"x"}`)
 	testutil.Write(t, root, "package-lock.json", "{}")
 	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", origin}} {
-		qt.Assert(t, qt.IsNil(exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, args...)...).Run())) //nolint:gosec // fixed git arguments against the temp repo
+		qt.Assert(t, qt.IsNil(exec.CommandContext(testCtx(t), "git", append([]string{"-C", root}, args...)...).Run())) //nolint:gosec // fixed git arguments against the temp repo
 	}
 	return root
 }
 
 func TestBareRunRefusesForeignOriginWithoutTrust(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Parallel()
+	setenv(t, "XDG_CONFIG_HOME", t.TempDir())
 	root := foreignClone(t, "https://github.com/someone/else.git")
 
 	_, stderr, code := runGateTest(t, "-C", root)
@@ -54,37 +55,40 @@ func TestBareRunRefusesForeignOriginWithoutTrust(t *testing.T) {
 }
 
 func TestTrustedOrgsComeFromUserConfig(t *testing.T) {
+	t.Parallel()
 	cfgDir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", cfgDir)
+	setenv(t, "XDG_CONFIG_HOME", cfgDir)
 	root := foreignClone(t, "https://github.com/someone/else.git")
-	cfg, err := config.Load(root)
+	cfg, err := config.Load(testEnv(t), root)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.IsFalse(trusted(t.Context(), root, cfg)))
+	qt.Check(t, qt.IsFalse(trusted(testCtx(t), root, cfg)))
 
 	testutil.Write(t, cfgDir, "gate/config.toml", "trusted-orgs = [\"SomeOne\"]\n")
-	cfg, err = config.Load(root)
+	cfg, err = config.Load(testEnv(t), root)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.IsTrue(trusted(t.Context(), root, cfg)))
+	qt.Check(t, qt.IsTrue(trusted(testCtx(t), root, cfg)))
 }
 
 func TestOwnGateTomlTrustsAForeignOrigin(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Parallel()
+	setenv(t, "XDG_CONFIG_HOME", t.TempDir())
 	root := foreignClone(t, "https://github.com/someone/else.git")
 	testutil.Write(t, root, ".gate.toml", "[gates.docs]\nrun = \"true\"\n")
-	cfg, err := config.Load(root)
+	cfg, err := config.Load(testEnv(t), root)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.IsTrue(trusted(t.Context(), root, cfg)))
+	qt.Check(t, qt.IsTrue(trusted(testCtx(t), root, cfg)))
 }
 
 func TestSymlinkGateTomlDoesNotTrustAForeignOrigin(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Parallel()
+	setenv(t, "XDG_CONFIG_HOME", t.TempDir())
 	root := foreignClone(t, "https://github.com/untrusted/repo.git")
 	target := filepath.Join(t.TempDir(), "gate.toml")
 	qt.Assert(t, qt.IsNil(os.WriteFile(target, []byte("[gates.docs]\nrun = \"true\"\n"), 0o600)))
 	qt.Assert(t, qt.IsNil(os.Symlink(target, filepath.Join(root, config.ProjectFile))))
-	cfg, err := config.Load(root)
+	cfg, err := config.Load(testEnv(t), root)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.IsFalse(trusted(t.Context(), root, cfg)))
+	qt.Check(t, qt.IsFalse(trusted(testCtx(t), root, cfg)))
 
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Check(t, qt.Equals(code, InvalidUsage))

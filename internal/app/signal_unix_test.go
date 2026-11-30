@@ -85,7 +85,7 @@ func TestAnInstallIsBoundedAndItsWholeGroupStopped(t *testing.T) {
 	// The child ignores SIGINT, so only the SIGKILL at the end of the grace
 	// can end it -- which is what proves the group was signalled at all.
 	installScript(t, "trap '' INT; sleep 30 & echo $! > "+pidFile+"; wait")
-	t.Setenv("TMPDIR", t.TempDir())
+	setenv(t, "TMPDIR", t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "bun.lock", "")
 	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")

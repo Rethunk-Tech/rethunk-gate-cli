@@ -16,7 +16,7 @@ import (
 // gitIn runs git in dir under a config that cannot reach the developer's own.
 func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...) //nolint:gosec // fixed git operations on a test repository
+	cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...) //nolint:gosec // fixed git operations on a test repository
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -37,6 +37,7 @@ func reuseRepo(t *testing.T) (root, other, marker string) {
 // A clean pass in one worktree stands in for the same HEAD in another, even
 // once the worktree that ran it is gone, and becomes that root's own record.
 func TestCleanPassIsReusedAcrossWorktrees(t *testing.T) {
+	t.Parallel()
 	root, other, marker := reuseRepo(t)
 	head := gitIn(t, root, "rev-parse", "HEAD")
 	_, stderr, code := runGateTest(t, "-C", other)
@@ -59,6 +60,7 @@ func TestCleanPassIsReusedAcrossWorktrees(t *testing.T) {
 }
 
 func TestPassFromAnotherWorktreeIsNotReused(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		first []string
@@ -73,11 +75,11 @@ func TestPassFromAnotherWorktreeIsNotReused(t *testing.T) {
 			gitIn(t, root, "commit", "--quiet", "--allow-empty", "-m", "second")
 		}},
 		{name: "build env differs", before: func(t *testing.T, _, _ string) {
-			t.Setenv("GOFLAGS", "-tags=other")
+			setenv(t, "GOFLAGS", "-tags=other")
 		}},
 		{name: "partial pass", first: []string{"run", "g0"}},
 		{name: "failed pass", before: func(t *testing.T, other, _ string) {
-			path, ok := repoPassPath(t.Context(), other)
+			path, ok := repoPassPath(testCtx(t), other)
 			qt.Assert(t, qt.IsTrue(ok))
 			rec, err := readRecordAt(path)
 			qt.Assert(t, qt.IsNil(err))
@@ -87,6 +89,7 @@ func TestPassFromAnotherWorktreeIsNotReused(t *testing.T) {
 		{name: "force", second: []string{"--force"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			root, other, marker := reuseRepo(t)
 			runGateTest(t, append([]string{"-C", other}, tc.first...)...)
 			if tc.before != nil {
@@ -104,6 +107,7 @@ func TestPassFromAnotherWorktreeIsNotReused(t *testing.T) {
 // the branch's new worktree has none and an install dir git ignores, and main
 // fast-forwards to the worktree's HEAD once the worktree is gone.
 func TestWorktreePassIsReusedByMainAfterAFastForward(t *testing.T) {
+	t.Parallel()
 	root, marker := unchangedSkipRepo(t)
 	testutil.Write(t, root, ".gitignore", "node_modules/\n")
 	gitIn(t, root, "add", ".gitignore")
@@ -116,7 +120,7 @@ func TestWorktreePassIsReusedByMainAfterAFastForward(t *testing.T) {
 		slow[g.Display] = 10 * 60 * 1000
 	}
 	for range minTimeoutSamples {
-		qt.Assert(t, qt.IsNil(stored.AppendDurations(root, slow)))
+		qt.Assert(t, qt.IsNil(stored.AppendDurations(testEnv(t), root, slow)))
 	}
 
 	other := filepath.Join(t.TempDir(), "other")

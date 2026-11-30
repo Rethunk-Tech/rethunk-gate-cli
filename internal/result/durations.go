@@ -6,13 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // maxSamples bounds the passing durations kept per gate; the newest win.
 const maxSamples = 20
 
-func durationsPath(root string) (string, error) {
-	path, err := Path(Canonical(root))
+func durationsPath(e env.Env, root string) (string, error) {
+	path, err := Path(e, Canonical(root))
 	if err != nil {
 		return "", err
 	}
@@ -21,8 +23,8 @@ func durationsPath(root string) (string, error) {
 
 // LoadDurations returns each gate's recent passing durations in milliseconds,
 // oldest first. Missing or unreadable history is empty: it only tunes a limit.
-func LoadDurations(root string) map[string][]int64 {
-	path, err := durationsPath(root)
+func LoadDurations(e env.Env, root string) map[string][]int64 {
+	path, err := durationsPath(e, root)
 	if err != nil {
 		return nil
 	}
@@ -38,15 +40,15 @@ func LoadDurations(root string) map[string][]int64 {
 }
 
 // AppendDurations adds one passing duration per gate to root's history.
-func AppendDurations(root string, add map[string]int64) error {
+func AppendDurations(e env.Env, root string, add map[string]int64) error {
 	if len(add) == 0 {
 		return nil
 	}
-	path, err := durationsPath(root)
+	path, err := durationsPath(e, root)
 	if err != nil {
 		return err
 	}
-	all := LoadDurations(root)
+	all := LoadDurations(e, root)
 	if all == nil {
 		all = map[string][]int64{}
 	}

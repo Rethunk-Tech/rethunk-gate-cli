@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // Gate is one runnable check.
@@ -90,6 +92,9 @@ func (g Gate) Display() string {
 
 // Project is what a directory turned out to be.
 type Project struct {
+	// env is the environment tools are looked up in; nil means the process's.
+	env env.Env
+
 	// Unreached are package scripts and Makefile targets named like tests
 	// that no gate runs.
 	Unreached []string
@@ -169,6 +174,7 @@ func detectOne(ctx context.Context, dir string) (Project, error) {
 	}
 
 	proj := locateProject(abs)
+	proj.env = env.From(ctx)
 	proj.Unreached = unreachedTests(proj.Root)
 	c := newClaims()
 

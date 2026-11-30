@@ -7,25 +7,27 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // logDir is where gate keeps its own logs. os.TempDir is right here and wrong
 // on unix: on Windows it reads TMP and TEMP, which is where a temporary file
 // belongs, while on unix it returns /tmp -- a tmpfs on the machines this runs
 // on, and the one place a verbose build log should not go.
-func logDir() string {
-	return filepath.Join(os.TempDir(), "gate")
+func logDir(e env.Env) string {
+	return filepath.Join(e.TempDir(), "gate")
 }
 
 // pinLogBase is nothing here: logDir does not read TMPDIR.
-func pinLogBase(string) []string { return nil }
+func pinLogBase(env.Env, string) []string { return nil }
 
 // childTempDir is empty off unix: TMP and TEMP already name a per-user
 // directory there, so there is no caller-dependent value to pin. GATE_TMPDIR
 // still names a base when set, and each run's directory under it is still
 // removed when the run ends.
-func childTempDir() string {
-	return os.Getenv("GATE_TMPDIR")
+func childTempDir(e env.Env) string {
+	return e.Getenv("GATE_TMPDIR")
 }
 
 // pidAlive cannot be answered here; probing a pid is a unix notion. True is

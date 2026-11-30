@@ -44,7 +44,7 @@ func TestGateKillsASetsidChildItLeftBehind(t *testing.T) {
 // even when its environment carries the run's entry.
 func TestKillOrphansSkipsProcessesOlderThanTheCommand(t *testing.T) {
 	entry := "GATE_TEST_ORPHAN=" + t.Name()
-	cmd := exec.CommandContext(t.Context(), "sleep", "300")
+	cmd := exec.CommandContext(testCtx(t), "sleep", "300")
 	cmd.Env = append(os.Environ(), entry)
 	qt.Assert(t, qt.IsNil(cmd.Start()))
 	done := make(chan struct{})

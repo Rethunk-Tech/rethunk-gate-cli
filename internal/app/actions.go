@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/allowed"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
@@ -24,12 +25,12 @@ const actionsRefreshVar = "GATE_ACTIONS_REFRESH"
 // passed without judging something; the parent then records a partial pass.
 const partialFileVar = "GATE_PARTIAL_FILE"
 
-func reportPartial(why string) {
-	path := os.Getenv(partialFileVar)
+func reportPartial(e env.Env, why string) {
+	path := e.Getenv(partialFileVar)
 	if path == "" {
 		return
 	}
-	f, err := os.OpenFile(filepath.Clean(path), os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // the parent gate's own temp file
+	f, err := os.OpenFile(filepath.Clean(path), os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
@@ -80,7 +81,7 @@ func runActionsAllowedWith(ctx context.Context, dir string, args []string, fetch
 		fmt.Fprintln(stderr, "gate: actions-allowed takes the workflow linter to run first")
 		return InvalidUsage
 	}
-	lint := exec.CommandContext(ctx, args[0]) //nolint:gosec // the linter gate detected, passed by gate itself
+	lint := env.From(ctx).Command(ctx, args[0])
 	lint.Dir, lint.Stdout, lint.Stderr = dir, stdout, stderr
 	if err := lint.Run(); err != nil {
 		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
@@ -103,6 +104,7 @@ func checkAllowedActions(ctx context.Context, dir string, fetch allowed.Fetcher,
 // allowedFindings returns what the settings refuse or cannot judge; the code
 // is 1 when any is a failure, Fatal when the workflows cannot be read.
 func allowedFindings(ctx context.Context, dir string, fetch allowed.Fetcher, today string, stderr io.Writer) ([]allowed.Finding, Code) {
+	e := env.From(ctx)
 	skip := func(why string) Code {
 		fmt.Fprintf(stderr, "gate: allowed-actions check skipped: %s\n", why)
 		return Success
@@ -112,7 +114,7 @@ func allowedFindings(ctx context.Context, dir string, fetch allowed.Fetcher, tod
 	if err != nil || repo == "" {
 		return nil, skip("origin is not a GitHub repository")
 	}
-	if top, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel").Output(); err == nil { //nolint:gosec // fixed argv, dir is detected
+	if top, err := e.Command(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel").Output(); err == nil {
 		dir = strings.TrimSpace(string(top))
 	}
 	uses, err := allowed.Collect(dir)
@@ -120,17 +122,17 @@ func allowedFindings(ctx context.Context, dir string, fetch allowed.Fetcher, tod
 		fmt.Fprintf(stderr, "gate: %v\n", err)
 		return nil, Fatal
 	}
-	state, err := stored.StateDir()
+	state, err := stored.StateDir(e)
 	if err != nil {
 		return nil, skip(err.Error())
 	}
 	cacheDir := filepath.Join(state, "gate", "actions-allowed")
-	if os.Getenv(actionsRefreshVar) != "" {
+	if e.Getenv(actionsRefreshVar) != "" {
 		allowed.Forget(repo, cacheDir)
 	}
 	s, err := allowed.Load(repo, cacheDir, today, fetch)
 	if err != nil {
-		reportPartial("allowed-actions check skipped: cannot read " + repo + " settings")
+		reportPartial(e, "allowed-actions check skipped: cannot read "+repo+" settings")
 		return nil, skip("cannot read " + repo + " settings: " + err.Error())
 	}
 	findings := allowed.Check(uses, s)
@@ -145,7 +147,7 @@ func allowedFindings(ctx context.Context, dir string, fetch allowed.Fetcher, tod
 
 func ghFetch(ctx context.Context, dir string) allowed.Fetcher {
 	return func(path string) ([]byte, error) {
-		cmd := exec.CommandContext(ctx, "gh", "api", path) //nolint:gosec // path is built from a parsed owner/repo
+		cmd := env.From(ctx).Command(ctx, "gh", "api", path)
 		cmd.Dir = dir
 		out, err := cmd.Output()
 		if ee, ok := errors.AsType[*exec.ExitError](err); ok {

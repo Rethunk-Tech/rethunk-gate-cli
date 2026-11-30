@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // This file is gate's one deliberate exception to "no per-runner parsers"
@@ -214,7 +215,7 @@ func (s *cacheScanner) verdict() cacheVerdict {
 // whatever a project's .gate.toml already set for TURBO_FORCE. GOFLAGS and
 // MAKEFLAGS are merged with a value the gate or the process already had, so
 // an existing -j or -count is kept and the force flag is added beside it.
-func applyForceCache(spec *gateSpec) {
+func applyForceCache(e env.Env, spec *gateSpec) {
 	if spec.env == nil {
 		spec.env = map[string]string{}
 	}
@@ -222,8 +223,8 @@ func applyForceCache(spec *gateSpec) {
 	// A go test behind make or a script never reaches the argv rewrite below,
 	// and make -B does not clear Go's test cache. GOFLAGS reaches it through
 	// any wrapper; the go command ignores a GOFLAGS flag a subcommand lacks.
-	spec.env["GOFLAGS"] = strings.TrimSpace(cmp.Or(spec.env["GOFLAGS"], os.Getenv("GOFLAGS")) + " -count=1")
-	spec.env["MAKEFLAGS"] = withAlwaysMake(cmp.Or(spec.env["MAKEFLAGS"], os.Getenv("MAKEFLAGS")))
+	spec.env["GOFLAGS"] = strings.TrimSpace(cmp.Or(spec.env["GOFLAGS"], e.Getenv("GOFLAGS")) + " -count=1")
+	spec.env["MAKEFLAGS"] = withAlwaysMake(cmp.Or(spec.env["MAKEFLAGS"], e.Getenv("MAKEFLAGS")))
 
 	if len(spec.argv) == 0 {
 		return

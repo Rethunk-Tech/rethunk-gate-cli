@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // Prune removes the records of roots that no longer exist, with their
@@ -13,8 +15,8 @@ import (
 // leaves a scratch checkout that is deleted and recreated, or a drive that is
 // briefly unmounted, its history. A record naming no root cannot be tied to a
 // directory and is treated as gone. It returns how many records it removed.
-func Prune(maxAge time.Duration) (removed int) {
-	state, err := StateDir()
+func Prune(e env.Env, maxAge time.Duration) (removed int) {
+	state, err := StateDir(e)
 	if err != nil {
 		return 0
 	}

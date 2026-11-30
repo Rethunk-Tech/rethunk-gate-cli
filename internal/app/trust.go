@@ -4,13 +4,13 @@ import (
 	"context"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 var scpRemote = regexp.MustCompile(`^(?:[^@/\s]+@)?([^:/\s]+):([^/].*)$`)
@@ -41,7 +41,7 @@ func trusted(ctx context.Context, root string, cfg config.Config) bool {
 
 // originURL is the URL git would fetch origin from, with url.insteadOf applied.
 func originURL(ctx context.Context, dir string) (string, error) {
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "remote", "get-url", "origin").Output() //nolint:gosec // fixed argv, dir is detected
+	out, err := env.From(ctx).Command(ctx, "git", "-C", dir, "remote", "get-url", "origin").Output()
 	return strings.TrimSpace(string(out)), err
 }
 

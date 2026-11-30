@@ -42,9 +42,10 @@ func aged(t *testing.T, path string, age time.Duration) {
 // directory is gone when the run ends: a killed step's go-build tree and
 // fixture directories go with it instead of accumulating in /var/tmp.
 func TestRunGivesChildrenAPrivateTempDirAndRemovesIt(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
-	t.Setenv("GATE_TMPDIR", base)
-	t.Setenv("TMPDIR", t.TempDir())
+	setenv(t, "GATE_TMPDIR", base)
+	setenv(t, "TMPDIR", t.TempDir())
 	log := tempLog(t)
 
 	_, stderr, code := runGateTest(t, "--log", log, "sh", "-c", `echo "$TMPDIR"; echo "$GOTMPDIR"`)
@@ -65,9 +66,10 @@ func TestRunGivesChildrenAPrivateTempDirAndRemovesIt(t *testing.T) {
 // run removes it: the litter this whole layout exists to collect is exactly
 // what a killed or timed-out step leaves behind.
 func TestATimedOutStepsTempDirIsRemovedToo(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
-	t.Setenv("GATE_TMPDIR", base)
-	t.Setenv("TMPDIR", t.TempDir())
+	setenv(t, "GATE_TMPDIR", base)
+	setenv(t, "TMPDIR", t.TempDir())
 	log := tempLog(t)
 
 	// The child reports its own temp dir, then writes into it and hangs so
@@ -88,13 +90,14 @@ func TestATimedOutStepsTempDirIsRemovedToo(t *testing.T) {
 // The same when gate itself is signalled, which is the other way a run ends
 // early with a child that never finished.
 func TestAnInterruptedRunsTempDirIsRemoved(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
-	t.Setenv("GATE_TMPDIR", base)
-	t.Setenv("TMPDIR", t.TempDir())
+	setenv(t, "GATE_TMPDIR", base)
+	setenv(t, "TMPDIR", t.TempDir())
 	log := tempLog(t)
 	started := filepath.Join(t.TempDir(), "started")
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(testCtx(t))
 	done := make(chan Code, 1)
 	go func() {
 		var out, errBuf bytes.Buffer
@@ -147,20 +150,21 @@ func TestSweepRemovesADeadRunsTempDirAndKeepsALiveOne(t *testing.T) {
 // A sweep that removed nothing says nothing: the line was on every run, and
 // 491 of those in a log are noise.
 func TestSweepReportsItsCounts(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
-	t.Setenv("GATE_TMPDIR", base)
-	t.Setenv("TMPDIR", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	setenv(t, "GATE_TMPDIR", base)
+	setenv(t, "TMPDIR", t.TempDir())
+	setenv(t, "XDG_CACHE_HOME", t.TempDir())
 
 	var out strings.Builder
-	reportSweep(&out, false)
+	reportSweep(testEnv(t), &out, false)
 	qt.Check(t, qt.Equals(out.String(), ""))
 
 	stale := filepath.Join(base, "go-build123")
 	qt.Assert(t, qt.IsNil(os.Mkdir(stale, 0o750)))
 	old := time.Now().Add(-48 * time.Hour)
 	qt.Assert(t, qt.IsNil(os.Chtimes(stale, old, old)))
-	reportSweep(&out, false)
+	reportSweep(testEnv(t), &out, false)
 	qt.Check(t, qt.StringContains(out.String(), "1 go-build dir(s)"), qt.Commentf("line = %q", out.String()))
 	qt.Check(t, qt.StringContains(out.String(), "7 days"), qt.Commentf("line = %q", out.String()))
 
@@ -169,7 +173,7 @@ func TestSweepReportsItsCounts(t *testing.T) {
 	out.Reset()
 	qt.Assert(t, qt.IsNil(os.Mkdir(stale, 0o750)))
 	aged(t, stale, 48*time.Hour)
-	reportSweep(&out, true)
+	reportSweep(testEnv(t), &out, true)
 	qt.Check(t, qt.Equals(out.String(), ""))
 	_, err := os.Stat(stale)
 	qt.Check(t, qt.IsTrue(os.IsNotExist(err)), qt.Commentf("--quiet kept the sweep from removing"))
@@ -178,16 +182,17 @@ func TestSweepReportsItsCounts(t *testing.T) {
 // The log and lock walk and the result prune are paced: the first sweep does
 // both and stamps them, and a sweep inside the interval walks nothing.
 func TestSweepPrunesResultsAndLocksOnceThenPaces(t *testing.T) {
-	t.Setenv("GATE_TMPDIR", t.TempDir())
-	t.Setenv("TMPDIR", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	qt.Assert(t, qt.IsNil(os.MkdirAll(logDir(), 0o750)))
-	state, err := stored.StateDir()
+	t.Parallel()
+	setenv(t, "GATE_TMPDIR", t.TempDir())
+	setenv(t, "TMPDIR", t.TempDir())
+	setenv(t, "XDG_CACHE_HOME", t.TempDir())
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	qt.Assert(t, qt.IsNil(os.MkdirAll(logDir(testEnv(t)), 0o750)))
+	state, err := stored.StateDir(testEnv(t))
 	qt.Assert(t, qt.IsNil(err))
 	results := filepath.Join(state, "gate", "results")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(results, 0o750)))
-	locks, err := lockDir()
+	locks, err := lockDir(testEnv(t))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(os.MkdirAll(locks, 0o750)))
 	record := filepath.Join(results, "gone.json")
@@ -201,15 +206,15 @@ func TestSweepPrunesResultsAndLocksOnceThenPaces(t *testing.T) {
 	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
 
 	seed()
-	_, _, _, _, removedLocks := sweepOrphans() //nolint:dogsled // only the lock count is under test
+	_, _, _, _, removedLocks := sweepOrphans(testEnv(t)) //nolint:dogsled // only the lock count is under test
 	qt.Check(t, qt.Equals(removedLocks, 1))
 	qt.Check(t, qt.IsFalse(exists(record)), qt.Commentf("the sweep left an old record of a gone root"))
 	qt.Check(t, qt.IsFalse(exists(lock)))
-	qt.Check(t, qt.IsTrue(exists(filepath.Join(logDir(), ".pruned"))))
-	qt.Check(t, qt.IsTrue(exists(filepath.Join(logDir(), ".pruned-results"))))
+	qt.Check(t, qt.IsTrue(exists(filepath.Join(logDir(testEnv(t)), ".pruned"))))
+	qt.Check(t, qt.IsTrue(exists(filepath.Join(logDir(testEnv(t)), ".pruned-results"))))
 
 	seed()
-	_, _, _, _, removedLocks = sweepOrphans() //nolint:dogsled // only the lock count is under test
+	_, _, _, _, removedLocks = sweepOrphans(testEnv(t)) //nolint:dogsled // only the lock count is under test
 	qt.Check(t, qt.Equals(removedLocks, 0))
 	qt.Check(t, qt.IsTrue(exists(record)), qt.Commentf("the results prune ran again inside its interval"))
 	qt.Check(t, qt.IsTrue(exists(lock)), qt.Commentf("the lock walk ran again inside its interval"))

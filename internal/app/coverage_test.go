@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -107,16 +106,17 @@ func TestDetectExcludeLeavesACINamedDirectoryOut(t *testing.T) {
 // it could not fill was never this run's to judge: the pass is full, and only
 // the note survives.
 func TestExcludedNestedPackageSkipDoesNotMakeThePassPartial(t *testing.T) {
+	t.Parallel()
 	// PATH without govulncheck's directory, so the nested module's vuln role
 	// is the one left empty, on any machine.
 	var dirs []string
-	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+	for _, d := range filepath.SplitList(getenv(t, "PATH")) {
 		if _, err := os.Stat(filepath.Join(d, "govulncheck")); err != nil {
 			dirs = append(dirs, d)
 		}
 	}
-	t.Setenv("PATH", strings.Join(dirs, string(os.PathListSeparator)))
-	if _, err := exec.LookPath("govulncheck"); err == nil {
+	setenv(t, "PATH", strings.Join(dirs, string(os.PathListSeparator)))
+	if _, err := testEnv(t).LookPath("govulncheck"); err == nil {
 		t.Skip("govulncheck shares a directory with tools the gates need")
 	}
 	root := t.TempDir()

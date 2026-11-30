@@ -76,7 +76,7 @@ func fakeTool(t *testing.T, name string, status int) string {
 	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil { //nolint:gosec // fake executable fixture must be runnable
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 	return calls
 }
 
@@ -130,7 +130,7 @@ func withoutSweepLine(stderr string) string {
 func runGateTest(t *testing.T, args ...string) (stdout, stderr string, code Code) {
 	t.Helper()
 	var out, errBuf bytes.Buffer
-	code = Run(t.Context(), "v0.0.0-test", args, &out, &errBuf)
+	code = Run(testCtx(t), "v0.0.0-test", args, &out, &errBuf)
 	return out.String(), errBuf.String(), code
 }
 
@@ -251,7 +251,8 @@ func TestAnEmptyCommandNameKeepsItsOwnVerdict(t *testing.T) {
 // Not parallel: it reads its whole log directory to prove exactly one log was
 // written, so it needs a directory no concurrent test is logging into.
 func TestAMultiLineRunKeepsOneTrailerAndOneVerdict(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	t.Parallel()
+	setenv(t, "TMPDIR", t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "help:\n\t@true\n")
 	testutil.Write(t, root, ".gate.toml", detectNoCanon+"\n[gates.test]\nrun = \"\"\"\necho one\necho two\nexit 3\n\"\"\"\n")
@@ -269,7 +270,7 @@ func TestAMultiLineRunKeepsOneTrailerAndOneVerdict(t *testing.T) {
 	qt.Assert(t, qt.Not(qt.Equals(fail, "")))
 	qt.Check(t, qt.StringContains(fail, "echo one echo two exit 3"))
 
-	logs, err := filepath.Glob(filepath.Join(logDir(), "*.log"))
+	logs, err := filepath.Glob(filepath.Join(logDir(testEnv(t)), "*.log"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.HasLen(logs, 1))
 	body := readLog(t, logs[0])
@@ -559,12 +560,13 @@ func TestJobsCapsConcurrency(t *testing.T) {
 }
 
 func TestGATEJOBSCapsConcurrency(t *testing.T) {
-	t.Setenv("GATE_JOBS", "0")
+	t.Parallel()
+	setenv(t, "GATE_JOBS", "0")
 	_, stderr, code := runGateTest(t, "--log", tempLog(t), "true")
 	qt.Check(t, qt.Equals(code, InvalidUsage), qt.Commentf("GATE_JOBS=0 = %d, stderr = %q", code, stderr))
 	qt.Check(t, qt.StringContains(stderr, "GATE_JOBS"), qt.Commentf("stderr = %q", stderr))
 
-	t.Setenv("GATE_JOBS", "2")
+	setenv(t, "GATE_JOBS", "2")
 	root := t.TempDir()
 	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(root, "active"), 0o700)))
 	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(root, "seen"), 0o700)))
@@ -839,6 +841,7 @@ func TestRunSerialRunsEveryGateWhenAllPass(t *testing.T) {
 // the line is only safe while the full path survives where it answers a
 // question -- the log trailer for what ran, --list for what will.
 func TestResolvedPathIsShortenedOnTheVerdictLineOnly(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	bin := plantBin(t, root, "biome")
 	plantBin(t, root, "tsc")
@@ -846,7 +849,7 @@ func TestResolvedPathIsShortenedOnTheVerdictLineOnly(t *testing.T) {
 	testutil.Write(t, root, "bun.lock", "")
 	fakeBun(t, 0)
 	logs := t.TempDir()
-	t.Setenv("TMPDIR", logs)
+	setenv(t, "TMPDIR", logs)
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "run", "lint")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
@@ -964,10 +967,11 @@ func TestJSONListingCarriesWhatListDoes(t *testing.T) {
 // which runs this suite, which calls Run -- so a bare Run that detected this
 // project would run `make test` again, forever.
 func TestGateRefusesToDetectAProjectItIsAlreadyRunning(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "test:\n\ttouch ran\n")
-	t.Setenv(activeRootsVar, root)
-	t.Setenv(activeRunVar, "4242 /var/tmp/x.log")
+	setenv(t, activeRootsVar, root)
+	setenv(t, activeRunVar, "4242 /var/tmp/x.log")
 
 	_, stderr, code := runGateTest(t, "-C", root)
 
@@ -983,8 +987,9 @@ func TestGateRefusesToDetectAProjectItIsAlreadyRunning(t *testing.T) {
 // another project -- is not recursion, and breaking that would break the
 // ordinary case of a project gate that calls gate.
 func TestAnExplicitCommandStillRunsInsideAnActiveProject(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
-	t.Setenv(activeRootsVar, root)
+	setenv(t, activeRootsVar, root)
 
 	log := tempLog(t)
 	_, stderr, code := runGateTest(t, "-C", root, "--log", log, "touch", "marker")
@@ -1045,7 +1050,7 @@ func TestGateEnvCannotOverrideActiveRoots(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	log := tempLog(t)
-	res := runOne(t.Context(), gateSpec{
+	res := runOne(testCtx(t), gateSpec{
 		argv: []string{"sh", "-c", "printf '%s' \"$" + activeRootsVar + "\""},
 		dir:  root,
 		env:  map[string]string{activeRootsVar: "/tmp/x"},
@@ -1097,12 +1102,13 @@ func TestDoctorRendersFindingsAndNeverFailsTheBuild(t *testing.T) {
 // recursion -- a refusal the warnings array has no business turning into a
 // fatal status.
 func TestDoctorJSONSucceedsInsideAProjectGate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, dir, ".github/workflows/ci.yml", "jobs:\n  scan:\n    steps:\n      - run: osv-scanner --lockfile=bun.lock\n")
 	resolved, err := filepath.EvalSymlinks(dir)
 	qt.Assert(t, qt.IsNil(err))
-	t.Setenv(activeRootsVar, resolved)
+	setenv(t, activeRootsVar, resolved)
 
 	_, textErr, textCode := runGateTest(t, "-C", dir, "doctor")
 	qt.Assert(t, qt.Equals(textCode, Success), qt.Commentf("stderr = %q", textErr))
@@ -1222,7 +1228,7 @@ func TestAnInterruptedGateIsStoppedNotFailedAndKeepsItsLog(t *testing.T) {
 	started := filepath.Join(dir, "child-started")
 	log := tempLog(t)
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(testCtx(t))
 	// The background child's pid is the proof: asserting on a file it writes
 	// after a sleep races the cancel under load.
 	script := "echo before-the-interrupt; sleep 30 & echo $! > " + started + ".tmp && mv " +
@@ -1277,7 +1283,7 @@ func TestGatesNotStartedWhenInterruptedSayTheRunWasInterrupted(t *testing.T) {
 	t.Parallel()
 
 	root := gateProject(t, "sleep 10", "true")
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(testCtx(t))
 	var out, errBuf bytes.Buffer
 	done := make(chan Code, 1)
 	go func() {
@@ -1300,6 +1306,7 @@ func TestGatesNotStartedWhenInterruptedSayTheRunWasInterrupted(t *testing.T) {
 // to say what acting looks like. Nothing silences it: choosing quietly
 // between two stated intents is the behaviour this exists to prevent.
 func TestAShadowWarningNamesItsFixOnceAndCannotBeSilenced(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
 	// Written the way biome formats it: a package.json also attracts the
@@ -1371,6 +1378,7 @@ func TestABrokenConfigRefusesInsteadOfIgnoringItself(t *testing.T) {
 // wins. A config `run` is a third declaration and the most local one, so it
 // settles the disagreement -- and the settlement is visible, not a mute.
 func TestAConfigRunSettlesAShadowConflict(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
 	testutil.Write(t, root, "package.json", "{\n\t\"scripts\": {\n\t\t\"test\": \"vitest run\"\n\t}\n}\n")
@@ -1400,15 +1408,17 @@ func TestAConfigRunSettlesAShadowConflict(t *testing.T) {
 // can fill that role, and a listing naming the configured gate beside a note
 // that the role is skipped contradicts itself.
 func TestAConfiguredGateWithdrawsTheSkipNoteForItsRole(t *testing.T) {
+	t.Parallel()
 	// Not parallel: PATH is emptied so the machine's own cargo-audit and
 	// shellcheck cannot decide whether the notes exist.
-	t.Setenv("PATH", filepath.Join(t.TempDir(), "no-such-bin"))
+	setenv(t, "PATH", filepath.Join(t.TempDir(), "no-such-bin"))
 
 	for _, tc := range []struct{ role, note string }{
 		{"vuln", "cargo-audit not installed"},
 		{"shell", "shellcheck not installed"},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			testutil.Write(t, root, "Cargo.toml", "[package]\nname = \"demo\"\n")
 			testutil.Write(t, root, "build.sh", "#!/bin/sh\n")
@@ -1464,8 +1474,9 @@ func TestListShowsChosenAndShadowedAndRunsNothing(t *testing.T) {
 // connection strings, so log directories and files must be private. The modes
 // are asserted rather than assumed.
 func TestLogsArePrivate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir)
+	setenv(t, "TMPDIR", dir)
 
 	stdout, stderr, code := runGateTest(t, "echo", "secret-ish")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
@@ -1493,8 +1504,9 @@ func TestLogsArePrivate(t *testing.T) {
 // MkdirAll leaves an existing directory's mode alone, so a looser one has to
 // be tightened rather than accepted. Logs can hold tokens.
 func TestExistingLooseLogDirectoryIsTightened(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir)
+	setenv(t, "TMPDIR", dir)
 	gateDir := filepath.Join(dir, "gate")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(gateDir, 0o750)))
 
@@ -1512,7 +1524,8 @@ func TestExistingLooseLogDirectoryIsTightened(t *testing.T) {
 
 // gate's own log directory is created on use, however deep it sits.
 func TestAMissingLogDirectoryIsCreated(t *testing.T) {
-	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "does", "not", "exist", "yet"))
+	t.Parallel()
+	setenv(t, "TMPDIR", filepath.Join(t.TempDir(), "does", "not", "exist", "yet"))
 	_, stderr, code := runGateTest(t, "true")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
 }
@@ -1876,7 +1889,7 @@ func TestConcurrentGatesEachRunInTheirOwnDirectory(t *testing.T) {
 		},
 	}
 	var out, errBuf bytes.Buffer
-	if code := runGates(t.Context(), opts, &out, &errBuf); code != Success {
+	if code := runGates(testCtx(t), opts, &out, &errBuf); code != Success {
 		t.Fatalf("runGates = %d, stderr = %q", code, errBuf.String())
 	}
 
@@ -2078,13 +2091,14 @@ func TestConfigOverridesADetectedGateInsteadOfDuplicatingIt(t *testing.T) {
 // as a pass would let the chain run on and report `ok` for gates whose
 // premise had already failed.
 func TestAGateThatNeverStartedStopsItsSerialGroup(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "lint:\n\t@echo l\ntest:\n\t@echo t\n")
 	// A regular file where the log directory would go: MkdirAll cannot create
 	// it, so no gate in the run reaches its command.
 	blocked := t.TempDir()
 	testutil.Write(t, blocked, "not-a-dir", "")
-	t.Setenv("TMPDIR", filepath.Join(blocked, "not-a-dir"))
+	setenv(t, "TMPDIR", filepath.Join(blocked, "not-a-dir"))
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--serial")
 
@@ -2227,7 +2241,7 @@ func TestNDJSONNamesInterruptedCancelledNotFoundAndTimedOut(t *testing.T) {
 	solo := t.TempDir()
 	testutil.Write(t, solo, "Makefile", "help:\n\t@echo nothing to do\n")
 	testutil.Write(t, solo, ".gate.toml", detectNoCanon+"\n[gates.g]\nrun = \"touch "+marker+"; sleep 30\"\n")
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(testCtx(t))
 	var out, errBuf bytes.Buffer
 	done := make(chan Code, 1)
 	go func() {
@@ -2258,7 +2272,7 @@ func (failWriter) Write([]byte) (int, error) {
 func TestNDJSONReportsEncodeError(t *testing.T) {
 	t.Parallel()
 	var stderr bytes.Buffer
-	code := Run(t.Context(), "v0.0.0-test", []string{"--ndjson", "true"}, failWriter{}, &stderr)
+	code := Run(testCtx(t), "v0.0.0-test", []string{"--ndjson", "true"}, failWriter{}, &stderr)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr.String()))
 	qt.Check(t, qt.StringContains(stderr.String(), "writing --ndjson"),
 		qt.Commentf("stderr = %q", stderr.String()))
@@ -2333,9 +2347,10 @@ func TestPruneKeepsALogOneDayInsideTheRetention(t *testing.T) {
 
 // A planted $TMPDIR/gate symlink is not chmod'd, written, or pruned through.
 func TestDefaultLogDirRefusesASymlink(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	victim := t.TempDir()
-	t.Setenv("TMPDIR", tmp)
+	setenv(t, "TMPDIR", tmp)
 	qt.Assert(t, qt.IsNil(os.Symlink(victim, filepath.Join(tmp, "gate"))))
 	keep := filepath.Join(victim, "keep.log")
 	qt.Assert(t, qt.IsNil(os.WriteFile(keep, []byte("x"), 0o600)))
@@ -2500,10 +2515,10 @@ func TestDoctorJSONIncludesAStaleResult(t *testing.T) {
 	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
 	testutil.Write(t, root, ".github/workflows/ci.yml", "name: CI\njobs:\n  a:\n    steps:\n      - run: true\n")
 	committedRepo(t, root)
-	state := stored.ReadTree(t.Context(), root)
+	state := stored.ReadTree(testCtx(t), root)
 	qt.Assert(t, qt.IsTrue(state.OK))
 
-	qt.Assert(t, qt.IsNil(writeRecord(record{
+	qt.Assert(t, qt.IsNil(writeRecord(testEnv(t), record{
 		Schema: recordSchema,
 		Root:   stored.Canonical(root),
 		Head:   "0000000000000000000000000000000000000000",
@@ -2524,7 +2539,7 @@ func TestDoctorJSONIncludesAStaleResult(t *testing.T) {
 	qt.Assert(t, qt.IsNotNil(found), qt.Commentf("findings = %+v", got.Findings))
 	qt.Check(t, qt.Equals(found.Fix, "run gate"))
 
-	qt.Assert(t, qt.IsNil(writeRecord(record{
+	qt.Assert(t, qt.IsNil(writeRecord(testEnv(t), record{
 		Schema: recordSchema,
 		Root:   stored.Canonical(root),
 		Head:   state.Head,
@@ -2888,8 +2903,9 @@ func TestFixUnknownArgIsUsage(t *testing.T) {
 // key is: the project file names FOO, the user file names BAZ, and the gate
 // sees both. Values are literal -- what the file says is what runs.
 func TestConfigEnvReachesTheGate(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", home)
+	setenv(t, "XDG_CONFIG_HOME", home)
 	testutil.Write(t, home, "gate/config.toml", "[gates.docs.env]\nBAZ = \"qux\"\n")
 
 	root := t.TempDir()
@@ -3316,12 +3332,13 @@ func TestNDJSONTimeoutKillKeepsCode124(t *testing.T) {
 // the real tool so the test proves what gate executed rather than what the
 // real go toolchain decided to do with it.
 func TestForceCacheRewritesAGoTestGateAndSetsTurboForce(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
 	script := "#!/bin/sh\necho \"argv: $*\"\necho \"TURBO_FORCE=$TURBO_FORCE\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil { //nolint:gosec // fake executable fixture must be runnable
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 	log := tempLog(t)
 
 	stdout, stderr, code := runGateTest(t, "--force-cache", "--log", log, "go", "test", "./...")
@@ -3338,8 +3355,9 @@ func TestForceCacheRewritesAGoTestGateAndSetsTurboForce(t *testing.T) {
 // never sees make. MAKEFLAGS=-B is what makes an up-to-date target rebuild,
 // and GOFLAGS=-count=1 is what a nested go test inherits through the same shell.
 func TestForceCacheBustsMakeAndGoTestInsideARunString(t *testing.T) {
-	t.Setenv("MAKEFLAGS", "")
-	t.Setenv("GOFLAGS", "")
+	t.Parallel()
+	setenv(t, "MAKEFLAGS", "")
+	setenv(t, "GOFLAGS", "")
 
 	bin := t.TempDir()
 	root := t.TempDir()
@@ -3348,7 +3366,7 @@ func TestForceCacheBustsMakeAndGoTestInsideARunString(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil { //nolint:gosec // fake executable fixture must be runnable
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 
 	testutil.Write(t, root, "Makefile", "stamp:\n\techo RAN > stamp.ran\n")
 	testutil.Write(t, root, "stamp", "")
@@ -3382,12 +3400,13 @@ func TestForceCacheBustsMakeAndGoTestInsideARunString(t *testing.T) {
 // Without --force-cache, a gate that would have been rewritten runs exactly
 // as named -- forcing is opt-in, never inferred from the gate's shape.
 func TestWithoutForceCacheAGoTestGateIsUnchanged(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
 	script := "#!/bin/sh\necho \"argv: $*\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil { //nolint:gosec // fake executable fixture must be runnable
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 	log := tempLog(t)
 
 	_, stderr, code := runGateTest(t, "--log", log, "go", "test", "./...")
@@ -3401,6 +3420,7 @@ func TestWithoutForceCacheAGoTestGateIsUnchanged(t *testing.T) {
 // workspace root, before any gate -- and a package run from a member
 // directory installs the workspace, not the member.
 func TestFrozenInstallRunsOnceInTheWorkspaceBeforeTheGates(t *testing.T) {
+	t.Parallel()
 	calls := fakeBun(t, 0)
 	ws := t.TempDir()
 	testutil.Write(t, ws, "bun.lock", "")
@@ -3429,13 +3449,14 @@ func installScript(t *testing.T, body string) {
 	if err := os.WriteFile(filepath.Join(bin, "bun"), []byte(script), 0o755); err != nil { //nolint:gosec // fake executable fixture must be runnable
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 }
 
 // A failed frozen install is the run's verdict: its exit status passes
 // through, its output is quoted, and no gate runs against node_modules it
 // just failed to bring up to date.
 func TestAFailedFrozenInstallFailsTheRunBeforeAnyGate(t *testing.T) {
+	t.Parallel()
 	fakeBun(t, 7)
 	root := t.TempDir()
 	marker := filepath.Join(root, "test-ran")
@@ -3452,6 +3473,7 @@ func TestAFailedFrozenInstallFailsTheRunBeforeAnyGate(t *testing.T) {
 // A uv.lock syncs once, from the directory that holds it, before any gate.
 // --list, --json, and a command named on the argv install nothing.
 func TestUvSyncLockedRunsInTheWorkspaceBeforeTheGates(t *testing.T) {
+	t.Parallel()
 	calls := fakeUv(t, 0)
 	ws := t.TempDir()
 	testutil.Write(t, ws, "uv.lock", "version = 1\n")
@@ -3489,6 +3511,7 @@ func TestUvSyncLockedRunsInTheWorkspaceBeforeTheGates(t *testing.T) {
 // its output is quoted, and no gate runs against the .venv it just failed
 // to bring in line with uv.lock.
 func TestAFailedUvSyncFailsTheRunBeforeAnyGate(t *testing.T) {
+	t.Parallel()
 	fakeUv(t, 7)
 	root := t.TempDir()
 	marker := filepath.Join(root, "test-ran")
@@ -3507,6 +3530,7 @@ func TestAFailedUvSyncFailsTheRunBeforeAnyGate(t *testing.T) {
 // A Node lockfile and a uv.lock in the same tree each install. The Node
 // command stays the one its own lockfile names.
 func TestNodeAndUvInstallsBothRun(t *testing.T) {
+	t.Parallel()
 	bunCalls := fakeBun(t, 0)
 	uvCalls := fakeUv(t, 0)
 	root := t.TempDir()
@@ -3537,11 +3561,12 @@ func TestNodeAndUvInstallsBothRun(t *testing.T) {
 // install; a configured gate of the same name overrides it and, like every
 // configured command, runs from the root.
 func TestCIRunPackageGateRunsInItsDirectoryUnlessConfigured(t *testing.T) {
+	t.Parallel()
 	calls := fakeBun(t, 0)
 	// Only the fake bun and the system: a biome or tsc on this machine's PATH
 	// would add a convention gate to the package.
-	fake, _, _ := strings.Cut(os.Getenv("PATH"), string(os.PathListSeparator))
-	t.Setenv("PATH", fake+string(os.PathListSeparator)+"/usr/bin:/bin")
+	fake, _, _ := strings.Cut(getenv(t, "PATH"), string(os.PathListSeparator))
+	setenv(t, "PATH", fake+string(os.PathListSeparator)+"/usr/bin:/bin")
 	root := t.TempDir()
 	testutil.Write(t, root, "pyproject.toml", "[project]\nname = \"demo\"\n")
 	testutil.Write(t, root, ".github/workflows/ci.yml", "      - working-directory: frontend\n")
@@ -3568,9 +3593,10 @@ func TestCIRunPackageGateRunsInItsDirectoryUnlessConfigured(t *testing.T) {
 // directory covers it: the detected gate beside it would run the same build
 // there at the same time, and so would its install.
 func TestCIRunPackageCoveredByAConfiguredGateIsNotGated(t *testing.T) {
+	t.Parallel()
 	calls := fakeBun(t, 0)
-	fake, _, _ := strings.Cut(os.Getenv("PATH"), string(os.PathListSeparator))
-	t.Setenv("PATH", fake+string(os.PathListSeparator)+"/usr/bin:/bin")
+	fake, _, _ := strings.Cut(getenv(t, "PATH"), string(os.PathListSeparator))
+	setenv(t, "PATH", fake+string(os.PathListSeparator)+"/usr/bin:/bin")
 	root := t.TempDir()
 	testutil.Write(t, root, "pyproject.toml", "[project]\nname = \"demo\"\n")
 	testutil.Write(t, root, ".github/workflows/ci.yml", "      - working-directory: frontend\n")
@@ -3735,15 +3761,14 @@ func TestAFailingLogDoesNotChangeTheCommandsStatus(t *testing.T) {
 }
 
 func TestQuickRaceExitKeepsACallersGORACE(t *testing.T) {
-	t.Setenv("GORACE", "halt_on_error=1")
-	if got := quickRaceExit([]string{"A=1"}); !slices.Equal(got, []string{"A=1"}) {
+	t.Parallel()
+	setenv(t, "GORACE", "halt_on_error=1")
+	if got := quickRaceExit(testEnv(t), []string{"A=1"}); !slices.Equal(got, []string{"A=1"}) {
 		t.Fatalf("with GORACE set: %q", got)
 	}
-	if err := os.Unsetenv("GORACE"); err != nil {
-		t.Fatal(err)
-	}
+	unsetenv(t, "GORACE")
 	want := []string{"A=1", "GORACE=atexit_sleep_ms=0"}
-	if got := quickRaceExit([]string{"A=1"}); !slices.Equal(got, want) {
+	if got := quickRaceExit(testEnv(t), []string{"A=1"}); !slices.Equal(got, want) {
 		t.Fatalf("without GORACE: %q", got)
 	}
 }

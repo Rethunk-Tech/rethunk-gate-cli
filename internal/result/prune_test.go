@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+
 	"github.com/go-quicktest/qt"
 )
 
@@ -34,7 +36,7 @@ func TestPruneRemovesOldRecordsOfGoneRoots(t *testing.T) {
 		t.Skip("stat under a mode 000 directory does not fail (running as root)")
 	}
 
-	qt.Check(t, qt.Equals(Prune(time.Hour), 1))
+	qt.Check(t, qt.Equals(Prune(env.Env(os.Environ()), time.Hour), 1))
 	for name, want := range map[string]bool{"gone.json": false, "gone.durations.json": false, "young.json": true, "live.json": true, "unreadable.json": true} {
 		_, err := os.Stat(filepath.Join(dir, name))
 		qt.Check(t, qt.Equals(err == nil, want), qt.Commentf("%s", name))

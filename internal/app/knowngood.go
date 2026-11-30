@@ -12,6 +12,7 @@ import (
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/allowed"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/doctor"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
@@ -29,7 +30,7 @@ func resolveKnownGood(ctx context.Context, dir string) {
 	if testing.Testing() {
 		return
 	}
-	state, err := stored.StateDir()
+	state, err := stored.StateDir(env.From(ctx))
 	if err != nil {
 		return
 	}

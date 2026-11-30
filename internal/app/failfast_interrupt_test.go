@@ -26,7 +26,7 @@ func TestUserInterruptBeatsAFailFastFailure(t *testing.T) {
 	testutil.Write(t, root, ".gate.toml", "[gates.fast]\nrun = 'while [ ! -f "+started+" ]; do sleep 0.01; done; touch "+failed+"; exit 7'\n\n"+
 		"[gates.slow]\nrun = 'trap \"sleep 0.15; exit 0\" INT; touch "+started+"; while :; do sleep 0.01; done'\n")
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(testCtx(t))
 	var out, errBuf bytes.Buffer
 	done := make(chan Code, 1)
 	go func() {
@@ -43,7 +43,8 @@ func TestUserInterruptBeatsAFailFastFailure(t *testing.T) {
 // Fail-fast cancels slow first; the user's stop then makes the recorded status
 // an interrupt, not a cancellation.
 func TestUserStopRecordsInterruptedNotCancelled(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	started := filepath.Join(root, "slow-started")
 	failed := filepath.Join(root, "fast-failed")
@@ -52,7 +53,7 @@ func TestUserStopRecordsInterruptedNotCancelled(t *testing.T) {
 		"[gates.slow]\nrun = 'trap \"sleep 0.15; exit 0\" INT; touch "+started+"; while :; do sleep 0.01; done'\n")
 	committedRepo(t, root)
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(testCtx(t))
 	var errBuf, ndjson bytes.Buffer
 	done := make(chan Code, 1)
 	go func() {
@@ -122,7 +123,7 @@ func TestInterruptBetweenGatesIsNotAPass(t *testing.T) {
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
 	testutil.Write(t, root, ".gate.toml", "[gates.g0]\nrun = 'touch "+marker+"'\n")
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(testCtx(t))
 	cancel()
 	var out, errBuf bytes.Buffer
 	code := Run(ctx, "v0.0.0-test", []string{"-C", root}, &out, &errBuf)

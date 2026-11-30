@@ -15,6 +15,7 @@ import (
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 var defaultQuickGates = []string{"format", "lint", "typecheck"}
@@ -54,7 +55,7 @@ func quickRoleWords(roles []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
 }
 
-func ensureQuickFormat(gates []gateSpec) []gateSpec {
+func ensureQuickFormat(e env.Env, gates []gateSpec) []gateSpec {
 	for i := range gates {
 		if gates[i].role == "format" {
 			gates[i].argv = writeModeArgv(gates[i].argv)
@@ -66,7 +67,7 @@ func ensureQuickFormat(gates []gateSpec) []gateSpec {
 		if g.role != "lint" {
 			continue
 		}
-		argv, ok := formatFromLint(g.argv)
+		argv, ok := formatFromLint(e, g.argv)
 		if !ok {
 			continue
 		}
@@ -79,14 +80,14 @@ func ensureQuickFormat(gates []gateSpec) []gateSpec {
 	return gates
 }
 
-func formatFromLint(argv []string) ([]string, bool) {
+func formatFromLint(e env.Env, argv []string) ([]string, bool) {
 	switch {
 	case argvHas(argv, "biome"), argvHas(argv, "ruff"), argvHas(argv, "gofmt"):
 		return writeModeArgv(argv), true
 	case argvHas(argv, "golangci-lint"):
 		// v2 formats with the formatters the project configured (gofumpt,
 		// goimports); v1 has no fmt, so plain gofmt is all there is.
-		if i := slices.Index(argv, "run"); i > 0 && golangciV2(argv[:i]) {
+		if i := slices.Index(argv, "run"); i > 0 && golangciV2(e, argv[:i]) {
 			return append(slices.Clone(argv[:i]), "fmt", "."), true
 		}
 		return []string{"gofmt", "-w", "."}, true
@@ -95,8 +96,8 @@ func formatFromLint(argv []string) ([]string, bool) {
 }
 
 // golangciV2 reports whether the golangci-lint that prefix invokes is v2.
-var golangciV2 = func(prefix []string) bool {
-	out, err := exec.Command(prefix[0], append(slices.Clone(prefix[1:]), "--version")...).Output() //nolint:gosec // the lint gate's own tool, already on this run's argv
+var golangciV2 = func(e env.Env, prefix []string) bool {
+	out, err := e.Command(context.Background(), prefix[0], append(slices.Clone(prefix[1:]), "--version")...).Output()
 	return err == nil && strings.Contains(string(out), "version 2.")
 }
 
@@ -339,11 +340,12 @@ func changedFiles(ctx context.Context, root string) ([]string, error) {
 	// diff-index, not diff: git diff refreshes the index under .git/index.lock
 	// even with GIT_OPTIONAL_LOCKS=0, so it would block a sibling's commit. The
 	// price is that a stat-dirty file with unchanged content is listed too.
+	e := env.From(ctx)
 	git := func(dir string, args ...string) ([]string, error) {
-		cmd := exec.CommandContext(ctx, "git", append([]string{ //nolint:gosec // fixed git argv, dir is the detected project or one of its submodules
+		cmd := e.Command(ctx, "git", append([]string{
 			"-C", dir, "-c", "core.fsmonitor=",
 		}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+		cmd.Env = append(e.Environ(), "GIT_OPTIONAL_LOCKS=0")
 		out, err := cmd.Output()
 		if err != nil {
 			return nil, gitReason(err)
@@ -409,7 +411,7 @@ func applyQuick(ctx context.Context, gates []gateSpec, cfg config.Config, root s
 		gates[i] = resolveQuickTool(gates[i])
 	}
 	if slices.Contains(quickRoles(cfg), "format") {
-		gates = ensureQuickFormat(gates)
+		gates = ensureQuickFormat(env.From(ctx), gates)
 	}
 	var files []string
 	if !all {

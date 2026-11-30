@@ -27,7 +27,7 @@ func TestFingerprintSkipsAFIFODotenv(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		gatesFingerprint(t.Context(), options{root: root})
+		gatesFingerprint(testCtx(t), options{root: root})
 	}()
 	select {
 	case <-done:

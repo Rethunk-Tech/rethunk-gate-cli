@@ -35,8 +35,8 @@ func FuzzBad(f *testing.F) {
 
 func fuzzRepo(t *testing.T, tests ...string) string {
 	t.Helper()
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("GATE_FUZZTIME", "500ms")
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	setenv(t, "GATE_FUZZTIME", "500ms")
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module demo\n\ngo 1.22\n")
 	testutil.Write(t, root, "demo.go", "package demo\n")
@@ -48,12 +48,14 @@ func fuzzRepo(t *testing.T, tests ...string) string {
 }
 
 func TestFuzzGatePassesCleanTargets(t *testing.T) {
+	t.Parallel()
 	root := fuzzRepo(t, fuzzModule)
 	_, stderr, code := runGateTest(t, "-C", root, "run", "fuzz")
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 }
 
 func TestFuzzGateFailsOnACrasherAndNamesItsFile(t *testing.T) {
+	t.Parallel()
 	root := fuzzRepo(t, fuzzCrasher)
 	_, stderr, code := runGateTest(t, "-C", root, "run", "fuzz")
 	qt.Check(t, qt.Not(qt.Equals(code, Success)), qt.Commentf("stderr = %q", stderr))
@@ -62,9 +64,9 @@ func TestFuzzGateFailsOnACrasherAndNamesItsFile(t *testing.T) {
 
 func TestFuzzGateIsOptInLocallyAndOnInAHookOrCI(t *testing.T) {
 	root := fuzzRepo(t, fuzzModule)
-	t.Setenv("CI", "")
-	t.Setenv("GITHUB_ACTIONS", "")
-	t.Setenv("GATE_FUZZ", "")
+	setenv(t, "CI", "")
+	setenv(t, "GITHUB_ACTIONS", "")
+	setenv(t, "GATE_FUZZ", "")
 	prev := inPrePushHook
 	t.Cleanup(func() { inPrePushHook = prev })
 	inPrePushHook = func() bool { return false }
@@ -76,13 +78,13 @@ func TestFuzzGateIsOptInLocallyAndOnInAHookOrCI(t *testing.T) {
 	}
 	qt.Check(t, qt.StringContains(listed(), "fuzz, skipped by default"))
 	qt.Check(t, qt.Not(qt.StringContains(listed("--fuzz"), "skipped by default")))
-	t.Setenv("GATE_FUZZ", "1")
+	setenv(t, "GATE_FUZZ", "1")
 	qt.Check(t, qt.Not(qt.StringContains(listed(), "skipped by default")))
-	t.Setenv("GATE_FUZZ", "")
+	setenv(t, "GATE_FUZZ", "")
 	inPrePushHook = func() bool { return true }
 	qt.Check(t, qt.Not(qt.StringContains(listed(), "skipped by default")))
 	inPrePushHook = func() bool { return false }
-	t.Setenv("CI", "true")
+	setenv(t, "CI", "true")
 	qt.Check(t, qt.Not(qt.StringContains(listed(), "skipped by default")))
 }
 
@@ -94,6 +96,6 @@ func TestFingerprintIgnoresTheFuzzRotationTimeout(t *testing.T) {
 			timeout: d, hasTimeout: true,
 		}}}
 	}
-	ctx := t.Context()
+	ctx := testCtx(t)
 	qt.Check(t, qt.Equals(gatesFingerprint(ctx, gate(time.Minute)), gatesFingerprint(ctx, gate(2*time.Minute))))
 }

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
@@ -25,7 +27,7 @@ func isolate(t *testing.T) string {
 // no configuration file at all until this existed.
 func TestNoConfigAnywhereIsNotAnError(t *testing.T) {
 	isolate(t)
-	cfg, err := Load(t.TempDir())
+	cfg, err := Load(env.Env(os.Environ()), t.TempDir())
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.HasLen(cfg.Gates, 0))
 	qt.Check(t, qt.HasLen(cfg.Files, 0))
@@ -41,7 +43,7 @@ func TestTheProjectFileWinsPerKeyNotPerFile(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\nrun = \"project test\"\n\n[gates.lint]\nallow-failure = true\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 
 	// The nearer file wins the gate it set...
@@ -64,7 +66,7 @@ func TestSerialFalseIsDistinguishableFromUnset(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\nserial = false\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 
 	// The project turned this one back off, which is a statement, not silence.
@@ -85,7 +87,7 @@ func TestAProjectTimeoutLeavesOtherGatesOnTheirDefaults(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\ntimeout = \"5m\"\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 
 	qt.Check(t, qt.Equals(cfg.Gates["test"].Timeout, 5*time.Minute))
@@ -105,7 +107,7 @@ func TestATimeoutOfZeroIsDistinguishableFromUnset(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\ntimeout = \"0\"\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(cfg.Gates["test"].HasTimeout))
 	qt.Check(t, qt.Equals(cfg.Gates["test"].Timeout, time.Duration(0)))
@@ -119,7 +121,7 @@ func TestUnusableTimeoutsAreRefusedAllAtOnce(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\ntimeout = \"soon\"\n\n[gates.lint]\ntimeout = \"-1m\"\n")
 
-	_, err := Load(root)
+	_, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
 	for _, want := range []string{"gates.test.timeout", "soon", "gates.lint.timeout", "-1m", ProjectFile} {
 		qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), want)),
@@ -137,7 +139,7 @@ func TestEnvMergesPerVariableNotPerTable(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test.env]\nFOO = \"project\"\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 
 	// The nearer file wins the variable it set...
@@ -161,7 +163,7 @@ func TestDirIsSingleSpelling(t *testing.T) {
 		root := t.TempDir()
 		testutil.Write(t, root, ProjectFile, "[gates.test]\ndir = \"web\"\n")
 
-		cfg, err := Load(root)
+		cfg, err := Load(env.Env(os.Environ()), root)
 		qt.Assert(t, qt.IsNil(err))
 		qt.Check(t, qt.IsTrue(cfg.Gates["test"].HasDir))
 		qt.Check(t, qt.Equals(cfg.Gates["test"].Dir, "web"))
@@ -171,7 +173,7 @@ func TestDirIsSingleSpelling(t *testing.T) {
 		root := t.TempDir()
 		testutil.Write(t, root, ProjectFile, "[gates.test]\nworkdir = \"web\"\n")
 
-		_, err := Load(root)
+		_, err := Load(env.Env(os.Environ()), root)
 		qt.Assert(t, qt.IsNotNil(err))
 		qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), "workdir")),
 			qt.Commentf("error = %v", err))
@@ -181,7 +183,7 @@ func TestDirIsSingleSpelling(t *testing.T) {
 		root := t.TempDir()
 		testutil.Write(t, root, ProjectFile, "[gates.test]\ndir = \"\"\n")
 
-		_, err := Load(root)
+		_, err := Load(env.Env(os.Environ()), root)
 		qt.Assert(t, qt.IsNotNil(err))
 		qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), "gates.test.dir")),
 			qt.Commentf("error = %v", err))
@@ -199,7 +201,7 @@ func TestAllowFailureIsSingleSpelling(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\nallow-failure = false\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(cfg.Gates["test"].HasAllowFailure))
 	qt.Check(t, qt.IsFalse(cfg.Gates["test"].AllowFailure))
@@ -208,7 +210,7 @@ func TestAllowFailureIsSingleSpelling(t *testing.T) {
 
 	alias := t.TempDir()
 	testutil.Write(t, alias, ProjectFile, "[gates.test]\ncontinue-on-error = true\n")
-	_, err = Load(alias)
+	_, err = Load(env.Env(os.Environ()), alias)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), "continue-on-error")),
 		qt.Commentf("error = %v", err))
@@ -223,7 +225,7 @@ func TestIsolateFalseIsDistinguishableFromUnset(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\nisolate = false\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(cfg.Gates["test"].HasIsolate))
 	qt.Check(t, qt.IsFalse(cfg.Gates["test"].Isolate))
@@ -250,7 +252,7 @@ func TestReservedAndMalformedEnvNamesAreRefused(t *testing.T) {
 			root := t.TempDir()
 			testutil.Write(t, root, ProjectFile, tc.body)
 
-			_, err := Load(root)
+			_, err := Load(env.Env(os.Environ()), root)
 			qt.Assert(t, qt.IsNotNil(err))
 			qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), tc.want)),
 				qt.Commentf("error = %v", err))
@@ -265,7 +267,7 @@ func TestNonStringEnvValueIsRefused(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test.env]\nFOO = 3\n")
 
-	_, err := Load(root)
+	_, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), ProjectFile)),
 		qt.Commentf("error = %v", err))
@@ -280,7 +282,7 @@ func TestUnknownKeysAreRefusedAllAtOnce(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\nrunn = \"go test\"\nseriall = true\n")
 
-	_, err := Load(root)
+	_, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
 	for _, want := range []string{"runn", "seriall", ProjectFile} {
 		qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), want)),
@@ -296,7 +298,7 @@ func TestMalformedTOMLRefusesAndNamesTheFile(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test\nrun = \"go test\"\n")
 
-	_, err := Load(root)
+	_, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), ProjectFile)),
 		qt.Commentf("error = %v", err))
@@ -310,7 +312,7 @@ func TestE2EAndBudgetKeys(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "budget = \"15s\"\n\n[gates.test]\ne2e = true\n\n[gates.smoke]\ne2e = false\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(cfg.HasBudget))
 	qt.Check(t, qt.Equals(cfg.Budget, 15*time.Second))
@@ -321,7 +323,7 @@ func TestE2EAndBudgetKeys(t *testing.T) {
 
 	bad := t.TempDir()
 	testutil.Write(t, bad, ProjectFile, "budget = \"soon\"\n")
-	_, err = Load(bad)
+	_, err = Load(env.Env(os.Environ()), bad)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), "budget")), qt.Commentf("error = %v", err))
 }
@@ -334,7 +336,7 @@ func TestDetectExcludeMatchesByNameOrLastSegment(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[detect]\nexclude = [\"python-app-broken\", \".github/test-fixtures/*-unformatted\"]\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(cfg.Excluded(".github/test-fixtures/python-app-broken")))
 	qt.Check(t, qt.IsTrue(cfg.Excluded(".github/test-fixtures/python-app-unformatted")))
@@ -348,7 +350,7 @@ func TestDetectExcludeRefusesABadPattern(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[detect]\nexclude = [\"[\", \"\"]\n")
-	_, err := Load(root)
+	_, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.StringContains(err.Error(), "detect.exclude has an unusable pattern"))
 }
@@ -364,7 +366,7 @@ func TestRelativeXDGConfigHomeIsIgnored(t *testing.T) {
 	t.Chdir(cwd)
 	testutil.Write(t, cwd, "xdg/gate/config.toml", "[gates.test]\nrun = \"from-relative\"\n")
 
-	cfg, err := Load(t.TempDir())
+	cfg, err := Load(env.Env(os.Environ()), t.TempDir())
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(cfg.Gates["test"].Run, ""))
 	qt.Check(t, qt.HasLen(cfg.Files, 0))
@@ -380,7 +382,7 @@ func TestANeedsCycleNamesTheDeclaringFile(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\nrun = \"go test\"\n")
 
-	_, err := Load(root)
+	_, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.StringContains(err.Error(), user), qt.Commentf("error = %v", err))
 	qt.Check(t, qt.IsFalse(strings.Contains(err.Error(), filepath.Base(ProjectFile))), qt.Commentf("error = %v", err))
@@ -395,7 +397,7 @@ func TestANeedsCycleNamesTheFileThatSetNeeds(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.a]\ntimeout = \"1m\"\n\n[gates.b]\nrun = \"true\"\nneeds = [\"a\"]\n")
 
-	_, err := Load(root)
+	_, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.StringContains(err.Error(), user), qt.Commentf("error = %v", err))
 	qt.Check(t, qt.IsFalse(strings.Contains(err.Error(), filepath.Base(ProjectFile))), qt.Commentf("error = %v", err))
@@ -405,12 +407,12 @@ func TestLockScope(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[lock]\nscope = \"repo\"\n")
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(cfg.LockScope, "repo"))
 
 	testutil.Write(t, root, ProjectFile, "[lock]\nscope = \"galaxy\"\n")
-	_, err = Load(root)
+	_, err = Load(env.Env(os.Environ()), root)
 	qt.Check(t, qt.ErrorMatches(err, `(?s).*lock\.scope wants.*`))
 }
 
@@ -430,7 +432,7 @@ func TestLoadWaitSettings(t *testing.T) {
 		{file: "max-load-wait = \"soon\"\n", refusal: "max-load-wait wants a duration"},
 	} {
 		testutil.Write(t, home, "gate/config.toml", tc.file)
-		cfg, err := Load(root)
+		cfg, err := Load(env.Env(os.Environ()), root)
 		if tc.refusal != "" {
 			qt.Check(t, qt.ErrorMatches(err, `(?s).*`+tc.refusal+`.*`), qt.Commentf("%q", tc.file))
 			continue
@@ -453,7 +455,7 @@ func TestRunWideSettingsReplacePerKeyIncludingADeliberateOff(t *testing.T) {
 	testutil.Write(t, root, ProjectFile,
 		"jobs = 2\nfail-fast = false\ntrusted-orgs = []\n\n[lock]\nscope = \"worktree\"\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(cfg.HasJobs))
 	qt.Check(t, qt.Equals(cfg.Jobs, 2))
@@ -465,13 +467,13 @@ func TestRunWideSettingsReplacePerKeyIncludingADeliberateOff(t *testing.T) {
 
 	mixed := t.TempDir()
 	testutil.Write(t, mixed, ProjectFile, "trusted-orgs = [\"GitHub\", \"Azure\"]\n")
-	cfg, err = Load(mixed)
+	cfg, err = Load(env.Env(os.Environ()), mixed)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.DeepEquals(cfg.TrustedOrgs, []string{"github", "azure"}))
 
 	bad := t.TempDir()
 	testutil.Write(t, bad, ProjectFile, "jobs = 0\n")
-	_, err = Load(bad)
+	_, err = Load(env.Env(os.Environ()), bad)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.StringContains(err.Error(), "jobs wants an integer >= 1"))
 }
@@ -493,13 +495,13 @@ needs = ["fmt"]
 [gates.build]
 needs = ["test", "coverage"]
 `)
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.DeepEquals(cfg.Gates["build"].Needs, []string{"test", "coverage"}))
 
 	loop := t.TempDir()
 	testutil.Write(t, loop, ProjectFile, "[gates.self]\nneeds = [\"self\"]\n")
-	_, err = Load(loop)
+	_, err = Load(env.Env(os.Environ()), loop)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.StringContains(err.Error(), "gates.self.needs forms a cycle"))
 }
@@ -515,14 +517,14 @@ func TestLoadRefusesAnUnreadableFileAndSkipsAnUnlocatableUserPath(t *testing.T) 
 	testutil.Write(t, cwd, "relative/gate/config.toml", "[gates.test]\nrun = \"from-relative\"\n")
 	testutil.Write(t, cwd, ".config/gate/config.toml", "[gates.test]\nrun = \"from-home\"\n")
 
-	cfg, err := Load(t.TempDir())
+	cfg, err := Load(env.Env(os.Environ()), t.TempDir())
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(cfg.Gates["test"].Run, ""))
 	qt.Check(t, qt.HasLen(cfg.Files, 0))
 
 	root := t.TempDir()
 	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(root, ProjectFile), 0o700)))
-	_, err = Load(root)
+	_, err = Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.StringContains(err.Error(), ProjectFile))
 }
@@ -535,21 +537,21 @@ func TestLimitsMemory(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[limits]\nmemory = \"16G\"\n")
 
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(cfg.HasMemory))
 	qt.Check(t, qt.Equals(cfg.Memory, "16G"))
 
 	off := t.TempDir()
 	testutil.Write(t, off, ProjectFile, "[limits]\nmemory = \"0\"\n")
-	cfg, err = Load(off)
+	cfg, err = Load(env.Env(os.Environ()), off)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(cfg.HasMemory))
 	qt.Check(t, qt.Equals(cfg.Memory, "0"))
 
 	bad := t.TempDir()
 	testutil.Write(t, bad, ProjectFile, "[limits]\nmemory = \"soon\"\n")
-	_, err = Load(bad)
+	_, err = Load(env.Env(os.Environ()), bad)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.StringContains(err.Error(), "limits.memory"))
 }
@@ -558,7 +560,7 @@ func TestQuickGatesFromToml(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[quick]\ngates = [\"lint\", \"typecheck\"]\n")
-	cfg, err := Load(root)
+	cfg, err := Load(env.Env(os.Environ()), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(cfg.HasQuick))
 	qt.Check(t, qt.DeepEquals(cfg.Quick, []string{"lint", "typecheck"}))

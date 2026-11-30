@@ -9,6 +9,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/doctor"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // doctorReport is the machine-readable form of what runDoctor prints. It
@@ -93,7 +94,7 @@ func runDoctor(ctx context.Context, dir string, asJSON, forceCache bool, stdout,
 		fmt.Fprintf(stderr, "gate: cannot inspect this directory: %v\n", err)
 		return InvalidUsage
 	}
-	cfg, err := config.Load(proj.Root)
+	cfg, err := config.Load(env.From(ctx), proj.Root)
 	if err != nil {
 		fmt.Fprintf(stderr, "gate: %v\n", err)
 		return InvalidUsage

@@ -19,6 +19,7 @@ import (
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
@@ -90,7 +91,7 @@ func Run(ctx context.Context, dir string) ([]Finding, error) {
 	// unreadable file is refused -- the same as a run -- so findings are not
 	// computed as if no config existed, and --json doctor does not emit an
 	// empty warnings list for a listing that also failed to load it.
-	cfg, err := config.Load(proj.Root)
+	cfg, err := config.Load(env.From(ctx), proj.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +158,7 @@ func RunProject(ctx context.Context, proj detect.Project, cfg config.Config) []F
 // it would fire on every one. A leftover schema from before a bump is not
 // fresh; ignoring an unknown number would hide that.
 func checkResultRecord(ctx context.Context, root string, add func(Finding)) {
-	loaded, err := result.Load(root)
+	loaded, err := result.Load(env.From(ctx), root)
 	if err != nil {
 		return
 	}

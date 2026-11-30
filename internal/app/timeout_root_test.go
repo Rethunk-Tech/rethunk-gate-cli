@@ -15,23 +15,24 @@ import (
 )
 
 func TestPrepareGatesDerivesTimeoutFromProjectRoot(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", state)
+	setenv(t, "XDG_STATE_HOME", state)
 	root := t.TempDir()
 
 	g := gateSpec{argv: []string{"sleep", "62"}, display: "sleep 62"}
 	for range 20 {
-		if err := stored.AppendDurations(root, map[string]int64{g.short(): 50000}); err != nil {
+		if err := stored.AppendDurations(testEnv(t), root, map[string]int64{g.short(): 50000}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := stored.LoadDurations(root)[g.short()]; len(got) < 5 {
+	if got := stored.LoadDurations(testEnv(t), root)[g.short()]; len(got) < 5 {
 		t.Fatalf("duration seed did not load for %q: %v", g.short(), got)
 	}
 
 	st := &runState{
 		timeout: defaultTimeout,
-		opts:    options{gates: []gateSpec{g}},
+		opts:    options{env: testEnv(t), gates: []gateSpec{g}},
 	}
 	project := detect.Project{Root: root}
 	st.prepareGates(&project, nil)
@@ -48,7 +49,8 @@ func TestPrepareGatesDerivesTimeoutFromProjectRoot(t *testing.T) {
 // A cache hit finishes in milliseconds; recorded, it would shrink the derived
 // timeout until the next cold run is killed.
 func TestSaveRecordKeepsCachedPassesOutOfTheDurationHistory(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	hit := gateSpec{argv: []string{"go", "test", "./a"}, display: "go test ./a"}
 	cold := gateSpec{argv: []string{"go", "test", "./b"}, display: "go test ./b"}
@@ -56,9 +58,9 @@ func TestSaveRecordKeepsCachedPassesOutOfTheDurationHistory(t *testing.T) {
 		{spec: hit, started: true, elapsed: 20 * time.Millisecond, cache: cacheVerdict{cached: 1, total: 1}},
 		{spec: cold, started: true, elapsed: 3 * time.Second},
 	}
-	saveRecord(t.Context(), io.Discard, options{root: root}, results, stored.State{OK: true, Head: "h"}, "fp", "", time.Now(), time.Second, 0, Success)
+	saveRecord(testCtx(t), io.Discard, options{root: root}, results, stored.State{OK: true, Head: "h"}, "fp", "", time.Now(), time.Second, 0, Success)
 
-	history := stored.LoadDurations(root)
+	history := stored.LoadDurations(testEnv(t), root)
 	qt.Check(t, qt.HasLen(history[cold.short()], 1))
 	qt.Check(t, qt.HasLen(history[hit.short()], 0), qt.Commentf("a cached pass entered the history"))
 }
@@ -66,7 +68,8 @@ func TestSaveRecordKeepsCachedPassesOutOfTheDurationHistory(t *testing.T) {
 // An unreadable tree writes no record, and the run's pass gives no hint why
 // `gate record` later reports missing or stale.
 func TestRunWarnsWhenAnUnreadableTreeSavesNoRecord(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
 	testutil.Write(t, root, ".gate.toml", detectNoCanon+"\n[gates.g]\nrun = \"true\"\n")

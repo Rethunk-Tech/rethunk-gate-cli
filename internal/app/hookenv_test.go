@@ -11,13 +11,14 @@ import (
 // A hook runner exports GIT_DIR and friends; a step that runs git in a
 // directory of its own must not write into the repository that fired the hook.
 func TestStepsDoNotInheritHookGitEnvironment(t *testing.T) {
+	t.Parallel()
 	outer := t.TempDir()
 	_, stderr, code := runGateTest(t, "-C", outer, "--log", tempLog(t), "git", "init", "-q")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
-	t.Setenv("GIT_DIR", filepath.Join(outer, ".git"))
-	t.Setenv("GIT_WORK_TREE", outer)
-	t.Setenv("GIT_INDEX_FILE", filepath.Join(outer, ".git", "index"))
-	t.Setenv("GIT_PUSH_OPTION_0", "x")
+	setenv(t, "GIT_DIR", filepath.Join(outer, ".git"))
+	setenv(t, "GIT_WORK_TREE", outer)
+	setenv(t, "GIT_INDEX_FILE", filepath.Join(outer, ".git", "index"))
+	setenv(t, "GIT_PUSH_OPTION_0", "x")
 
 	inner := t.TempDir()
 	log := tempLog(t)

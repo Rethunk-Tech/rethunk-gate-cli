@@ -4,13 +4,13 @@ import (
 	"cmp"
 	"fmt"
 	"io"
-	"os"
 	"runtime"
 	"runtime/debug"
 	"strings"
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // resolveVersion works out what to call this build.
@@ -68,7 +68,7 @@ func resolveVersion(ldflags string) string {
 // "why did it do that", and every value on it can be moved by a flag or the
 // environment -- which is exactly what a bug report needs and what nobody
 // thinks to ask for.
-func writeVersion(w io.Writer, ldflags string, timeout, budget time.Duration, memory, waits string) {
+func writeVersion(w io.Writer, e env.Env, ldflags string, timeout, budget time.Duration, memory, waits string) {
 	fmt.Fprintf(w, "gate %s (%s, %s/%s)\n",
 		resolveVersion(ldflags), runtime.Version(), runtime.GOOS, runtime.GOARCH)
 	// Retention is on this line because gate deletes files. Everything else
@@ -80,7 +80,7 @@ func writeVersion(w io.Writer, ldflags string, timeout, budget time.Duration, me
 		mem = "off"
 	}
 	fmt.Fprintf(w, "flags and defaults: timeout %s, budget %s, memory %s, %s, logs %s (kept %d days)\n",
-		describeTimeout(timeout), describeTimeout(budget), mem, waits, logDir(), int(pruneAge.Hours()/24))
+		describeTimeout(timeout), describeTimeout(budget), mem, waits, logDir(e), int(pruneAge.Hours()/24))
 }
 
 // describeWaits is the load wait and run lock a run outside any project would
@@ -89,10 +89,10 @@ func writeVersion(w io.Writer, ldflags string, timeout, budget time.Duration, me
 func describeWaits(opts options, user config.Config) string {
 	load := "load wait off"
 	if newLoadWaiter(opts, io.Discard) != nil {
-		load = fmt.Sprintf("max-load %g, max-load-wait %s", loadCeiling(user.MaxLoad, runtime.NumCPU()), loadBound(user.MaxLoadWait))
+		load = fmt.Sprintf("max-load %g, max-load-wait %s", loadCeiling(opts.environ(), user.MaxLoad, runtime.NumCPU()), loadBound(opts.environ(), user.MaxLoadWait))
 	}
 	lock := "lock " + cmp.Or(user.LockScope, "repo")
-	if opts.noLock || os.Getenv(noLockEnv) != "" {
+	if opts.noLock || opts.environ().Getenv(noLockEnv) != "" {
 		lock = "lock off"
 	}
 	return load + ", " + lock

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
@@ -202,14 +203,14 @@ func isolateCaches(lookup func(string) string, callerHome string) [][2]string {
 
 // runIsolateEnv prints isolateCaches for this process's environment as one
 // JSON object, variable to path.
-func runIsolateEnv(stdout, stderr io.Writer) Code {
-	home, err := os.UserHomeDir()
+func runIsolateEnv(e env.Env, stdout, stderr io.Writer) Code {
+	home, err := e.UserHomeDir()
 	if err != nil {
 		fmt.Fprintf(stderr, "gate: %v\n", err)
 		return Fatal
 	}
 	caches := map[string]string{}
-	for _, kv := range isolateCaches(os.Getenv, home) {
+	for _, kv := range isolateCaches(e.Getenv, home) {
 		caches[kv[0]] = kv[1]
 	}
 	if err := json.NewEncoder(stdout).Encode(caches); err != nil {

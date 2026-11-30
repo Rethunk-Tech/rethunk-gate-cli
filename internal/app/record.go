@@ -12,7 +12,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
@@ -86,8 +86,8 @@ type record struct {
 
 // writeRecord replaces root's record atomically: a reader polling the file
 // sees the previous run or this one, never half of either.
-func writeRecord(rec record) error {
-	path, err := stored.Path(rec.Root)
+func writeRecord(e env.Env, rec record) error {
+	path, err := stored.Path(e, rec.Root)
 	if err != nil {
 		return err
 	}
@@ -120,8 +120,8 @@ func writeRecordAt(path string, rec record) error {
 
 // loadRecord reads the record written for root, keyed the same way writeRecord
 // keys it.
-func loadRecord(root string) (record, error) {
-	data, err := stored.Read(root)
+func loadRecord(e env.Env, root string) (record, error) {
+	data, err := stored.Read(e, root)
 	if err != nil {
 		return record{}, err
 	}
@@ -231,7 +231,7 @@ func runRecord(ctx context.Context, dir string, asJSON bool, stdout, stderr io.W
 		fmt.Fprintf(stderr, "gate: cannot inspect this directory: %v\n", err)
 		return Fatal
 	}
-	rec, err := loadRecord(proj.Root)
+	rec, err := loadRecord(env.From(ctx), proj.Root)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if asJSON {
@@ -279,6 +279,7 @@ const unchangedAge = 10 * time.Minute
 // same HEAD from another worktree of the repository, which then becomes this
 // root's record. false means the caller must run.
 func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Writer) bool {
+	opts = opts.withEnv(ctx)
 	if root == "" || opts.force || opts.e2e || opts.ndjson || opts.forceCache || opts.partial {
 		return false
 	}
@@ -289,7 +290,7 @@ func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Wri
 		state = stored.ReadTree(ctx, root)
 		exact, portable = gateFingerprints(ctx, opts)
 	})
-	if rec, err := loadRecord(root); err == nil && rec.Root == canon && standsIn(rec, opts.gates) {
+	if rec, err := loadRecord(opts.environ(), root); err == nil && rec.Root == canon && standsIn(rec, opts.gates) {
 		read()
 		if fresh, _ := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state); fresh && rec.Fingerprint == exact {
 			if !opts.quiet {
@@ -313,7 +314,7 @@ func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Wri
 	}
 	from := rec.Root
 	rec.Root, rec.Status, rec.Fingerprint = canon, state.Status, exact
-	if writeRecord(rec) != nil {
+	if writeRecord(opts.environ(), rec) != nil {
 		return false
 	}
 	if !opts.quiet {
@@ -340,7 +341,7 @@ func repoPassPath(ctx context.Context, root string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	dir, err := stored.StateDir()
+	dir, err := stored.StateDir(env.From(ctx))
 	if err != nil {
 		return "", false
 	}
@@ -411,7 +412,7 @@ func toolchainVersions(ctx context.Context, gates []gateSpec) map[string]string 
 		toolVersionMu.Lock()
 		v, seen := toolVersionCache[argv[0]]
 		if !seen {
-			b, _ := exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput()
+			b, _ := env.From(ctx).Command(ctx, argv[0], argv[1:]...).CombinedOutput()
 			v = strings.TrimSpace(string(b))
 			toolVersionCache[argv[0]] = v
 		}
@@ -424,7 +425,7 @@ func toolchainVersions(ctx context.Context, gates []gateSpec) map[string]string 
 // gateBinaries is the file each gate's program resolves to, with its size and
 // modification time: detection resolves a linter to its path, and an in-place
 // upgrade keeps that path while changing what the gate reports.
-func gateBinaries(gates []gateSpec) map[string]string {
+func gateBinaries(e env.Env, gates []gateSpec) map[string]string {
 	out := map[string]string{}
 	for _, g := range gates {
 		if len(g.argv) == 0 {
@@ -434,7 +435,7 @@ func gateBinaries(gates []gateSpec) map[string]string {
 		if !filepath.IsAbs(name) && strings.ContainsRune(name, filepath.Separator) {
 			name = filepath.Join(g.dir, name)
 		}
-		path, err := exec.LookPath(name)
+		path, err := e.LookPath(name)
 		if err != nil {
 			continue
 		}
@@ -481,7 +482,7 @@ func dotenvFiles(ctx context.Context, gates []gateSpec, root string) map[string]
 	}
 	if root != "" {
 		// --directory keeps an ignored node_modules one entry instead of a walk.
-		cmd := exec.CommandContext(ctx, "git", "-C", root, "-c", "core.fsmonitor=", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory") //nolint:gosec // fixed argv, root is the detected project
+		cmd := env.From(ctx).Command(ctx, "git", "-C", root, "-c", "core.fsmonitor=", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
 		if b, err := cmd.Output(); err == nil {
 			for rel := range strings.SplitSeq(string(b), "\x00") {
 				if rel != "" && !strings.HasSuffix(rel, "/") && fingerprintedFile(filepath.Base(rel)) {
@@ -528,9 +529,9 @@ func manifestSpecs(root string) []gateSpec {
 	return specs
 }
 
-func buildEnv() map[string]string {
+func buildEnv(e env.Env) map[string]string {
 	out := map[string]string{}
-	for _, kv := range os.Environ() {
+	for _, kv := range e {
 		k, v, _ := strings.Cut(kv, "=")
 		if slices.Contains(fingerprintEnv, k) || slices.ContainsFunc(fingerprintEnvPrefixes, func(p string) bool { return strings.HasPrefix(k, p) }) {
 			out[k] = v
@@ -552,6 +553,7 @@ func gatesFingerprint(ctx context.Context, opts options) string {
 // occurrence of the root's path replaced by a NUL (which JSON never writes
 // raw), so two worktrees of one repository with the same inputs agree.
 func gateFingerprints(ctx context.Context, opts options) (exact, portable string) {
+	opts = opts.withEnv(ctx)
 	gates := opts.gates
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -588,9 +590,9 @@ func gateFingerprints(ctx context.Context, opts options) (exact, portable string
 		}{argv, g.dir, env, g.allowFailure, timeout, isolateAware(opts, g)})
 	}
 	_ = enc.Encode(toolchainVersions(ctx, append(slices.Clone(gates), manifestSpecs(opts.root)...)))
-	_ = enc.Encode(gateBinaries(gates))
+	_ = enc.Encode(gateBinaries(opts.environ(), gates))
 	_ = enc.Encode(dotenvFiles(ctx, gates, opts.root))
-	_ = enc.Encode(buildEnv())
+	_ = enc.Encode(buildEnv(opts.environ()))
 	_ = enc.Encode(opts.memory)
 	sum := sha256.Sum256(buf.Bytes())
 	exact = hex.EncodeToString(sum[:])
@@ -623,7 +625,8 @@ func lastFailedName(g result) string {
 // not pass or an earlier gate failed. Missing or stale records, and a last run with none of those
 // statuses, are a no-op: 129, with the reason on stderr.
 func selectFailed(ctx context.Context, root string, opts *options, stderr io.Writer) Code {
-	rec, err := loadRecord(root)
+	*opts = opts.withEnv(ctx)
+	rec, err := loadRecord(opts.environ(), root)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintln(stderr, "gate: result record missing")

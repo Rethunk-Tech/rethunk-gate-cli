@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // logDir is where gate keeps its own logs. It honours TMPDIR and otherwise
@@ -17,8 +19,8 @@ import (
 //
 // os.TempDir is deliberately not used here. On unix it returns /tmp, which is
 // the one location this rule exists to avoid.
-func logDir() string {
-	return filepath.Join(logBase(), "gate")
+func logDir(e env.Env) string {
+	return filepath.Join(logBase(e), "gate")
 }
 
 // logBase is TMPDIR, else /var/tmp. While TMPDIR is still the directory an
@@ -26,9 +28,9 @@ func logDir() string {
 // instead: a nested gate would otherwise keep its logs under that run's temp
 // directory and lose them when it ends. A child that sets its own TMPDIR
 // (a test, a tool) gets that.
-func logBase() string {
-	tmp := os.Getenv("TMPDIR")
-	if base := os.Getenv("GATE_LOG_BASE"); base != "" && tmp != "" && tmp == os.Getenv("GATE_PINNED_TMPDIR") {
+func logBase(e env.Env) string {
+	tmp := e.Getenv("TMPDIR")
+	if base := e.Getenv("GATE_LOG_BASE"); base != "" && tmp != "" && tmp == e.Getenv("GATE_PINNED_TMPDIR") {
 		return base
 	}
 	if tmp != "" {
@@ -39,8 +41,8 @@ func logBase() string {
 
 // pinLogBase is what a run adds beside the TMPDIR it pins for its children so
 // their gates still find the real log base.
-func pinLogBase(dir string) []string {
-	return []string{"GATE_LOG_BASE=" + logBase(), "GATE_PINNED_TMPDIR=" + dir}
+func pinLogBase(e env.Env, dir string) []string {
+	return []string{"GATE_LOG_BASE=" + logBase(e), "GATE_PINNED_TMPDIR=" + dir}
 }
 
 // childTempDir is where a run makes the directory its children share, so every
@@ -49,8 +51,8 @@ func pinLogBase(dir string) []string {
 //
 // The Go build cache is GOCACHE and is not touched: it stays shared, so a warm
 // build stays warm. GATE_TMPDIR chooses another base.
-func childTempDir() string {
-	if dir := os.Getenv("GATE_TMPDIR"); dir != "" {
+func childTempDir(e env.Env) string {
+	if dir := e.Getenv("GATE_TMPDIR"); dir != "" {
 		return dir
 	}
 	return "/var/tmp"

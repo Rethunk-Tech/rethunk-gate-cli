@@ -105,9 +105,10 @@ func TestCacheScannerCapsAnOversizedLineLikeLineTrackerDoes(t *testing.T) {
 }
 
 func TestApplyForceCacheSetsTurboForceUnconditionally(t *testing.T) {
-	t.Setenv("MAKEFLAGS", "")
+	t.Parallel()
+	setenv(t, "MAKEFLAGS", "")
 	spec := gateSpec{argv: []string{"echo", "hi"}, display: "echo hi"}
-	applyForceCache(&spec)
+	applyForceCache(testEnv(t), &spec)
 	qt.Assert(t, qt.Equals(spec.env["TURBO_FORCE"], "1"))
 	qt.Assert(t, qt.StringContains(spec.env["GOFLAGS"], "-count=1"))
 	qt.Assert(t, qt.Equals(spec.env["MAKEFLAGS"], "-B"))
@@ -119,7 +120,7 @@ func TestApplyForceCacheSetsTurboForceUnconditionally(t *testing.T) {
 func TestApplyForceCacheInsertsGoTestCountOne(t *testing.T) {
 	t.Parallel()
 	spec := gateSpec{argv: []string{"go", "test", "./..."}, display: "go test ./..."}
-	applyForceCache(&spec)
+	applyForceCache(testEnv(t), &spec)
 	qt.Assert(t, qt.DeepEquals(spec.argv, []string{"go", "test", "-count=1", "./..."}))
 	qt.Assert(t, qt.Equals(spec.display, "go test -count=1 ./..."))
 }
@@ -127,14 +128,14 @@ func TestApplyForceCacheInsertsGoTestCountOne(t *testing.T) {
 func TestApplyForceCacheDoesNotDuplicateCountOne(t *testing.T) {
 	t.Parallel()
 	spec := gateSpec{argv: []string{"go", "test", "-count=1", "./..."}, display: "go test -count=1 ./..."}
-	applyForceCache(&spec)
+	applyForceCache(testEnv(t), &spec)
 	qt.Assert(t, qt.DeepEquals(spec.argv, []string{"go", "test", "-count=1", "./..."}))
 }
 
 func TestApplyForceCacheLeavesNonTestGoCommandsAlone(t *testing.T) {
 	t.Parallel()
 	spec := gateSpec{argv: []string{"go", "vet", "./..."}, display: "go vet ./..."}
-	applyForceCache(&spec)
+	applyForceCache(testEnv(t), &spec)
 	qt.Assert(t, qt.DeepEquals(spec.argv, []string{"go", "vet", "./..."}))
 }
 
@@ -142,7 +143,7 @@ func TestApplyForceCacheInsertsMakeAlwaysMake(t *testing.T) {
 	t.Parallel()
 	for _, tool := range []string{"make", "gmake"} {
 		spec := gateSpec{argv: []string{tool, "test"}, display: tool + " test"}
-		applyForceCache(&spec)
+		applyForceCache(testEnv(t), &spec)
 		qt.Assert(t, qt.DeepEquals(spec.argv, []string{tool, "-B", "test"}))
 		qt.Assert(t, qt.Equals(spec.display, tool+" -B test"))
 	}
@@ -151,17 +152,18 @@ func TestApplyForceCacheInsertsMakeAlwaysMake(t *testing.T) {
 func TestApplyForceCacheKeepsAGatesOwnGoFlags(t *testing.T) {
 	t.Parallel()
 	spec := gateSpec{env: map[string]string{"GOFLAGS": "-tags=x"}, argv: []string{"sh", "-c", "go test ./..."}}
-	applyForceCache(&spec)
+	applyForceCache(testEnv(t), &spec)
 	qt.Assert(t, qt.Equals(spec.env["GOFLAGS"], "-tags=x -count=1"))
 }
 
 func TestApplyForceCacheOnAShellStringLeavesArgvAlone(t *testing.T) {
+	t.Parallel()
 	// A config `run` or a caller's own command is `sh -c <string>`. Gate does
 	// not parse that string. The environment is what reaches make and go test
 	// inside it; the argv stays the string the project wrote.
-	t.Setenv("MAKEFLAGS", "")
+	setenv(t, "MAKEFLAGS", "")
 	spec := gateSpec{argv: []string{"sh", "-c", "make test"}, display: "make test"}
-	applyForceCache(&spec)
+	applyForceCache(testEnv(t), &spec)
 	qt.Assert(t, qt.DeepEquals(spec.argv, []string{"sh", "-c", "make test"}))
 	qt.Assert(t, qt.Equals(spec.display, "make test"))
 	qt.Assert(t, qt.Equals(spec.env["TURBO_FORCE"], "1"))
@@ -175,7 +177,7 @@ func TestApplyForceCacheKeepsExistingMakeFlagsAndAddsAlwaysMake(t *testing.T) {
 		env:  map[string]string{"MAKEFLAGS": "-j4 --jobserver-auth=fifo:/tmp/js"},
 		argv: []string{"sh", "-c", "make test"},
 	}
-	applyForceCache(&spec)
+	applyForceCache(testEnv(t), &spec)
 	qt.Assert(t, qt.Equals(spec.env["MAKEFLAGS"], "-j4 --jobserver-auth=fifo:/tmp/js -B"))
 }
 
@@ -183,7 +185,7 @@ func TestApplyForceCacheDoesNotDuplicateAlwaysMake(t *testing.T) {
 	t.Parallel()
 	for _, flags := range []string{"-B", "-j4 -B", "--always-make", "-sB"} {
 		spec := gateSpec{env: map[string]string{"MAKEFLAGS": flags}, argv: []string{"make", "test"}}
-		applyForceCache(&spec)
+		applyForceCache(testEnv(t), &spec)
 		qt.Assert(t, qt.Equals(spec.env["MAKEFLAGS"], flags), qt.Commentf("flags %q", flags))
 	}
 }

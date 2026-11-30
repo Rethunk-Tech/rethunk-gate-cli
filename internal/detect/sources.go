@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // declaredNames are the roles worth looking for in a project's own manifests.
@@ -1007,14 +1008,15 @@ func (m *filesMemo) get(root string, list func() ([]string, bool)) ([]string, bo
 func listGitFiles(ctx context.Context, root string) ([]string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, gitDeadline)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git",
+	e := env.From(ctx)
+	cmd := e.Command(ctx, "git",
 		// Emptying core.fsmonitor is the whole reason this is safe to run in
 		// a repository gate did not create: a repository can otherwise name a
 		// program there for git to execute on its behalf.
 		"-c", "core.fsmonitor=",
 		"ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(e.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, false
@@ -1114,7 +1116,11 @@ func resolve(root string, proj *Project, name string) string {
 			return candidate
 		}
 	}
-	if path, err := exec.LookPath(name); err == nil {
+	e := proj.env
+	if e == nil {
+		e = env.Env(os.Environ())
+	}
+	if path, err := e.LookPath(name); err == nil {
 		return path
 	}
 	return ""

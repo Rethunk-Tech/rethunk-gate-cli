@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
@@ -21,7 +22,7 @@ func TestQuickSelectsFormatLintTypecheckInOrder(t *testing.T) {
 		{role: "lint", argv: []string{"biome", "check", "."}, display: "biome check ."},
 		{role: "typecheck", argv: []string{"tsc", "--noEmit"}, display: "tsc --noEmit"},
 	}
-	got := ensureQuickFormat(gates)
+	got := ensureQuickFormat(testEnv(t), gates)
 	qt.Assert(t, qt.HasLen(got, 3))
 	qt.Check(t, qt.Equals(got[0].role, "format"))
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"biome", "check", "--write", "."}))
@@ -37,7 +38,7 @@ func TestQuickKeepsADetectedFormatGateInWriteMode(t *testing.T) {
 		{role: "format", argv: []string{"dotnet", "format", "App.sln", "--verify-no-changes"}},
 		{role: "lint", argv: []string{"biome", "check", "."}},
 	}
-	got := ensureQuickFormat(gates)
+	got := ensureQuickFormat(testEnv(t), gates)
 	qt.Assert(t, qt.Equals(got[0].role, "format"))
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"dotnet", "format", "App.sln"}))
 }
@@ -151,15 +152,15 @@ func TestChangedFilesSkipsDeletedAndIsRelativeToTheProject(t *testing.T) {
 	// A repository-chosen fsmonitor hook must never run.
 	marker := filepath.Join(root, "..", "fsmonitor-ran")
 	hook := filepath.Join(t.TempDir(), "hook.sh")
-	qt.Assert(t, qt.IsNil(os.WriteFile(hook, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o700)))                         //nolint:gosec // fixture must be executable
-	out, err := exec.CommandContext(t.Context(), "git", "-C", root, "config", "core.fsmonitor", hook).CombinedOutput() //nolint:gosec // fixture paths
+	qt.Assert(t, qt.IsNil(os.WriteFile(hook, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o700)))                        //nolint:gosec // fixture must be executable
+	out, err := exec.CommandContext(testCtx(t), "git", "-C", root, "config", "core.fsmonitor", hook).CombinedOutput() //nolint:gosec // fixture paths
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
-	got, err := changedFiles(t.Context(), filepath.Join(root, "svc"))
+	got, err := changedFiles(testCtx(t), filepath.Join(root, "svc"))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.DeepEquals(got, []string{"a.go", "c.go"}))
 	_, err = os.Stat(marker)
 	qt.Check(t, qt.IsTrue(os.IsNotExist(err)), qt.Commentf("changedFiles ran the repository's fsmonitor hook"))
-	empty, err := changedFiles(t.Context(), "")
+	empty, err := changedFiles(testCtx(t), "")
 	qt.Check(t, qt.IsNil(err))
 	qt.Check(t, qt.HasLen(empty, 0))
 }
@@ -173,16 +174,16 @@ func TestQuickWriteModeAndScoping(t *testing.T) {
 	// only the changed files otherwise.
 	orig := golangciV2
 	t.Cleanup(func() { golangciV2 = orig })
-	golangciV2 = func([]string) bool { return false }
-	format, ok := formatFromLint([]string{"golangci-lint", "run"})
+	golangciV2 = func(env.Env, []string) bool { return false }
+	format, ok := formatFromLint(testEnv(t), []string{"golangci-lint", "run"})
 	qt.Assert(t, qt.IsTrue(ok))
 	qt.Check(t, qt.DeepEquals(format, []string{"gofmt", "-w", "."}))
 	got := scopeQuick([]gateSpec{{role: "format", argv: format}}, []string{"a.go"}, false)
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"gofmt", "-w", "a.go"}))
 
 	// v2 formats with the configured formatters, scoped to the changed files.
-	golangciV2 = func([]string) bool { return true }
-	format, ok = formatFromLint([]string{"go", "tool", "golangci-lint", "run", "./..."})
+	golangciV2 = func(env.Env, []string) bool { return true }
+	format, ok = formatFromLint(testEnv(t), []string{"go", "tool", "golangci-lint", "run", "./..."})
 	qt.Assert(t, qt.IsTrue(ok))
 	qt.Check(t, qt.DeepEquals(format, []string{"go", "tool", "golangci-lint", "fmt", "."}))
 	got = scopeQuick([]gateSpec{{role: "format", argv: format}}, []string{"a.go"}, false)
@@ -190,13 +191,14 @@ func TestQuickWriteModeAndScoping(t *testing.T) {
 }
 
 func TestQuickWithNothingChangedPrintsAndSucceeds(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module x\n\ngo 1.22\n")
 	testutil.Write(t, root, "a.go", "package a\n")
 	// CI's test job has no golangci-lint, and without a lint gate quick has nothing to skip.
 	bin := t.TempDir()
 	testutil.WriteExecutable(t, bin, "golangci-lint")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 	committedRepo(t, root)
 	_, stderr, code := runGateTest(t, "-C", root, "quick")
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
@@ -212,7 +214,7 @@ func TestQuickResolvesScriptAndShellGatesAndFmt(t *testing.T) {
 		{role: "lint", argv: []string{"bun", "run", "lint"}, dir: dir, display: "bun run lint"},
 		{role: "typecheck", argv: []string{"bun", "run", "multi"}, dir: dir, display: "bun run multi"},
 	}
-	got := applyQuick(t.Context(), gates, config.Config{}, "", true, io.Discard)
+	got := applyQuick(testCtx(t), gates, config.Config{}, "", true, io.Discard)
 	qt.Assert(t, qt.HasLen(got, 3))
 	qt.Check(t, qt.Equals(got[0].role, "format"))
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"golangci-lint", "fmt", "./..."}))
@@ -230,9 +232,9 @@ func TestQuickResolvesScriptAndShellGatesAndFmt(t *testing.T) {
 	qt.Check(t, qt.DeepEquals(resolveQuickTool(gateSpec{argv: shellArgv("GOGC=400")}).argv, shellArgv("GOGC=400")))
 
 	cargo := []gateSpec{{role: "format", argv: []string{"cargo", "fmt", "--check"}}}
-	qt.Check(t, qt.DeepEquals(ensureQuickFormat(cargo)[0].argv, []string{"cargo", "fmt"}))
-	qt.Check(t, qt.HasLen(scopeQuick(ensureQuickFormat(cargo), []string{"a.go"}, false), 0))
-	qt.Check(t, qt.HasLen(scopeQuick(ensureQuickFormat(cargo), []string{"a.rs"}, false), 1))
+	qt.Check(t, qt.DeepEquals(ensureQuickFormat(testEnv(t), cargo)[0].argv, []string{"cargo", "fmt"}))
+	qt.Check(t, qt.HasLen(scopeQuick(ensureQuickFormat(testEnv(t), cargo), []string{"a.go"}, false), 0))
+	qt.Check(t, qt.HasLen(scopeQuick(ensureQuickFormat(testEnv(t), cargo), []string{"a.rs"}, false), 1))
 }
 
 func TestQuickWithNoQuickGateSaysSoAndSucceeds(t *testing.T) {
@@ -246,7 +248,7 @@ func TestQuickWithNoQuickGateSaysSoAndSucceeds(t *testing.T) {
 func TestFormatConventionsGetQuickWriteModesAndYieldToFmt(t *testing.T) {
 	t.Parallel()
 	ruff := []gateSpec{{role: "format", argv: []string{"uv", "run", "ruff", "format", "--check", "."}}}
-	got := scopeQuick(ensureQuickFormat(ruff), []string{"a.py"}, false)
+	got := scopeQuick(ensureQuickFormat(testEnv(t), ruff), []string{"a.py"}, false)
 	qt.Assert(t, qt.HasLen(got, 1))
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"uv", "run", "ruff", "format", "--force-exclude", "a.py"}))
 
@@ -265,7 +267,7 @@ func TestChangedFilesKeepsNonASCIINames(t *testing.T) {
 	testutil.Write(t, root, "a.go", "package a\n")
 	committedRepo(t, root)
 	testutil.Write(t, root, "café.go", "package a\n")
-	got, err := changedFiles(t.Context(), root)
+	got, err := changedFiles(testCtx(t), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.DeepEquals(got, []string{"café.go"}))
 }
@@ -321,7 +323,7 @@ func TestChangedFilesLeavesTheIndexUntouched(t *testing.T) {
 	index := filepath.Join(root, ".git", "index")
 	before, err := os.Stat(index)
 	qt.Assert(t, qt.IsNil(err))
-	_, err = changedFiles(t.Context(), root)
+	_, err = changedFiles(testCtx(t), root)
 	qt.Assert(t, qt.IsNil(err))
 	after, err := os.Stat(index)
 	qt.Assert(t, qt.IsNil(err))
@@ -335,7 +337,7 @@ func TestQuickFallsBackToTheFullRunWhenGitFails(t *testing.T) {
 	root := t.TempDir()
 	gates := []gateSpec{{role: "format", argv: []string{"gofmt", "-w", "."}, display: "gofmt -w ."}}
 	var stderr bytes.Buffer
-	got := applyQuick(t.Context(), gates, config.Config{}, root, false, &stderr)
+	got := applyQuick(testCtx(t), gates, config.Config{}, root, false, &stderr)
 	qt.Assert(t, qt.HasLen(got, 1))
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"gofmt", "-w", "."}))
 	qt.Check(t, qt.StringContains(stderr.String(), "running the full set"))
@@ -376,11 +378,11 @@ func TestChangedFilesErrorsOnAnUnbornHead(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "a.go", "package a\n")
-	cmd := exec.CommandContext(t.Context(), "git", "-C", root, "init", "--quiet") //nolint:gosec // fixed fixture argv
+	cmd := exec.CommandContext(testCtx(t), "git", "-C", root, "init", "--quiet") //nolint:gosec // fixed fixture argv
 	qt.Assert(t, qt.IsNil(cmd.Run()))
-	cmd = exec.CommandContext(t.Context(), "git", "-C", root, "add", "a.go") //nolint:gosec // fixed fixture argv
+	cmd = exec.CommandContext(testCtx(t), "git", "-C", root, "add", "a.go") //nolint:gosec // fixed fixture argv
 	qt.Assert(t, qt.IsNil(cmd.Run()))
-	_, err := changedFiles(t.Context(), root)
+	_, err := changedFiles(testCtx(t), root)
 	qt.Check(t, qt.IsNotNil(err))
 }
 
@@ -393,25 +395,25 @@ func TestChangedFilesSkipsUninitialisedAndFailsOnBrokenSubmodules(t *testing.T) 
 	head := committedRepo(t, root)
 	link := func(path string) {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", "-C", root, "update-index", "--add", "--cacheinfo", "160000,"+head+","+path) //nolint:gosec // fixed fixture argv
+		cmd := exec.CommandContext(testCtx(t), "git", "-C", root, "update-index", "--add", "--cacheinfo", "160000,"+head+","+path) //nolint:gosec // fixed fixture argv
 		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 		out, err := cmd.CombinedOutput()
 		qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
 	}
 	link("gone")
-	_, err := changedFiles(t.Context(), root)
+	_, err := changedFiles(testCtx(t), root)
 	qt.Check(t, qt.IsNil(err))
 
 	link("broken")
 	testutil.Write(t, root, "broken/a.ts", "export {}\n")
 	committedRepo(t, filepath.Join(root, "broken"))
-	_, err = changedFiles(t.Context(), root)
+	_, err = changedFiles(testCtx(t), root)
 	qt.Check(t, qt.IsNotNil(err))
 }
 
 func TestChangedFilesErrorNamesGitsReason(t *testing.T) {
 	t.Parallel()
-	_, err := changedFiles(t.Context(), t.TempDir())
+	_, err := changedFiles(testCtx(t), t.TempDir())
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.StringContains(err.Error(), "not a git repository"))
 }
@@ -430,7 +432,7 @@ func TestChangedFilesListsInsideInitialisedSubmodules(t *testing.T) {
 	env := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-C", root}, args...)...) //nolint:gosec // fixed fixture git argv
+		cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-C", root}, args...)...) //nolint:gosec // fixed fixture git argv
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
 		qt.Assert(t, qt.IsNil(err), qt.Commentf("git %v: %s", args, out))
@@ -439,7 +441,7 @@ func TestChangedFilesListsInsideInitialisedSubmodules(t *testing.T) {
 	run("commit", "--quiet", "-m", "add sub")
 	testutil.Write(t, root, "vendor/sub/a.ts", "export const x = 1\n")
 	testutil.Write(t, root, "vendor/sub/new.ts", "export {}\n")
-	got, err := changedFiles(t.Context(), root)
+	got, err := changedFiles(testCtx(t), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.ContentEquals(got, []string{"vendor/sub", "vendor/sub/a.ts", "vendor/sub/new.ts"}))
 }
@@ -453,7 +455,7 @@ func TestChangedFilesCountsUnrecordedSubmoduleCommits(t *testing.T) {
 	env := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	run := func(dir string, args ...string) {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-C", dir}, args...)...) //nolint:gosec // fixed fixture git argv
+		cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-C", dir}, args...)...) //nolint:gosec // fixed fixture git argv
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
 		qt.Assert(t, qt.IsNil(err), qt.Commentf("git %v: %s", args, out))
@@ -481,7 +483,7 @@ func TestChangedFilesCountsUnrecordedSubmoduleCommits(t *testing.T) {
 	run(filepath.Join(vendor, "deep"), "add", "j.ts")
 	run(filepath.Join(vendor, "deep"), "commit", "--quiet", "-m", "chore: j")
 
-	got, err := changedFiles(t.Context(), root)
+	got, err := changedFiles(testCtx(t), root)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(slices.Contains(got, "vendor/sub/b.ts")), qt.Commentf("got %v", got))
 	qt.Check(t, qt.IsTrue(slices.Contains(got, "vendor/sub/deep/j.ts")), qt.Commentf("got %v", got))

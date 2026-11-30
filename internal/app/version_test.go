@@ -12,9 +12,9 @@ import (
 )
 
 // version renders the version output for one set of settings.
-func version(ldflags string, timeout, budget time.Duration) string {
+func version(t *testing.T, ldflags string, timeout, budget time.Duration) string {
 	var out bytes.Buffer
-	writeVersion(&out, ldflags, timeout, budget, defaultMemory, "max-load 96, max-load-wait 2m0s, lock repo")
+	writeVersion(&out, testEnv(t), ldflags, timeout, budget, defaultMemory, "max-load 96, max-load-wait 2m0s, lock repo")
 	return out.String()
 }
 
@@ -23,7 +23,7 @@ func version(ldflags string, timeout, budget time.Duration) string {
 // print the "dev" placeholder.
 func TestVersionNamesTheToolAndTheBuild(t *testing.T) {
 	t.Parallel()
-	first, _, _ := strings.Cut(version("v1.2.3", defaultTimeout, defaultBudget), "\n")
+	first, _, _ := strings.Cut(version(t, "v1.2.3", defaultTimeout, defaultBudget), "\n")
 
 	qt.Check(t, qt.IsTrue(strings.HasPrefix(first, "gate v1.2.3 ")),
 		qt.Commentf("version line = %q, want it to name the tool and version", first))
@@ -51,7 +51,7 @@ func TestVersionSettingsLineReflectsOverrides(t *testing.T) {
 		{name: "overridden budget", timeout: defaultTimeout, budget: 15 * time.Second, want: "budget 15s"},
 		{name: "disabled budget", timeout: defaultTimeout, budget: 0, want: "budget off"},
 	} {
-		got := version("v1", c.timeout, c.budget)
+		got := version(t, "v1", c.timeout, c.budget)
 		qt.Check(t, qt.StringContains(got, c.want), qt.Commentf("%s: %q", c.name, got))
 	}
 }
@@ -80,26 +80,28 @@ func TestResolveVersionPrefersLdflagsAndIsNeverEmpty(t *testing.T) {
 func TestVersionNamesLogRetention(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
-	writeVersion(&out, "v1.2.3", time.Minute, defaultBudget, defaultMemory, "")
+	writeVersion(&out, testEnv(t), "v1.2.3", time.Minute, defaultBudget, defaultMemory, "")
 	qt.Check(t, qt.StringContains(out.String(), "kept 7 days"), qt.Commentf("version = %q", out.String()))
 }
 
 func TestVersionNamesTheMemoryCap(t *testing.T) {
 	t.Parallel()
-	qt.Check(t, qt.StringContains(version("v1.2.3", defaultTimeout, defaultBudget), "memory "+defaultMemory+","))
+	qt.Check(t, qt.StringContains(version(t, "v1.2.3", defaultTimeout, defaultBudget), "memory "+defaultMemory+","))
 	var out bytes.Buffer
-	writeVersion(&out, "v1.2.3", defaultTimeout, defaultBudget, "0", "")
+	writeVersion(&out, testEnv(t), "v1.2.3", defaultTimeout, defaultBudget, "0", "")
 	qt.Check(t, qt.StringContains(out.String(), "memory off,"))
 }
 
 // The load wait and the lock are on the line with the values in force: the
 // flags and environment, then the user config, then the built-in ones.
 func TestVersionNamesTheLoadWaitAndLock(t *testing.T) {
-	t.Setenv(loadMaxEnv, "")
-	t.Setenv(loadBoundEnv, "")
-	t.Setenv(loadWaitOffEnv, "")
-	t.Setenv(noLockEnv, "")
+	t.Parallel()
+	setenv(t, loadMaxEnv, "")
+	setenv(t, loadBoundEnv, "")
+	setenv(t, loadWaitOffEnv, "")
+	setenv(t, noLockEnv, "")
 	user := config.Config{MaxLoad: 32, MaxLoadWait: 30 * time.Minute}
+	base := testEnv(t)
 	for _, c := range []struct {
 		name string
 		opts options
@@ -114,8 +116,10 @@ func TestVersionNamesTheLoadWaitAndLock(t *testing.T) {
 		{name: "env off", env: map[string]string{loadWaitOffEnv: "1", noLockEnv: "1"}, want: "load wait off, lock off"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			c.opts.env = base
 			for k, v := range c.env {
-				t.Setenv(k, v)
+				c.opts.env = c.opts.env.Set(k, v)
 			}
 			qt.Check(t, qt.StringContains(describeWaits(c.opts, c.user), c.want))
 		})

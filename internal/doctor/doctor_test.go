@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
@@ -761,7 +763,7 @@ func resultRecord(state result.State) map[string]any {
 
 func writeFixtureRecord(t *testing.T, root string, rec map[string]any) {
 	t.Helper()
-	path, err := result.Path(result.Canonical(root))
+	path, err := result.Path(env.Env(os.Environ()), result.Canonical(root))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Dir(path), 0o700)))
 	data, err := json.Marshal(rec)

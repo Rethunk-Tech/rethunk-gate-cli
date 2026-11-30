@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
@@ -47,18 +48,18 @@ func newRunTempDir(base string) (string, error) {
 // sweepOrphans removes what killed runs left behind and reports how many
 // entries each part of the sweep removed. Housekeeping never fails a run: an
 // entry that will not go is simply still there for the next sweep.
-func sweepOrphans() (runs, builds, homes, logs, locks int) {
-	if base := childTempDir(); base != "" {
+func sweepOrphans(e env.Env) (runs, builds, homes, logs, locks int) {
+	if base := childTempDir(e); base != "" {
 		runs, builds = sweepTemp(base)
 	}
-	homes = sweepHomes(isolatedHomeBase())
+	homes = sweepHomes(isolatedHomeBase(e))
 	// The log and lock directories hold tens of thousands of entries, so
 	// walking them is paced rather than done on every run.
-	if due(filepath.Join(logDir(), ".pruned"), logPruneEvery) {
-		logs, locks = pruneLogs(logDir()), pruneLocks()
+	if due(filepath.Join(logDir(e), ".pruned"), logPruneEvery) {
+		logs, locks = pruneLogs(logDir(e)), pruneLocks(e)
 	}
-	if due(filepath.Join(logDir(), ".pruned-results"), resultPruneEvery) {
-		stored.Prune(resultMaxAge)
+	if due(filepath.Join(logDir(e), ".pruned-results"), resultPruneEvery) {
+		stored.Prune(e, resultMaxAge)
 	}
 	return runs, builds, homes, logs, locks
 }
@@ -118,8 +119,8 @@ func sweepHomes(base string) (n int) {
 // directory gate never cleans up is visible rather than silent. --quiet drops
 // the line, not the sweep: a passing run prints nothing at all, and the
 // leftovers still go.
-func reportSweep(w io.Writer, quiet bool) {
-	runs, builds, homes, logs, locks := sweepOrphans()
+func reportSweep(e env.Env, w io.Writer, quiet bool) {
+	runs, builds, homes, logs, locks := sweepOrphans(e)
 	if quiet || runs+builds+homes+logs+locks == 0 {
 		return
 	}
@@ -132,9 +133,9 @@ func reportSweep(w io.Writer, quiet bool) {
 // one under). The two go together because they are the same rule seen from
 // both ends: this run clears the last one's leftovers and leaves none of its
 // own.
-func prepareTempDirs(w io.Writer, quiet bool) string {
-	reportSweep(w, quiet)
-	base := childTempDir()
+func prepareTempDirs(e env.Env, w io.Writer, quiet bool) string {
+	reportSweep(e, w, quiet)
+	base := childTempDir(e)
 	if base == "" {
 		return ""
 	}
