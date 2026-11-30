@@ -447,7 +447,7 @@ func TestRecordReportsAFreshPass(t *testing.T) {
 func TestRecordSaysPartialAfterANamedRun(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttrue\n")
+	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
 	committedRepo(t, root)
 
 	_, _, code := runGateTest(t, "-C", root, "run", "build")
@@ -480,7 +480,7 @@ func TestRecordSaysPartialAfterANamedRun(t *testing.T) {
 func TestPartialPassKeepsAFreshFullPassRecord(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttrue\n")
+	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
 	testutil.Write(t, root, ".gate.toml", detectNoCanon)
 	committedRepo(t, root)
 
@@ -700,13 +700,13 @@ func TestFailedRerunsOnlyLastFailures(t *testing.T) {
 	}{
 		{
 			name:     "missing",
-			makefile: "build:\n\ttrue\n\ntest:\n\ttrue\n",
+			makefile: "build:\n\ttrue\n\ntest:\n\ttest -d .\n",
 			wantCode: InvalidUsage,
 			err:      "result record missing",
 		},
 		{
 			name:     "none",
-			makefile: "build:\n\ttrue\n\ntest:\n\ttrue\n",
+			makefile: "build:\n\ttrue\n\ntest:\n\ttest -d .\n",
 			setup: func(t *testing.T, root string) {
 				_, _, code := runGateTest(t, "-C", root)
 				qt.Assert(t, qt.Equals(code, Success))
@@ -738,7 +738,7 @@ func TestFailedRerunsOnlyLastFailures(t *testing.T) {
 		},
 		{
 			name:     "timeout",
-			makefile: "build:\n\ttrue\n\ntest:\n\ttrue\n",
+			makefile: "build:\n\ttrue\n\ntest:\n\ttest -d .\n",
 			setup: func(t *testing.T, root string) {
 				_, _, code := runGateTest(t, "-C", root)
 				qt.Assert(t, qt.Equals(code, Success))
@@ -752,7 +752,7 @@ func TestFailedRerunsOnlyLastFailures(t *testing.T) {
 		},
 		{
 			name:     "error",
-			makefile: "build:\n\ttrue\n\ntest:\n\ttrue\n",
+			makefile: "build:\n\ttrue\n\ntest:\n\ttest -d .\n",
 			setup: func(t *testing.T, root string) {
 				_, _, code := runGateTest(t, "-C", root)
 				qt.Assert(t, qt.Equals(code, Success))
@@ -1088,7 +1088,7 @@ func TestFailedNamesGatesTheSelectionDropped(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttrue\n")
+	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
 	testutil.Write(t, root, ".gate.toml", detectNoCanon)
 	committedRepo(t, root)
 	_, _, code := runGateTest(t, "-C", root)

@@ -3,6 +3,7 @@ package detect
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -89,6 +90,8 @@ func (w walker) steps(command string, inScript bool, seen []string) []Step {
 	return out
 }
 
+var makeTarget = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
 // runCall is a segment shaped `[bunx|npx] <tool> run <words...>`.
 type runCall struct {
 	head  []string // the segment up to and including `run`
@@ -128,6 +131,15 @@ func parseRun(seg string) (runCall, bool) {
 }
 
 func (w walker) segment(seg string, inScript bool, seen []string) []Step {
+	if f := strings.Fields(seg); len(f) == 2 && f[0] == "make" && makeTarget.MatchString(f[1]) {
+		if lines, ok := makeSteps(w.dir, f[1]); ok {
+			out := make([]Step, len(lines))
+			for i, line := range lines {
+				out[i] = w.leaf(line, inScript)
+			}
+			return out
+		}
+	}
 	c, ok := parseRun(seg)
 	if !ok {
 		return []Step{w.leaf(seg, inScript)}

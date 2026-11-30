@@ -1450,31 +1450,47 @@ func gateText(root string, g Gate) string {
 	return text
 }
 
-// makeRecipes returns the recipe lines of target and of every prerequisite it
-// reaches in root's Makefile. Read textually, like makefileGates: evaluating
-// the file would mean running make.
-func makeRecipes(root, target string) string {
+// makeGraph is root's Makefile read textually: each target's prerequisites and
+// recipe lines, and the plain `NAME := value` variables. Evaluating the file
+// would mean running make.
+type makeGraph struct {
+	prereqs, recipes map[string][]string
+	vars             map[string]string
+	conditional      bool
+}
+
+var (
+	makeVarDef      = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\s*(?:::|:|\?)?=\s*(.*?)\s*$`)
+	makeConditional = regexp.MustCompile(`^\s*(?:ifn?eq|ifn?def|include|-include|sinclude)\b`)
+)
+
+func readMakeGraph(root string) (makeGraph, bool) {
 	name, ok := makefileName(root)
 	if !ok {
-		return ""
+		return makeGraph{}, false
 	}
 	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, name)))
 	if err != nil {
-		return ""
+		return makeGraph{}, false
 	}
-	prereqs := map[string][]string{}
-	recipes := map[string][]string{}
+	g := makeGraph{prereqs: map[string][]string{}, recipes: map[string][]string{}, vars: map[string]string{}}
 	var current []string
 	for line := range strings.SplitSeq(strings.ReplaceAll(string(data), "\\\n", " "), "\n") {
 		if strings.HasPrefix(line, "\t") {
 			for _, t := range current {
-				recipes[t] = append(recipes[t], line)
+				g.recipes[t] = append(g.recipes[t], line)
 			}
 			continue
 		}
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
+		}
+		if makeConditional.MatchString(line) {
+			g.conditional = true
+		}
+		if m := makeVarDef.FindStringSubmatch(line); m != nil {
+			g.vars[m[1]] = m[2]
 		}
 		targets, deps, ok := makeRuleHead(line)
 		if !ok {
@@ -1483,8 +1499,18 @@ func makeRecipes(root, target string) string {
 		}
 		current = targets
 		for _, t := range current {
-			prereqs[t] = append(prereqs[t], strings.Fields(strings.ReplaceAll(deps, "|", " "))...)
+			g.prereqs[t] = append(g.prereqs[t], strings.Fields(strings.ReplaceAll(deps, "|", " "))...)
 		}
+	}
+	return g, true
+}
+
+// makeRecipes returns the recipe lines of target and of every prerequisite it
+// reaches in root's Makefile.
+func makeRecipes(root, target string) string {
+	g, ok := readMakeGraph(root)
+	if !ok {
+		return ""
 	}
 	var lines []string
 	seen := map[string]bool{}
@@ -1496,10 +1522,47 @@ func makeRecipes(root, target string) string {
 			continue
 		}
 		seen[t] = true
-		lines = append(lines, recipes[t]...)
-		queue = append(queue, prereqs[t]...)
+		lines = append(lines, g.recipes[t]...)
+		queue = append(queue, g.prereqs[t]...)
 	}
 	return strings.Join(lines, "\n")
+}
+
+var makeVarRef = regexp.MustCompile(`\$[({]([A-Za-z_][A-Za-z0-9_]*)[)}]`)
+
+// makeSteps is the commands target's recipe runs, one per line, each as the
+// shell would get it from make. It reports false where make would do
+// something a textual read cannot follow: a prerequisite (order and
+// recursion), a conditional or include, an ignored-error `-` line, a variable
+// that is not a plain assignment (`$(MAKE)`, `$(shell ...)`), or no recipe.
+// Lines that only print are left out.
+func makeSteps(root, target string) ([]string, bool) {
+	g, ok := readMakeGraph(root)
+	if !ok || g.conditional || len(g.prereqs[target]) > 0 || len(g.recipes[target]) == 0 {
+		return nil, false
+	}
+	var out []string
+	for _, line := range g.recipes[target] {
+		line = strings.TrimLeft(line, "\t @")
+		if line == "" || strings.HasPrefix(line, "-") || strings.HasPrefix(line, "+") {
+			return nil, false
+		}
+		if f := strings.Fields(line); (f[0] == "printf" || f[0] == "echo") && !strings.ContainsAny(line, "&|;<>`") {
+			continue
+		}
+		line = strings.TrimSpace(makeVarRef.ReplaceAllStringFunc(line, func(ref string) string {
+			if v, ok := g.vars[ref[2:len(ref)-1]]; ok && !strings.Contains(v, "$") {
+				return v
+			}
+			return ref
+		}))
+		if strings.Contains(strings.ReplaceAll(line, "$$", ""), "$") {
+			return nil, false
+		}
+		line = strings.ReplaceAll(line, "$$", "$")
+		out = append(out, line)
+	}
+	return out, len(out) > 0
 }
 
 // packageGate folds a package's gates into one command. Turbo tasks become a

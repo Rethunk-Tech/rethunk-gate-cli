@@ -3894,7 +3894,7 @@ func TestOkLineNamesALongShellGateByRole(t *testing.T) {
 func TestOptInGateReachesItsTestTarget(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "test:\n\t@true\ntest-race:\n\t@true\n")
+	testutil.Write(t, root, "Makefile", "test:\n\t@true\ntest-race:\n\t@test -d .\n")
 	testutil.Write(t, root, ".gate.toml", "[gates.unit]\nrun = \"true\"\n\n"+
 		"[gates.race]\nrun = \"make test-race\"\ne2e = true\n")
 

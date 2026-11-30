@@ -133,6 +133,57 @@ run = "go test -race ./internal/..."
 	qt.Check(t, qt.StringContains(out, "note: dropped internal (`go test ./internal/...`): race runs the same suite with -race"))
 }
 
+// makeDedupe is a plain make target and a coverage one beside it, each of
+// which the gate reaches only as `make TARGET`.
+func makeDedupe(t *testing.T, makefile string) string {
+	t.Helper()
+	root := dedupeProject(t, "", `
+[gates.test]
+run = "make backend-test"
+
+[gates.cover]
+run = "make backend-cover"
+`)
+	testutil.Write(t, root, "Makefile", makefile)
+	return listDedupe(t, root)
+}
+
+// A make target is read through to its recipe, so its plain test step is
+// covered by another target's instrumented one, and the coverage floor that
+// target also runs stays.
+func TestDedupeSeesThroughMakeTargets(t *testing.T) {
+	t.Parallel()
+	out := makeDedupe(t, `BOLD := $(shell tput bold)
+FLOOR := 80
+
+backend-test:
+	@printf "$(BOLD)go test$(RESET)\n"
+	@cd backend && go test ./...
+
+backend-cover:
+	@printf "$(BOLD)coverage$(RESET)\n"
+	@cd backend && go test -race -coverprofile=/tmp/c.out ./...
+	@cd backend && TOTAL=$$(go tool cover -func=/tmp/c.out); [ "$$TOTAL" -ge "$(FLOOR)" ]
+`)
+	qt.Check(t, qt.StringContains(out, "note: dropped test (`make backend-test`): cover runs the same suite with coverage and -race"))
+	qt.Check(t, qt.StringContains(out, "  cover      make backend-cover"))
+}
+
+// A target make would treat in ways a textual read cannot follow stays one
+// opaque step, so nothing is dropped on a guess.
+func TestDedupeLeavesAnUnexpandableMakeTargetOpaque(t *testing.T) {
+	t.Parallel()
+	out := makeDedupe(t, `backend-test:
+	@cd backend && go test ./...
+
+backend-cover:
+	@cd backend && $(MAKE) -f other.mk cover
+`)
+	qt.Check(t, qt.Not(qt.StringContains(out, "dropped")))
+	qt.Check(t, qt.StringContains(out, "make backend-test"))
+	qt.Check(t, qt.StringContains(out, "make backend-cover"))
+}
+
 // An aggregate whose steps are all other gates is dropped; one that also runs
 // something nothing else covers keeps only that.
 func TestDedupeSplitsOrDropsAnAggregate(t *testing.T) {
