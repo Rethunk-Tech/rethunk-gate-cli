@@ -29,7 +29,7 @@ d=${1%%:*}; t=${1#*:}; rc=0
 s=$(date +%s%3N)
 out=$(cd "$d" && go test -run='"'"'^$'"'"' -fuzz="^$t\$" -parallel=${GATE_FUZZ_PARALLEL:-@PAR@} -fuzztime="${GATE_FUZZTIME:-2s}" . 2>&1) || rc=1
 if [ $rc = 0 ] && [ -n "$GATE_FUZZ_STATE" ]; then e=$(date +%s%3N); printf "%s\t%s\t%s\n" "$1" "$((e/1000))" "$((e-s))" >> "$GATE_FUZZ_STATE"; fi
-printf "%s\n" "$out"; exit $rc' _ {}`
+printf "%s\n%s\n" "$1" "$out"; exit $rc' _ {}`
 
 // fuzzGates is one gate for a module that declares Fuzz targets, none where
 // it declares none. GATE_FUZZTIME overrides the 2s each target gets.
