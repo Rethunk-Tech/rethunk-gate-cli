@@ -28,3 +28,13 @@ func TestGoBuildGateKeptForAnUntestedMain(t *testing.T) {
 	gates, _ := goConventionGates(t.Context(), root, &Project{})
 	qt.Check(t, qt.IsTrue(hasGate(Project{Gates: gates}, "build")))
 }
+
+func TestGoBuildGateDroppedForAPackageOfOnlyTestFiles(t *testing.T) {
+	root := t.TempDir()
+	testutil.Write(t, root, "go.mod", "module m\n")
+	testutil.Write(t, root, "lib/lib.go", "package lib\n\nfunc F() {}\n")
+	testutil.Write(t, root, "lib/lib_test.go", "package lib\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n")
+	testutil.Write(t, root, "e2e/e2e_test.go", "package e2e\n")
+	gates, _ := goConventionGates(t.Context(), root, &Project{})
+	qt.Check(t, qt.IsFalse(hasGate(Project{Gates: gates}, "build")))
+}

@@ -422,10 +422,10 @@ var goConventionBuild = []string{"go", "build", "-o", "/dev/null", "./..."}
 
 // goTestsCompileEverything reports whether `go test ./...` compiles every
 // package of the module: each has test files or is a dependency of a test
-// binary. A package main nothing imports and without tests is not covered. It
-// is false whenever the check cannot run, so the build gate stays.
+// binary. A package main nothing imports and without tests is not covered; a
+// package of only test files has nothing to build. It is false whenever the check cannot run, so the build gate stays.
 func goTestsCompileEverything(ctx context.Context, root string) bool {
-	cmd := exec.CommandContext(ctx, "go", "list", "-test", "-f", `{{.ImportPath}}{{"\t"}}{{join .Deps " "}}`, "./...")
+	cmd := exec.CommandContext(ctx, "go", "list", "-test", "-f", `{{.ImportPath}}{{"\t"}}{{join .Deps " "}}{{"\t"}}{{if or .GoFiles .CgoFiles}}1{{end}}`, "./...")
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
@@ -434,12 +434,13 @@ func goTestsCompileEverything(ctx context.Context, root string) bool {
 	var pkgs []string
 	covered := map[string]bool{}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		importPath, deps, _ := strings.Cut(line, "\t")
+		importPath, rest, _ := strings.Cut(line, "\t")
+		deps, compiles, _ := strings.Cut(rest, "\t")
 		if strings.HasSuffix(importPath, ".test") {
 			for d := range strings.FieldsSeq(deps) {
 				covered[d] = true
 			}
-		} else if !strings.Contains(importPath, " [") {
+		} else if compiles != "" && !strings.Contains(importPath, " [") {
 			pkgs = append(pkgs, importPath)
 		}
 	}
