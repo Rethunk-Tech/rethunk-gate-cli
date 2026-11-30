@@ -37,30 +37,13 @@ func TestRunReturnsTheWrappedCommandsStatus(t *testing.T) {
 	qt.Check(t, qt.Equals(code, app.Code(3)), qt.Commentf("stderr = %q", errBuf.String()))
 }
 
-// The signal that reached gate is what gate exits with, whatever the child
-// reported -- 143 for SIGTERM, never the SIGKILL gate sends the child.
-func TestRunReportsTheSignalThatReachedGate(t *testing.T) {
-	t.Parallel()
-	signals := make(chan os.Signal, 1)
-	signals <- syscall.SIGTERM
-
-	var out, errBuf bytes.Buffer
-	code := run([]string{"--timeout", "0", "--log", filepath.Join(t.TempDir(), "gate.log"), "sh", "-c", "sleep 5"},
-		&out, &errBuf, signals)
-
-	qt.Check(t, qt.Equals(code, app.Code(128+int(syscall.SIGTERM))), qt.Commentf("stderr = %q", errBuf.String()))
-}
-
 // The one smoke test: the real binary, because exit status is the whole
 // contract and only a process has one. A signalled gate still finishes its
 // log with a trailer.
 func TestSIGTERMEndsGateWith143AndALogTrailer(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "gate")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".") //nolint:gosec // bin is a path under t.TempDir()
-	out, err := build.CombinedOutput()
-	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
+	bin := gateBinary(t)
 
 	started := filepath.Join(dir, "started")
 	logPath := filepath.Join(dir, "gate.log")
@@ -95,10 +78,7 @@ func TestSIGTERMEndsGateWith143AndALogTrailer(t *testing.T) {
 func TestASecondSIGINTEndsGateWhileTheChildIgnoresTheFirst(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "gate")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".") //nolint:gosec // bin is a path under t.TempDir()
-	out, err := build.CombinedOutput()
-	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
+	bin := gateBinary(t)
 
 	started := filepath.Join(dir, "started")
 	cmd := exec.CommandContext(t.Context(), bin, "--log", filepath.Join(dir, "gate.log"), "sh", "-c", "trap '' INT; touch "+started+"; sleep 6") //nolint:gosec // binary built above from this package
@@ -126,10 +106,7 @@ func TestASecondSIGINTEndsGateWhileTheChildIgnoresTheFirst(t *testing.T) {
 func TestSIGHUPStopsTheGatedCommandsGroup(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "gate")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".") //nolint:gosec // bin is a path under t.TempDir()
-	out, err := build.CombinedOutput()
-	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
+	bin := gateBinary(t)
 
 	pidFile := filepath.Join(dir, "pid")
 	cmd := exec.CommandContext(t.Context(), bin, "--log", filepath.Join(dir, "gate.log"), "sh", "-c", "sh -c 'echo $$ > "+pidFile+"; exec sleep 30'") //nolint:gosec // binary built above from this package
@@ -166,10 +143,7 @@ func TestSIGHUPStopsTheGatedCommandsGroup(t *testing.T) {
 func TestAReaderThatClosesEarlyStillGetsALogWithATrailer(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "gate")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".") //nolint:gosec // bin is a path under t.TempDir()
-	out, err := build.CombinedOutput()
-	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
+	bin := gateBinary(t)
 
 	logPath := filepath.Join(dir, "gate.log")
 	script := "i=0; while [ $i -lt 8 ]; do echo line-$i; i=$((i+1)); sleep 0.01; done; exit 0"
@@ -201,10 +175,8 @@ func TestGateAsTheCommandOfAScopeStillRuns(t *testing.T) {
 		t.Skip("no user systemd scope available")
 	}
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "gate")
-	out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".").CombinedOutput() //nolint:gosec // bin is under t.TempDir()
-	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
-	out, err = exec.CommandContext(t.Context(), "systemd-run", "--user", "--scope", "-q", "--collect", "--", bin, "-C", dir, "--log", filepath.Join(dir, "g.log"), "--", "true").CombinedOutput() //nolint:gosec // binary built above
+	bin := gateBinary(t)
+	out, err := exec.CommandContext(t.Context(), "systemd-run", "--user", "--scope", "-q", "--collect", "--", bin, "-C", dir, "--log", filepath.Join(dir, "g.log"), "--", "true").CombinedOutput() //nolint:gosec // binary built above
 	qt.Check(t, qt.IsNil(err), qt.Commentf("%s", out))
 }
 
