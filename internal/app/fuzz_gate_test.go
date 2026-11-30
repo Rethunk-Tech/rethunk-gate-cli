@@ -1,11 +1,14 @@
 package app
 
 import (
+	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-quicktest/qt"
 
+	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
@@ -47,19 +50,21 @@ func fuzzRepo(t *testing.T, tests ...string) string {
 	return root
 }
 
-func TestFuzzGatePassesCleanTargets(t *testing.T) {
+func TestFuzzGateFailsOnACrasherNamesItsFileAndRecordsCleanTargets(t *testing.T) {
 	t.Parallel()
-	root := fuzzRepo(t, fuzzModule)
-	_, stderr, code := runGateTest(t, "-C", root, "run", "fuzz")
-	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-}
-
-func TestFuzzGateFailsOnACrasherAndNamesItsFile(t *testing.T) {
-	t.Parallel()
-	root := fuzzRepo(t, fuzzCrasher)
+	root := fuzzRepo(t, fuzzModule, fuzzCrasher)
+	setenv(t, "CI", "")
+	setenv(t, "GITHUB_ACTIONS", "")
 	_, stderr, code := runGateTest(t, "-C", root, "run", "fuzz")
 	qt.Check(t, qt.Not(qt.Equals(code, Success)), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.StringContains(stderr, "testdata/fuzz/FuzzBad/"))
+
+	path, err := stored.Path(testEnv(t), stored.Canonical(root))
+	qt.Assert(t, qt.IsNil(err))
+	state, err := os.ReadFile(strings.TrimSuffix(path, ".json") + ".fuzz.tsv")
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.StringContains(string(state), ":FuzzOK\t"), qt.Commentf("clean target not recorded: %q", state))
+	qt.Check(t, qt.Not(qt.StringContains(string(state), "FuzzBad")))
 }
 
 func TestFuzzGateIsOptInLocallyAndOnInAHookOrCI(t *testing.T) {
