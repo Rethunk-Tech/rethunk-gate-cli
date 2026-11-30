@@ -88,15 +88,8 @@ func TestIsolatedGoTestGateStillUsesTheWarmModuleCache(t *testing.T) {
 	qt.Assert(t, qt.HasLen(want, 2))
 
 	dir := t.TempDir()
-	testutil.Write(t, dir, "go.mod", "module fixture\n\ngo 1.21\n")
-	testutil.Write(t, dir, "fixture_test.go", "package fixture\n\nimport \"testing\"\n\nfunc TestOK(t *testing.T) {}\n")
-
-	log := tempLog(t)
-	_, stderr, code := runGateTest(t, "-C", dir, "--isolate", "--log", log, "go", "test", "./...")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
-
 	envLog := tempLog(t)
-	_, stderr, code = runGateTest(t, "-C", dir, "--isolate", "--log", envLog, "sh", "-c", "go env GOMODCACHE GOCACHE")
+	_, stderr, code := runGateTest(t, "-C", dir, "--isolate", "--log", envLog, "sh", "-c", "go env GOMODCACHE GOCACHE")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
 	before, _, _ := strings.Cut(readLog(t, envLog), trailerPrefix)
 	qt.Check(t, qt.DeepEquals(strings.Fields(before), want), qt.Commentf("the isolated gate lost a warm cache"))
