@@ -1,0 +1,130 @@
+// Package env carries the environment a run reads and hands to its children.
+// A run without one uses the process environment; a test gives each run its
+// own, which is what lets tests that set variables run in parallel.
+package env
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+// Env is a KEY=VALUE list, the shape os.Environ and exec.Cmd.Env use.
+// The last entry for a key wins, as it does for a child.
+type Env []string
+
+type ctxKey struct{}
+
+// With returns ctx carrying e.
+func With(ctx context.Context, e Env) context.Context {
+	return context.WithValue(ctx, ctxKey{}, e)
+}
+
+// From is the environment ctx carries, else the process environment.
+func From(ctx context.Context) Env {
+	if e, ok := ctx.Value(ctxKey{}).(Env); ok {
+		return e
+	}
+	return Env(os.Environ())
+}
+
+// Lookup is os.LookupEnv over e.
+func (e Env) Lookup(key string) (string, bool) {
+	prefix := key + "="
+	for _, kv := range slices.Backward(e) {
+		if v, ok := strings.CutPrefix(kv, prefix); ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// Getenv is os.Getenv over e.
+func (e Env) Getenv(key string) string {
+	v, _ := e.Lookup(key)
+	return v
+}
+
+// Set returns a copy of e with key set.
+func (e Env) Set(key, value string) Env {
+	return append(append(Env(nil), e...), key+"="+value)
+}
+
+// Environ is e as a slice a child's Env can hold.
+func (e Env) Environ() []string { return append([]string(nil), e...) }
+
+// UserHomeDir is os.UserHomeDir over e.
+func (e Env) UserHomeDir() (string, error) {
+	name := "HOME"
+	if runtime.GOOS == "windows" {
+		name = "USERPROFILE"
+	}
+	if home := e.Getenv(name); home != "" {
+		return home, nil
+	}
+	return "", errors.New("$" + name + " is not defined")
+}
+
+// UserCacheDir is os.UserCacheDir over e.
+func (e Env) UserCacheDir() (string, error) {
+	if dir := e.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(dir) {
+		return dir, nil
+	}
+	home, err := e.UserHomeDir()
+	if err != nil {
+		return "", errors.New("neither $XDG_CACHE_HOME nor $HOME are defined")
+	}
+	return filepath.Join(home, ".cache"), nil
+}
+
+// TempDir is os.TempDir over e.
+func (e Env) TempDir() string {
+	if dir := e.Getenv("TMPDIR"); dir != "" {
+		return dir
+	}
+	return "/tmp"
+}
+
+// LookPath is exec.LookPath against e's PATH. A name with a separator is
+// checked as given; a relative PATH entry is skipped, as exec refuses it.
+func (e Env) LookPath(name string) (string, error) {
+	if strings.ContainsRune(name, filepath.Separator) {
+		return exec.LookPath(name)
+	}
+	for _, dir := range filepath.SplitList(e.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if path, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+			return path, nil
+		}
+	}
+	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
+}
+
+// Command is exec.CommandContext resolved against e's PATH, with e as the
+// child's environment. A caller that builds its own Env overwrites it.
+func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	// A name with a separator is the caller's path, resolved against the
+	// command's own directory, not looked up; an empty one is left to os/exec.
+	if name == "" || strings.ContainsRune(name, filepath.Separator) {
+		cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // callers pass their own argv
+		cmd.Env = e.Environ()
+		return cmd
+	}
+	path, err := e.LookPath(name)
+	if err != nil {
+		cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // callers pass their own argv
+		cmd.Err = err
+		return cmd
+	}
+	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // callers pass their own argv
+	cmd.Args[0] = name
+	cmd.Env = e.Environ()
+	return cmd
+}
