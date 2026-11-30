@@ -218,12 +218,12 @@ func TestReadOnlyCommandsTakeNoLock(t *testing.T) {
 func TestActiveRootsOnlyExemptsItsOwnWorkspace(t *testing.T) {
 	t.Parallel()
 	root := lockTestRepo(t, "true")
-	ctx, cancel := context.WithTimeout(testCtx(t), 50*time.Millisecond)
-	defer cancel()
 	release := holdLock(t, testCtx(t), root)
 	defer release()
 
 	setenv(t, activeRootsVar, "/somewhere/else")
+	ctx, cancel := context.WithTimeout(testCtx(t), 50*time.Millisecond)
+	defer cancel()
 	_, ok := acquireWorkspaceLock(ctx, root, "", &bytes.Buffer{})
 	qt.Check(t, qt.IsFalse(ok), qt.Commentf("an unrelated GATE_ACTIVE_ROOTS skipped the lock"))
 
