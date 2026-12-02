@@ -1062,3 +1062,25 @@ func TestGoRaceInTheRepoRootMakefileClearsAModuleInASubdirectory(t *testing.T) {
 	checkGoRace(mod, detect.Project{}, config.Config{}, func(f Finding) { findings = append(findings, f) })
 	qt.Check(t, qt.IsFalse(reported(findings, "go-test-no-race")), qt.Commentf("%v", checkNames(findings)))
 }
+
+func TestNestedModuleIgnoresRepoRootGatesThatNeverNameIt(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		makefile string
+		want     bool
+	}{
+		{name: "root gates another module", makefile: "test:\n\tcargo test\n", want: false},
+		{name: "root runs it without -race", makefile: "test:\n\tcd tools/x && go test ./...\n", want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			testutil.Write(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
+			testutil.Write(t, repo, "Makefile", tc.makefile)
+			testutil.Write(t, repo, "tools/x/go.mod", "module x\n\ngo 1.26\n")
+			var findings []Finding
+			checkGoRace(filepath.Join(repo, "tools", "x"), detect.Project{}, config.Config{}, func(f Finding) { findings = append(findings, f) })
+			qt.Check(t, qt.Equals(reported(findings, "go-test-no-race"), tc.want),
+				qt.Commentf("findings = %v", checkNames(findings)))
+		})
+	}
+}

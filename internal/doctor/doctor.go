@@ -419,15 +419,23 @@ func checkGoRace(root string, proj detect.Project, cfg config.Config, add func(F
 	}
 	var text strings.Builder
 	defined := false
+	rel := ""
+	if len(dirs) > 1 {
+		rel, _ = filepath.Rel(dirs[1], root)
+	}
+	nested := false
 	take := func(body string) {
-		if body != "" {
+		// A repo-root definition that never names a nested module leaves that
+		// module to the convention command, which passes -race.
+		if body != "" && (!nested || strings.Contains(body, rel)) {
 			defined = true
 		}
 		text.WriteString(body)
 		text.WriteByte('\n')
 	}
 	_, declaresTest := cfg.Gates["test"]
-	for _, dir := range dirs {
+	for i, dir := range dirs {
+		nested = i > 0
 		for _, name := range gateFiles {
 			// A .gate.toml that declares no test gate leaves the convention
 			// `go test -race` running, so it defines nothing here.
