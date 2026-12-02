@@ -421,7 +421,8 @@ func checkGoRace(root string, proj detect.Project, cfg config.Config, add func(F
 	defined := false
 	rel := ""
 	if len(dirs) > 1 {
-		rel, _ = filepath.Rel(dirs[1], root)
+		r, _ := filepath.Rel(dirs[1], root)
+		rel = filepath.ToSlash(r)
 	}
 	nested := false
 	take := func(body string) {
