@@ -1671,6 +1671,16 @@ func TestTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	started := filepath.Join(dir, "child-started")
 	orphan := filepath.Join(dir, "orphan-survived")
 	release := filepath.Join(dir, "release")
+	// A failed assert skips the release below; a survivor would then poll a deleted directory forever.
+	// Cleanups run last-in first-out, so this one runs before TempDir removes the directory.
+	t.Cleanup(func() {
+		if !t.Failed() || os.WriteFile(release, nil, 0o600) != nil {
+			return
+		}
+		for deadline := time.Now().Add(2 * time.Second); !exists(orphan) && time.Now().Before(deadline); {
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
 
 	// The subshell outlives its parent's kill unless the whole group is
 	// signalled. It marks its own start immediately, so a subshell that never
