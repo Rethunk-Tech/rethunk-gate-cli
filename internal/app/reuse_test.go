@@ -86,6 +86,14 @@ func TestPassFromAnotherWorktreeIsNotReused(t *testing.T) {
 			rec.Exit = 1
 			qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
 		}},
+		{name: "stale schema", before: func(t *testing.T, other, _ string) {
+			path, ok := repoPassPath(testCtx(t), other)
+			qt.Assert(t, qt.IsTrue(ok))
+			rec, err := readRecordAt(path)
+			qt.Assert(t, qt.IsNil(err))
+			rec.Schema = recordSchema - 1
+			qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
+		}},
 		{name: "force", second: []string{"--force"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
