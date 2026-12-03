@@ -1204,3 +1204,16 @@ func TestRecordIsStaleWhenAGateEditsTheTree(t *testing.T) {
 	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(js), &got)), qt.Commentf("stdout = %q", js))
 	qt.Check(t, qt.IsFalse(got.Fresh))
 }
+
+// A gates table with no run in the project's .gate.toml that names no gate
+// configures nothing, so a typo is refused rather than ignored.
+func TestProjectGateTableNamingNoGateIsRefused(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	testutil.Write(t, root, ".gate.toml", "[gates.tset]\ntimeout = \"30m\"\n")
+	committedRepo(t, root)
+	_, stderr, code := runGateTest(t, "-C", root, "--list")
+	qt.Check(t, qt.Equals(code, InvalidUsage))
+	qt.Check(t, qt.StringContains(stderr, "gates.tset has no run and names no gate here"), qt.Commentf("stderr = %q", stderr))
+}

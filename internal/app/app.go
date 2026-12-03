@@ -1004,7 +1004,7 @@ func (st *runState) addDetected(g detect.Gate, cfg config.Config, root string, s
 func (st *runState) buildGates(ctx context.Context, proj detect.Project, cfg config.Config, roles []string, stderr io.Writer) (project detect.Project, code Code, ok bool) {
 	opts := &st.opts
 	project = proj
-	if err := unknownNeeds(cfg, proj); err != nil {
+	if err := errors.Join(unknownNeeds(cfg, proj), unknownGateTables(cfg, proj)); err != nil {
 		fmt.Fprintf(stderr, "gate: %v\n", err)
 		return project, InvalidUsage, false
 	}
@@ -1331,6 +1331,27 @@ func unknownNeeds(cfg config.Config, proj detect.Project) error {
 				bad = append(bad, fmt.Sprintf("gates.%s.needs names %q, which is no gate here", name, need))
 			}
 		}
+	}
+	if len(bad) > 0 {
+		return errors.New(strings.Join(bad, "\n"))
+	}
+	return nil
+}
+
+// unknownGateTables refuses a gates.<name> table in the project's .gate.toml
+// that has no run and names no role or detected gate: it would otherwise
+// configure nothing and say nothing. User-level config spans projects, so it
+// may name gates this one lacks.
+func unknownGateTables(cfg config.Config, proj detect.Project) error {
+	var bad []string
+	for _, name := range slices.Sorted(maps.Keys(cfg.Gates)) {
+		c := cfg.Gates[name]
+		if c.Run != "" || filepath.Base(c.Source) != config.ProjectFile || detect.IsRole(name) ||
+			slices.ContainsFunc(proj.Gates, func(g detect.Gate) bool { return g.Name == name }) ||
+			slices.ContainsFunc(proj.Skipped, func(s detect.Skip) bool { return s.Role == name }) {
+			continue
+		}
+		bad = append(bad, fmt.Sprintf("gates.%s has no run and names no gate here", name))
 	}
 	if len(bad) > 0 {
 		return errors.New(strings.Join(bad, "\n"))
