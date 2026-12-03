@@ -8,3 +8,6 @@ func killOrphans(string, uint64) {}
 
 // processStart has no start time to read off Linux.
 func processStart(int) uint64 { return 0 }
+
+// killDeadRunOrphans has nothing to read off Linux.
+func killDeadRunOrphans() {}

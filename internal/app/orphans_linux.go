@@ -104,3 +104,32 @@ func judge(dir string, want []byte) bool {
 	}
 	return false
 }
+
+// killDeadRunOrphans SIGKILLs every process whose effective GATE_ACTIVE_RUN
+// names a pid that is gone: a gate killed with SIGKILL never ran killOrphans,
+// and its children sit in their own process groups. A pid that has been
+// reused reads as alive and is skipped, which errs toward leaving a process.
+func killDeadRunOrphans() {
+	prefix := []byte(activeRunVar + "=")
+	dirs, _ := filepath.Glob("/proc/[0-9]*")
+	for _, dir := range dirs {
+		pid, err := strconv.Atoi(filepath.Base(dir))
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		env, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "environ")))
+		if err != nil {
+			continue
+		}
+		var entry []byte
+		for kv := range bytes.SplitSeq(env, []byte{0}) {
+			if rest, ok := bytes.CutPrefix(kv, prefix); ok {
+				entry = rest
+			}
+		}
+		owner, _, _ := bytes.Cut(entry, []byte{' '})
+		if n, err := strconv.Atoi(string(owner)); err == nil && n > 0 && !pidAlive(n) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}

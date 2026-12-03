@@ -67,3 +67,33 @@ func TestKillOrphansSkipsProcessesOlderThanTheCommand(t *testing.T) {
 		t.Fatal("a process as new as the command, carrying the entry, survived")
 	}
 }
+
+// A child whose gate was SIGKILLed carries the dead gate's pid and is killed
+// by the next sweep; one whose gate is alive is left alone.
+func TestKillDeadRunOrphansKillsOnlyDeadOwners(t *testing.T) {
+	dead := exec.CommandContext(testCtx(t), "true")
+	qt.Assert(t, qt.IsNil(dead.Run()))
+	start := func(owner int) chan struct{} {
+		cmd := exec.CommandContext(testCtx(t), "sleep", "300")
+		cmd.Env = append(os.Environ(), activeRunVar+"="+strconv.Itoa(owner)+" /tmp/x.log")
+		qt.Assert(t, qt.IsNil(cmd.Start()))
+		done := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(done) }()
+		t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+		return done
+	}
+	orphanDone := start(dead.ProcessState.Pid())
+	liveDone := start(os.Getpid())
+
+	killDeadRunOrphans()
+	select {
+	case <-orphanDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a child of a dead gate survived the sweep")
+	}
+	select {
+	case <-liveDone:
+		t.Fatal("a child of a live gate was killed")
+	case <-time.After(100 * time.Millisecond):
+	}
+}

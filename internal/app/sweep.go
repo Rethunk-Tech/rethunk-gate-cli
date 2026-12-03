@@ -49,6 +49,7 @@ func newRunTempDir(base string) (string, error) {
 // entries each part of the sweep removed. Housekeeping never fails a run: an
 // entry that will not go is simply still there for the next sweep.
 func sweepOrphans(e env.Env) (runs, builds, homes, logs, locks int) {
+	killDeadRunOrphans()
 	if base := childTempDir(e); base != "" {
 		runs, builds = sweepTemp(base)
 	}
