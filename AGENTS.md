@@ -135,7 +135,7 @@ schema, head, and status still match and the run exited 0. `status` hashes
 raw `diff-index`, `diff-files`, `ls-files`, and each changed file's bytes
 (including skip-worktree and assume-unchanged, which `diff-files` hides),
 with the empty tree as the attributes source so no configured driver runs.
-Git read runs beside the gates; a write failure is stderr only.
+The tree and fingerprint are read before the first gate starts, so a gate that edits the tree leaves the record stale; a write failure is stderr only.
 
 Logs: `$TMPDIR` or `/var/tmp` — never `/tmp` on unix (`logDir` is
 build-tagged). `run` strings: `sh -c` vs `cmd /c`. 0600 in 0700. Sweep own
