@@ -370,7 +370,7 @@ root.
 A push/PR step whose whole command is `<runner> run <script>` at the root,
 naming a script no role covers, becomes a gate; so does each extra task a
 declined aggregate runs. Multi-line `run`, raw commands, `working-directory`,
-and manual/schedule workflows are not read.
+and manual/schedule workflows are not read. Neither is a tag-only release workflow (`push` with `tags` and no `branches`, no pull request event).
 
 Serial, CI order, build first. Exception: `go build -o /dev/null ./...` stays concurrent
 (it writes nothing a later step can read). Step and job `env` reach the gate

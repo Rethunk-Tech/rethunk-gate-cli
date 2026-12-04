@@ -316,7 +316,11 @@ func triggersOnPush(lines []string) bool {
 	if _, rest, _ := strings.Cut(lines[i], ":"); prTrigger.MatchString(stripComment(rest)) {
 		return true
 	}
-	for key := range children(lines, i) {
+	keys := maps.Collect(children(lines, i))
+	for key, j := range keys {
+		if key == "push" && tagOnly(lines, j) && !hasKey(keys, "pull_request", "pull_request_target") {
+			continue
+		}
 		if slices.Contains(pushEvents, key) {
 			return true
 		}
@@ -335,6 +339,30 @@ func triggersOnPush(lines []string) bool {
 		}
 	}
 	return false
+}
+
+func hasKey(keys map[string]int, names ...string) bool {
+	for _, n := range names {
+		if _, ok := keys[n]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// tagOnly reports whether the push mapping on line j filters by tags and has
+// no branch filter: a release workflow, not what a push is judged by.
+func tagOnly(lines []string, j int) bool {
+	var tags, branches bool
+	for key := range children(lines, j) {
+		switch key {
+		case "tags", "tags-ignore":
+			tags = true
+		case "branches", "branches-ignore":
+			branches = true
+		}
+	}
+	return tags && !branches
 }
 
 // jobSteps returns the script steps of the job whose key sits on line job.
