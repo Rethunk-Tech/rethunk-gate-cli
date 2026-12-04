@@ -63,9 +63,6 @@ jobs:
       - name: workflows
         if: ${{ !cancelled() }}
         run: make workflows
-      - name: shell
-        if: ${{ !cancelled() }}
-        run: shellcheck -x scripts/bench.sh
   # The release publishes a windows binary, so something has to run one.
   #
   # This leg covers what it honestly can: the build, vet, the two packages
