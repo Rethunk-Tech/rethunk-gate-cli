@@ -1518,16 +1518,16 @@ func TestBunWorkspaceGetsAVulnGate(t *testing.T) {
 	testutil.Write(t, dir, "package.json", `{"name":"app"}`)
 	testutil.Write(t, dir, "bun.lock", "")
 
-	orig := auditBunScript
-	t.Cleanup(func() { auditBunScript = orig })
-	auditBunScript = filepath.Join(dir, "missing-audit.ts")
+	orig := AuditBunScript
+	t.Cleanup(func() { AuditBunScript = orig })
+	AuditBunScript = filepath.Join(dir, "missing-audit.ts")
 	g := gateNamed(t, detect(t, dir), "vuln")
 	qt.Check(t, qt.DeepEquals(g.Argv, []string{bun, "audit"}))
 
-	auditBunScript = filepath.Join(dir, "audit.ts")
+	AuditBunScript = filepath.Join(dir, "audit.ts")
 	testutil.Write(t, dir, "audit.ts", "")
 	g = gateNamed(t, detect(t, dir), "vuln")
-	qt.Check(t, qt.DeepEquals(g.Argv, []string{bun, auditBunScript}))
+	qt.Check(t, qt.DeepEquals(g.Argv, []string{bun, AuditBunScript}))
 }
 
 func TestRuffAndRustfmtAreFormatGates(t *testing.T) {

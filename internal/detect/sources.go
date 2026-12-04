@@ -730,15 +730,16 @@ func bunAuditGate(root string, proj *Project) []Gate {
 	switch {
 	case bin == "":
 		return nil
-	case exists(auditBunScript):
-		return []Gate{{Name: "vuln", Argv: []string{bin, auditBunScript}, Source: "convention: bun (audit-bun)"}}
+	case exists(AuditBunScript):
+		return []Gate{{Name: "vuln", Argv: []string{bin, AuditBunScript}, Source: "convention: bun (audit-bun)"}}
 	}
 	return []Gate{{Name: "vuln", Argv: []string{bin, "audit"}, Source: "convention: bun (bun audit)"}}
 }
 
-// auditBunScript is the fleet's audit-bun, checked out beside the other
-// Rethunk repositories. Tests point it elsewhere.
-var auditBunScript = "/usr/local/src/com.github/Rethunk-Tech/gh-actions/audit-bun/audit.ts"
+// AuditBunScript is the fleet's audit-bun, checked out beside the other
+// Rethunk repositories. Doctor and fix name the same path; tests point it
+// elsewhere.
+var AuditBunScript = "/usr/local/src/com.github/Rethunk-Tech/gh-actions/audit-bun/audit.ts"
 
 func workflowConventionGates(root string, proj *Project) (gates []Gate, skipped []Skip) {
 	// actionlint runs on a different toolchain from everything above, so it

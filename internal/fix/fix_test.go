@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/doctor"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
@@ -50,7 +51,18 @@ const testKnownGood = "v1.36"
 
 func TestMain(m *testing.M) {
 	doctor.SetKnownGood(testKnownGood, testSHA)
-	os.Exit(m.Run())
+	// The fix refuses a script this machine lacks, so the tests bring one.
+	dir, err := os.MkdirTemp("", "audit-bun")
+	if err != nil {
+		panic(err)
+	}
+	detect.AuditBunScript = filepath.Join(dir, "audit.ts")
+	if err := os.WriteFile(detect.AuditBunScript, nil, 0o600); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 func TestApplyClearsTheNamedDoctorCheck(t *testing.T) {
@@ -148,7 +160,7 @@ func TestApplyClearsTheNamedDoctorCheck(t *testing.T) {
 				body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".gate.toml")))
 				qt.Assert(t, qt.IsNil(err))
 				qt.Check(t, qt.StringContains(string(body), "[gates.vuln]\nrun = \"bun "))
-				qt.Check(t, qt.StringContains(string(body), "audit-bun/audit.ts"))
+				qt.Check(t, qt.StringContains(string(body), detect.AuditBunScript))
 			},
 		},
 	} {
@@ -888,7 +900,7 @@ func TestBunAuditSkipsADifferentVulnCommand(t *testing.T) {
 	qt.Check(t, qt.Equals(r.Outcome, Skipped))
 	qt.Check(t, qt.StringContains(r.Reason, "different command"))
 
-	testutil.Write(t, dir, ".gate.toml", bunAuditGate[1:])
+	testutil.Write(t, dir, ".gate.toml", bunAuditGate()[1:])
 	r, err = Apply(f, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.StringContains(r.Reason, "already in the named post-state"))
@@ -1029,7 +1041,7 @@ func TestBunAuditAppendsToAnExistingGateToml(t *testing.T) {
 	qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("reason = %q", r.Reason))
 	body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".gate.toml")))
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(string(body), existing+bunAuditGate))
+	qt.Check(t, qt.Equals(string(body), existing+bunAuditGate()))
 }
 
 // The rewrite names the npx command only: pnpx stays pnpx and a workflow
@@ -1084,4 +1096,25 @@ func TestGovulncheckFixKeepsTheStepsOwnShape(t *testing.T) {
 		qt.Check(t, qt.StringContains(string(body), tc.want), qt.Commentf("%s: body = %q", tc.name, body))
 		qt.Check(t, qt.Equals(strings.Count(string(body), "with:"), 1), qt.Commentf("%s: body = %q", tc.name, body))
 	}
+}
+
+// fix writes a committed command, so it refuses one that points at a script
+// this machine does not have.
+func TestBunAuditFixSkipsWhenTheScriptIsAbsent(t *testing.T) {
+	isolatePath(t)
+	dir := t.TempDir()
+	testutil.Write(t, dir, "bun.lock", "")
+	orig := detect.AuditBunScript
+	t.Cleanup(func() { detect.AuditBunScript = orig })
+	detect.AuditBunScript = filepath.Join(t.TempDir(), "missing.ts")
+
+	findings, err := doctor.Run(t.Context(), dir)
+	qt.Assert(t, qt.IsNil(err))
+	f, ok := findingNamed(findings, "bun-no-audit")
+	qt.Assert(t, qt.IsTrue(ok))
+	r, err := Apply(f, false)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(r.Outcome, Skipped), qt.Commentf("result = %+v", r))
+	_, statErr := os.Stat(filepath.Join(dir, ".gate.toml"))
+	qt.Check(t, qt.IsTrue(os.IsNotExist(statErr)))
 }

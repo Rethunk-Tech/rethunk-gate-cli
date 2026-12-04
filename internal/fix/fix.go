@@ -661,14 +661,17 @@ func dependabotToBun(root string) func(string) (string, string) {
 
 // --- bun-no-audit ---
 
-const (
-	bunAuditRun  = "bun /usr/local/src/com.github/Rethunk-Tech/gh-actions/audit-bun/audit.ts"
-	bunAuditGate = "\n[gates.vuln]\nrun = \"" + bunAuditRun + "\"\n"
-)
+func bunAuditCommand() string { return "bun " + detect.AuditBunScript }
+
+func bunAuditGate() string { return "\n[gates.vuln]\nrun = \"" + bunAuditCommand() + "\"\n" }
 
 func applyBunAudit(f doctor.Finding, dryRun bool) (Result, error) {
 	path := filepath.Join(filepath.Dir(f.Path), config.ProjectFile)
+	bunAuditRun := bunAuditCommand()
 	return editFile(f, path, dryRun, true, gateTOMLEdit(func(body string) (string, string) {
+		if _, err := os.Stat(detect.AuditBunScript); err != nil {
+			return "", "the audit-bun script is not at " + detect.AuditBunScript
+		}
 		if g, ok := decodedVuln(body); ok {
 			if g.Run == bunAuditRun {
 				return body, ""
@@ -676,9 +679,9 @@ func applyBunAudit(f doctor.Finding, dryRun bool) (Result, error) {
 			return "", "existing [gates.vuln] runs a different command"
 		}
 		if body == "" {
-			return strings.TrimPrefix(bunAuditGate, "\n"), ""
+			return strings.TrimPrefix(bunAuditGate(), "\n"), ""
 		}
-		return body + bunAuditGate, ""
+		return body + bunAuditGate(), ""
 	}))
 }
 
