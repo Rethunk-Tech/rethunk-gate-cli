@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -425,8 +424,14 @@ var goConventionBuild = []string{"go", "build", "-o", "/dev/null", "./..."}
 // binary. A package main nothing imports and without tests is not covered; a
 // package of only test files has nothing to build. It is false whenever the check cannot run, so the build gate stays.
 func goTestsCompileEverything(ctx context.Context, root string) bool {
-	cmd := exec.CommandContext(ctx, "go", "list", "-test", "-f", `{{.ImportPath}}{{"\t"}}{{join .Deps " "}}{{"\t"}}{{if or .GoFiles .CgoFiles}}1{{end}}`, "./...")
+	ctx, cancel := context.WithTimeout(ctx, gitDeadline)
+	defer cancel()
+	e := env.From(ctx)
+	cmd := e.Command(ctx, "go", "list", "-test", "-f", `{{.ImportPath}}{{"\t"}}{{join .Deps " "}}{{"\t"}}{{if or .GoFiles .CgoFiles}}1{{end}}`, "./...")
 	cmd.Dir = root
+	// Detection must not reach the network: a module that is not cached fails
+	// the listing, which keeps the build gate.
+	cmd.Env = append(e.Environ(), "GOPROXY=off", "GOFLAGS=-mod=readonly")
 	out, err := cmd.Output()
 	if err != nil {
 		return false

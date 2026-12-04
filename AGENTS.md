@@ -68,6 +68,10 @@ project chose** (`make -p` would evaluate the Makefile).
 --exclude-standard`, fixed argv, `core.fsmonitor` emptied, 5s deadline. Else
 walk `.sh` past vendored/generated trees. Only a bare `gate` pays it.
 
+The other is `go list -test` (does `go test ./...` compile everything), same
+deadline, `GOPROXY=off` and `-mod=readonly`: an uncached module keeps the build
+gate instead of reaching the network.
+
 Precedence, roles, aggregates, CI packages/scripts, e2e, `dedupe`:
 [docs/USAGE.md](docs/USAGE.md#what-it-looks-at-in-order). A role missing from
 `gateOrder` never reaches `Project.Gates`. Resolved `node_modules/.bin` /
