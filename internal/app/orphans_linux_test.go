@@ -97,3 +97,28 @@ func TestKillDeadRunOrphansKillsOnlyDeadOwners(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+// A gate in another pid namespace has a pid that means nothing to the sweeper,
+// so its children are not orphans however free that number is here.
+func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
+	unshare := []string{"--user", "--map-root-user", "--pid", "--fork", "--kill-child", "--mount-proc"}
+	if err := exec.CommandContext(testCtx(t), "unshare", append(unshare, "true")...).Run(); err != nil { //nolint:gosec // fixed argv
+		t.Skipf("no unprivileged pid namespaces: %v", err)
+	}
+	dead := exec.CommandContext(testCtx(t), "true")
+	qt.Assert(t, qt.IsNil(dead.Run()))
+	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
+	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, "sleep", "300")...) //nolint:gosec // fixed argv
+	qt.Assert(t, qt.IsNil(cmd.Start()))
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+	time.Sleep(500 * time.Millisecond)
+
+	killDeadRunOrphans()
+	select {
+	case <-done:
+		t.Fatal("a process in another pid namespace was killed")
+	case <-time.After(200 * time.Millisecond):
+	}
+}

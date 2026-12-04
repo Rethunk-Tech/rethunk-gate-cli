@@ -105,6 +105,18 @@ func judge(dir string, want []byte) bool {
 	return false
 }
 
+// inOurPIDNamespace reports whether the process at dir shares this process's
+// pid namespace. An owner pid read from another namespace means nothing here,
+// so such a process is left alone, as is one whose namespace cannot be read.
+func inOurPIDNamespace(dir string) bool {
+	ours, err := os.Readlink("/proc/self/ns/pid")
+	if err != nil {
+		return false
+	}
+	theirs, err := os.Readlink(filepath.Join(dir, "ns", "pid"))
+	return err == nil && theirs == ours
+}
+
 // killDeadRunOrphans SIGKILLs every process whose effective GATE_ACTIVE_RUN
 // names a pid that is gone: a gate killed with SIGKILL never ran killOrphans,
 // and its children sit in their own process groups. A pid that has been
@@ -114,7 +126,7 @@ func killDeadRunOrphans() {
 	dirs, _ := filepath.Glob("/proc/[0-9]*")
 	for _, dir := range dirs {
 		pid, err := strconv.Atoi(filepath.Base(dir))
-		if err != nil || pid == os.Getpid() {
+		if err != nil || pid == os.Getpid() || !inOurPIDNamespace(dir) {
 			continue
 		}
 		env, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "environ")))
