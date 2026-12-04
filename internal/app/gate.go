@@ -1414,6 +1414,13 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		runErr = cmd.Wait()
 	}
 	res.elapsed = time.Since(started)
+	// Wait returning means the command is gone, not its group: a worker that
+	// ignored SIGINT, or is still handling it, gets the rest of the grace. The
+	// group kill closes the pipe, so it comes before the wait on the pipe.
+	if !killBy.IsZero() {
+		stopped = true
+		killProcessGroupBy(cmd, killBy)
+	}
 	// A process the command started may still hold the pipe: it gets the
 	// grace to finish writing, and a log it did not finish is reported cut
 	// whatever the command's own status was.
@@ -1425,12 +1432,6 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		res.logCut = true
 	}
 	_ = pr.Close()
-	// Wait returning means the command is gone, not its group: a worker that
-	// ignored SIGINT, or is still handling it, gets the rest of the grace.
-	if !killBy.IsZero() {
-		stopped = true
-		killProcessGroupBy(cmd, killBy)
-	}
 	res.started = true
 	killOrphans(runEntry, childStart)
 

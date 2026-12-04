@@ -3990,3 +3990,17 @@ func TestAFailingCommandThatLeavesAWriterBehindNotesTheCutLog(t *testing.T) {
 	qt.Check(t, qt.Equals(code, Code(3)), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.StringContains(stderr, "ends early"))
 }
+
+// A stopped command and a child that both ignore SIGINT get one grace between
+// them, not one for the command and another for the child holding the log.
+func TestStoppedGateWaitsOneGraceForACommandAndItsChild(t *testing.T) {
+	// Not parallel: it rewrites stopGrace.
+	orig := stopGrace
+	stopGrace = time.Second
+	t.Cleanup(func() { stopGrace = orig })
+
+	start := time.Now()
+	_, stderr, code := runGateTest(t, "--timeout", "300ms", "--log", tempLog(t), "sh", "-c", `trap "" INT; sleep 30 & sleep 30`)
+	qt.Check(t, qt.Not(qt.Equals(code, Success)), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.IsTrue(time.Since(start) < 1900*time.Millisecond), qt.Commentf("took %v", time.Since(start)))
+}
