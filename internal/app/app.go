@@ -951,7 +951,10 @@ func (st *runState) detectGates(ctx context.Context, dir string, roles []string,
 			fmt.Fprintf(stderr, "gate: no %s gate here\n", quickRoleWords(quickRoles(cfg)))
 			return project, cfg, Success, false
 		}
-		st.opts.gates = applyQuick(ctx, st.opts.gates, cfg, project.Root, st.opts.quickAll, stderr)
+		// The version probe runs the project's own golangci-lint, so it waits for
+		// the trust the run itself requires and never serves a listing.
+		probe := !st.opts.list && !st.opts.jsonList && (st.opts.trust || trusted(ctx, project.Root, cfg))
+		st.opts.gates = applyQuick(ctx, st.opts.gates, cfg, project.Root, st.opts.quickAll, probe, stderr)
 		if had > 0 && len(st.opts.gates) == 0 {
 			fmt.Fprintln(stderr, "gate: nothing changed vs HEAD that a quick gate covers")
 			return project, cfg, Success, false

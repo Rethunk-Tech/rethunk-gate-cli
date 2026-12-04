@@ -55,7 +55,9 @@ func quickRoleWords(roles []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
 }
 
-func ensureQuickFormat(e env.Env, gates []gateSpec) []gateSpec {
+// ensureQuickFormat adds a format gate derived from the lint gate. probe
+// allows running the project's golangci-lint to learn its version.
+func ensureQuickFormat(e env.Env, probe bool, gates []gateSpec) []gateSpec {
 	for i := range gates {
 		if gates[i].role == "format" {
 			gates[i].argv = writeModeArgv(gates[i].argv)
@@ -67,7 +69,7 @@ func ensureQuickFormat(e env.Env, gates []gateSpec) []gateSpec {
 		if g.role != "lint" {
 			continue
 		}
-		argv, ok := formatFromLint(e, g.argv)
+		argv, ok := formatFromLint(e, probe, g.argv)
 		if !ok {
 			continue
 		}
@@ -80,14 +82,14 @@ func ensureQuickFormat(e env.Env, gates []gateSpec) []gateSpec {
 	return gates
 }
 
-func formatFromLint(e env.Env, argv []string) ([]string, bool) {
+func formatFromLint(e env.Env, probe bool, argv []string) ([]string, bool) {
 	switch {
 	case argvHas(argv, "biome"), argvHas(argv, "ruff"), argvHas(argv, "gofmt"):
 		return writeModeArgv(argv), true
 	case argvHas(argv, "golangci-lint"):
 		// v2 formats with the formatters the project configured (gofumpt,
 		// goimports); v1 has no fmt, so plain gofmt is all there is.
-		if i := slices.Index(argv, "run"); i > 0 && golangciV2(e, argv[:i]) {
+		if i := slices.Index(argv, "run"); i > 0 && probe && golangciV2(e, argv[:i]) {
 			return append(slices.Clone(argv[:i]), "fmt", "."), true
 		}
 		return []string{"gofmt", "-w", "."}, true
@@ -401,7 +403,7 @@ func changedFiles(ctx context.Context, root string) ([]string, error) {
 	return files, nil
 }
 
-func applyQuick(ctx context.Context, gates []gateSpec, cfg config.Config, root string, all bool, stderr io.Writer) []gateSpec {
+func applyQuick(ctx context.Context, gates []gateSpec, cfg config.Config, root string, all, probe bool, stderr io.Writer) []gateSpec {
 	gates = slices.Clone(gates)
 	hasFormat := slices.ContainsFunc(gates, func(g gateSpec) bool { return g.role == "format" })
 	for i := range gates {
@@ -411,7 +413,7 @@ func applyQuick(ctx context.Context, gates []gateSpec, cfg config.Config, root s
 		gates[i] = resolveQuickTool(gates[i])
 	}
 	if slices.Contains(quickRoles(cfg), "format") {
-		gates = ensureQuickFormat(env.From(ctx), gates)
+		gates = ensureQuickFormat(env.From(ctx), probe, gates)
 	}
 	var files []string
 	if !all {

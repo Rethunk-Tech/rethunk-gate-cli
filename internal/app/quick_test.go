@@ -22,7 +22,7 @@ func TestQuickSelectsFormatLintTypecheckInOrder(t *testing.T) {
 		{role: "lint", argv: []string{"biome", "check", "."}, display: "biome check ."},
 		{role: "typecheck", argv: []string{"tsc", "--noEmit"}, display: "tsc --noEmit"},
 	}
-	got := ensureQuickFormat(testEnv(t), gates)
+	got := ensureQuickFormat(testEnv(t), true, gates)
 	qt.Assert(t, qt.HasLen(got, 3))
 	qt.Check(t, qt.Equals(got[0].role, "format"))
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"biome", "check", "--write", "."}))
@@ -38,7 +38,7 @@ func TestQuickKeepsADetectedFormatGateInWriteMode(t *testing.T) {
 		{role: "format", argv: []string{"dotnet", "format", "App.sln", "--verify-no-changes"}},
 		{role: "lint", argv: []string{"biome", "check", "."}},
 	}
-	got := ensureQuickFormat(testEnv(t), gates)
+	got := ensureQuickFormat(testEnv(t), true, gates)
 	qt.Assert(t, qt.Equals(got[0].role, "format"))
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"dotnet", "format", "App.sln"}))
 }
@@ -175,7 +175,7 @@ func TestQuickWriteModeAndScoping(t *testing.T) {
 	orig := golangciV2
 	t.Cleanup(func() { golangciV2 = orig })
 	golangciV2 = func(env.Env, []string) bool { return false }
-	format, ok := formatFromLint(testEnv(t), []string{"golangci-lint", "run"})
+	format, ok := formatFromLint(testEnv(t), true, []string{"golangci-lint", "run"})
 	qt.Assert(t, qt.IsTrue(ok))
 	qt.Check(t, qt.DeepEquals(format, []string{"gofmt", "-w", "."}))
 	got := scopeQuick([]gateSpec{{role: "format", argv: format}}, []string{"a.go"}, false)
@@ -183,7 +183,7 @@ func TestQuickWriteModeAndScoping(t *testing.T) {
 
 	// v2 formats with the configured formatters, scoped to the changed files.
 	golangciV2 = func(env.Env, []string) bool { return true }
-	format, ok = formatFromLint(testEnv(t), []string{"go", "tool", "golangci-lint", "run", "./..."})
+	format, ok = formatFromLint(testEnv(t), true, []string{"go", "tool", "golangci-lint", "run", "./..."})
 	qt.Assert(t, qt.IsTrue(ok))
 	qt.Check(t, qt.DeepEquals(format, []string{"go", "tool", "golangci-lint", "fmt", "."}))
 	got = scopeQuick([]gateSpec{{role: "format", argv: format}}, []string{"a.go"}, false)
@@ -214,7 +214,7 @@ func TestQuickResolvesScriptAndShellGatesAndFmt(t *testing.T) {
 		{role: "lint", argv: []string{"bun", "run", "lint"}, dir: dir, display: "bun run lint"},
 		{role: "typecheck", argv: []string{"bun", "run", "multi"}, dir: dir, display: "bun run multi"},
 	}
-	got := applyQuick(testCtx(t), gates, config.Config{}, "", true, io.Discard)
+	got := applyQuick(testCtx(t), gates, config.Config{}, "", true, true, io.Discard)
 	qt.Assert(t, qt.HasLen(got, 3))
 	qt.Check(t, qt.Equals(got[0].role, "format"))
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"golangci-lint", "fmt", "./..."}))
@@ -232,9 +232,9 @@ func TestQuickResolvesScriptAndShellGatesAndFmt(t *testing.T) {
 	qt.Check(t, qt.DeepEquals(resolveQuickTool(gateSpec{argv: shellArgv("GOGC=400")}).argv, shellArgv("GOGC=400")))
 
 	cargo := []gateSpec{{role: "format", argv: []string{"cargo", "fmt", "--check"}}}
-	qt.Check(t, qt.DeepEquals(ensureQuickFormat(testEnv(t), cargo)[0].argv, []string{"cargo", "fmt"}))
-	qt.Check(t, qt.HasLen(scopeQuick(ensureQuickFormat(testEnv(t), cargo), []string{"a.go"}, false), 0))
-	qt.Check(t, qt.HasLen(scopeQuick(ensureQuickFormat(testEnv(t), cargo), []string{"a.rs"}, false), 1))
+	qt.Check(t, qt.DeepEquals(ensureQuickFormat(testEnv(t), true, cargo)[0].argv, []string{"cargo", "fmt"}))
+	qt.Check(t, qt.HasLen(scopeQuick(ensureQuickFormat(testEnv(t), true, cargo), []string{"a.go"}, false), 0))
+	qt.Check(t, qt.HasLen(scopeQuick(ensureQuickFormat(testEnv(t), true, cargo), []string{"a.rs"}, false), 1))
 }
 
 func TestQuickWithNoQuickGateSaysSoAndSucceeds(t *testing.T) {
@@ -248,7 +248,7 @@ func TestQuickWithNoQuickGateSaysSoAndSucceeds(t *testing.T) {
 func TestFormatConventionsGetQuickWriteModesAndYieldToFmt(t *testing.T) {
 	t.Parallel()
 	ruff := []gateSpec{{role: "format", argv: []string{"uv", "run", "ruff", "format", "--check", "."}}}
-	got := scopeQuick(ensureQuickFormat(testEnv(t), ruff), []string{"a.py"}, false)
+	got := scopeQuick(ensureQuickFormat(testEnv(t), true, ruff), []string{"a.py"}, false)
 	qt.Assert(t, qt.HasLen(got, 1))
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"uv", "run", "ruff", "format", "--force-exclude", "a.py"}))
 
@@ -337,7 +337,7 @@ func TestQuickFallsBackToTheFullRunWhenGitFails(t *testing.T) {
 	root := t.TempDir()
 	gates := []gateSpec{{role: "format", argv: []string{"gofmt", "-w", "."}, display: "gofmt -w ."}}
 	var stderr bytes.Buffer
-	got := applyQuick(testCtx(t), gates, config.Config{}, root, false, &stderr)
+	got := applyQuick(testCtx(t), gates, config.Config{}, root, false, true, &stderr)
 	qt.Assert(t, qt.HasLen(got, 1))
 	qt.Check(t, qt.DeepEquals(got[0].argv, []string{"gofmt", "-w", "."}))
 	qt.Check(t, qt.StringContains(stderr.String(), "running the full set"))
@@ -487,4 +487,15 @@ func TestChangedFilesCountsUnrecordedSubmoduleCommits(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(slices.Contains(got, "vendor/sub/b.ts")), qt.Commentf("got %v", got))
 	qt.Check(t, qt.IsTrue(slices.Contains(got, "vendor/sub/deep/j.ts")), qt.Commentf("got %v", got))
+}
+
+func TestQuickDoesNotProbeGolangciLintWithoutTrust(t *testing.T) {
+	orig := golangciV2
+	t.Cleanup(func() { golangciV2 = orig })
+	probed := false
+	golangciV2 = func(env.Env, []string) bool { probed = true; return true }
+	format, ok := formatFromLint(testEnv(t), false, []string{"/repo/.venv/bin/golangci-lint", "run"})
+	qt.Assert(t, qt.IsTrue(ok))
+	qt.Check(t, qt.DeepEquals(format, []string{"gofmt", "-w", "."}))
+	qt.Check(t, qt.IsFalse(probed))
 }
