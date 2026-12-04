@@ -1217,3 +1217,27 @@ func TestProjectGateTableNamingNoGateIsRefused(t *testing.T) {
 	qt.Check(t, qt.Equals(code, InvalidUsage))
 	qt.Check(t, qt.StringContains(stderr, "gates.tset has no run and names no gate here"), qt.Commentf("stderr = %q", stderr))
 }
+
+// Only the project's own .gate.toml is held to naming a gate: user-level
+// config spans projects, and a role is a valid name even where this project
+// has no gate for it.
+func TestGateTablesThatNameNoGateAreAcceptedWhereTheyAreMeantToBe(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	cfgHome := t.TempDir()
+	setenv(t, "XDG_CONFIG_HOME", cfgHome)
+	testutil.Write(t, cfgHome, "gate/config.toml", "[gates.tset]\ntimeout = \"30m\"\n")
+	for name, project := range map[string]string{
+		"user-level table":         "",
+		"role without a gate here": "[gates.vuln]\ntimeout = \"30m\"\n",
+	} {
+		root := t.TempDir()
+		if project != "" {
+			testutil.Write(t, root, ".gate.toml", project)
+		}
+		testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
+		committedRepo(t, root)
+		_, stderr, code := runGateTest(t, "-C", root, "--list")
+		qt.Check(t, qt.Equals(code, Success), qt.Commentf("%s: stderr = %q", name, stderr))
+	}
+}
