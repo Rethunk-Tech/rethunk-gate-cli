@@ -2,6 +2,8 @@ package detect
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,4 +26,24 @@ func TestGoTestsCompileEverythingStaysOffline(t *testing.T) {
 	start := time.Now()
 	qt.Check(t, qt.IsFalse(goTestsCompileEverything(ctx, root)))
 	qt.Check(t, qt.IsTrue(time.Since(start) < 3*time.Second))
+}
+
+// go list stamps VCS info by running git status, which would run the
+// project's core.fsmonitor hook: detection must tell go not to.
+func TestGoTestsCompileEverythingSpawnsNoGit(t *testing.T) {
+	root := t.TempDir()
+	gitRepo(t, root)
+	testutil.Write(t, root, "go.mod", "module x\n\ngo 1.22\n")
+	testutil.Write(t, root, "main.go", "package main\n\nfunc main() {}\n")
+	shim, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	testutil.Write(t, shim, "git", "#!/bin/sh\necho \"$@\" >> "+calls+"\nexit 1\n")
+	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(shim, "git"), 0o755))) //nolint:gosec // fixture git must be executable
+	base := env.From(t.Context())
+	e := env.Env{"PATH=" + shim + string(os.PathListSeparator) + base.Getenv("PATH"), "HOME=" + t.TempDir(), "GOCACHE=" + t.TempDir(), "GOMODCACHE=" + t.TempDir()}
+	ctx, cancel := context.WithTimeout(env.With(t.Context(), e), 20*time.Second)
+	defer cancel()
+
+	qt.Check(t, qt.IsFalse(goTestsCompileEverything(ctx, root)))
+	logged, _ := os.ReadFile(filepath.Clean(calls))
+	qt.Check(t, qt.Equals(string(logged), ""), qt.Commentf("go list ran git"))
 }

@@ -69,7 +69,7 @@ project chose** (`make -p` would evaluate the Makefile).
 walk `.sh` past vendored/generated trees. Only a bare `gate` pays it.
 
 The other is `go list -test` (does `go test ./...` compile everything), same
-deadline, `GOPROXY=off` and `-mod=readonly`: an uncached module keeps the build
+deadline, `GOPROXY=off`, `-mod=readonly` and `-buildvcs=false` (go would run `git status`): an uncached module keeps the build
 gate instead of reaching the network.
 
 Precedence, roles, aggregates, CI packages/scripts, e2e, `dedupe`:
