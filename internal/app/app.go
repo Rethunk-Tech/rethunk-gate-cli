@@ -1350,8 +1350,7 @@ func unknownGateTables(cfg config.Config, proj detect.Project) error {
 	for _, name := range slices.Sorted(maps.Keys(cfg.Gates)) {
 		c := cfg.Gates[name]
 		if c.Run != "" || filepath.Base(c.Source) != config.ProjectFile || detect.IsRole(name) ||
-			slices.ContainsFunc(proj.Gates, func(g detect.Gate) bool { return g.Name == name }) ||
-			slices.ContainsFunc(proj.Skipped, func(s detect.Skip) bool { return s.Role == name }) {
+			slices.ContainsFunc(proj.Gates, func(g detect.Gate) bool { return g.Name == name }) {
 			continue
 		}
 		bad = append(bad, fmt.Sprintf("gates.%s has no run and names no gate here", name))
