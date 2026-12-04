@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -1459,7 +1460,9 @@ func runInstall(ctx context.Context, install detect.Install, root string, stderr
 	if !killBy.IsZero() {
 		killProcessGroupBy(cmd, killBy)
 	}
-	if err == nil {
+	// exec returns ErrWaitDelay only for a command that exited 0 while a
+	// process it started still held the output.
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 		return Success, stopped
 	}
 	_, _ = stderr.Write(out.Bytes())

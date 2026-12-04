@@ -4007,6 +4007,19 @@ func TestStoppedGateWaitsOneGraceForACommandAndItsChild(t *testing.T) {
 
 // The install half of the same rule: a deadline that passes while gate waits
 // out a finished install's pipe leaves the install's own failure standing.
+func TestInstallExitingZeroWithAChildHoldingItsOutputSucceeds(t *testing.T) {
+	// Not parallel: it rewrites stopGrace.
+	orig := stopGrace
+	stopGrace = time.Second
+	t.Cleanup(func() { stopGrace = orig })
+
+	root := t.TempDir()
+	proj := detect.Project{Root: root, Installs: []detect.Install{{Dir: root, Argv: []string{"sh", "-c", "(sleep 4 &); echo installed; exit 0"}}}}
+	var stderr bytes.Buffer
+	code := frozenInstall(testCtx(t), proj, time.Minute, &stderr)
+	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr.String()))
+}
+
 func TestInstallDeadlineDuringThePipeWaitKeepsItsFailure(t *testing.T) {
 	// Not parallel: it rewrites stopGrace.
 	orig := stopGrace
