@@ -1054,3 +1054,34 @@ func TestNpxRewriteLeavesPnpxAndComments(t *testing.T) {
 	want := strings.Replace(wf, "run: npx tsc", "run: bunx tsc", 1)
 	qt.Check(t, qt.Equals(string(got), want))
 }
+
+// `with:` is found anywhere in the step and the new key takes the column of
+// the children already there: neither shape may yield a duplicate key or a
+// misindented one.
+func TestGovulncheckFixKeepsTheStepsOwnShape(t *testing.T) {
+	const use = "Rethunk-Tech/gh-actions/setup-go@v1.14"
+	cases := []struct{ name, body, want string }{
+		{
+			"with after another key",
+			"jobs:\n  a:\n    steps:\n      - uses: " + use + "\n        id: setup\n        with:\n          cache: true\n",
+			"      - uses: " + use + "\n        id: setup\n        with:\n          run-govulncheck: \"true\"\n          cache: true\n",
+		},
+		{
+			"four-space indent",
+			"jobs:\n    a:\n        steps:\n            - uses: " + use + "\n              with:\n                  cache: true\n",
+			"              with:\n                  run-govulncheck: \"true\"\n                  cache: true\n",
+		},
+	}
+	for _, tc := range cases {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "ci.yml")
+		testutil.Write(t, dir, "ci.yml", tc.body)
+		r, err := Apply(doctor.Finding{Check: "ci-govulncheck-off", Path: path, Fix: `set run-govulncheck: "true" on the setup-go step`}, false)
+		qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", tc.name))
+		qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("%s: reason = %q", tc.name, r.Reason))
+		body, err := os.ReadFile(filepath.Clean(path))
+		qt.Assert(t, qt.IsNil(err))
+		qt.Check(t, qt.StringContains(string(body), tc.want), qt.Commentf("%s: body = %q", tc.name, body))
+		qt.Check(t, qt.Equals(strings.Count(string(body), "with:"), 1), qt.Commentf("%s: body = %q", tc.name, body))
+	}
+}

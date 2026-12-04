@@ -382,6 +382,16 @@ func enableWorkflowInput(action, input string) func(string) (string, string) {
 	}
 }
 
+// withKey returns the line from its key on, and whether that key is `with:`
+// at the step's key column; a step's first key may share the line with its dash.
+func withKey(line string, keyColumn int) (string, bool) {
+	rest := strings.TrimLeft(line, " ")
+	if r, ok := strings.CutPrefix(rest, "- "); ok {
+		rest = strings.TrimLeft(r, " ")
+	}
+	return rest, len(line)-len(rest) == keyColumn && strings.HasPrefix(rest, "with:")
+}
+
 func addWorkflowInput(lines []string, usesAt int, input string) ([]string, []string, bool) {
 	uses := lines[usesAt]
 	if strings.ContainsRune(uses, '\t') {
@@ -391,33 +401,45 @@ func addWorkflowInput(lines []string, usesAt int, input string) ([]string, []str
 	if usesIndent < 0 {
 		return nil, nil, false
 	}
-	j := usesAt + 1
-	for j < len(lines) && strings.TrimSpace(lines[j]) == "" {
-		j++
-	}
 	quoted := input + `: "true"`
-	if j < len(lines) {
-		next := lines[j]
-		trimmed := strings.TrimSpace(next)
-		ind := indentOf(next)
-		if ind == usesIndent && trimmed == "with:" {
+	start, end, ok := doctor.YAMLStep(lines, usesAt)
+	if !ok {
+		return nil, nil, false
+	}
+	for j := start; j < end; j++ {
+		rest, isWith := withKey(lines[j], usesIndent)
+		if !isWith {
+			continue
+		}
+		if strings.TrimSpace(rest) == "with:" {
 			if stepHasInput(lines, j+1, usesIndent, input) {
 				return lines, nil, true
 			}
-			key := strings.Repeat(" ", usesIndent+2) + quoted
+			// A key goes in at the column the existing children use, so a file
+			// indented by four stays valid; no child to copy means a fresh
+			// block, whose own indent is ours to choose.
+			childIndent := usesIndent + 2
+			for k := j + 1; k < end; k++ {
+				if t := strings.TrimSpace(lines[k]); t != "" && !strings.HasPrefix(t, "#") {
+					if indentOf(lines[k]) <= usesIndent {
+						break
+					}
+					childIndent = indentOf(lines[k])
+					break
+				}
+			}
+			key := strings.Repeat(" ", childIndent) + quoted
 			return insertLines(lines, j+1, key), []string{key}, true
 		}
-		if ind == usesIndent && strings.HasPrefix(trimmed, "with:") {
-			if next, changed, ok := spliceFlowWith(next, input); ok {
-				if !changed {
-					return lines, nil, true
-				}
-				out := slices.Clone(lines)
-				out[j] = next
-				return out, []string{next}, true
+		if next, changed, ok := spliceFlowWith(lines[j], input); ok {
+			if !changed {
+				return lines, nil, true
 			}
-			return nil, nil, false
+			out := slices.Clone(lines)
+			out[j] = next
+			return out, []string{next}, true
 		}
+		return nil, nil, false
 	}
 	with := strings.Repeat(" ", usesIndent) + "with:"
 	key := strings.Repeat(" ", usesIndent+2) + quoted
