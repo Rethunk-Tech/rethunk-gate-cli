@@ -826,7 +826,7 @@ func checkWorkflowFile(body, path, root, good string, proj detect.Project, add f
 	// The lockfile is the repository's in a workspace and the package's in
 	// a standalone project living in a subdirectory; either one makes bunx
 	// the right tool for this workflow.
-	if strings.Contains(body, "npx ") && (detect.IsBunWorkspace(root) || detect.IsBunWorkspace(proj.Root)) {
+	if detect.HasNpx(body) && (detect.IsBunWorkspace(root) || detect.IsBunWorkspace(proj.Root)) {
 		add(Finding{
 			Warn:  true,
 			Check: "npx-in-bun-workspace",
@@ -1117,7 +1117,7 @@ func checkNpxInPackageScripts(root string, proj detect.Project, add func(Finding
 	}
 	invokes := false
 	for _, script := range pkg.Scripts {
-		if strings.Contains(script, "npx ") {
+		if detect.HasNpx(script) {
 			invokes = true
 			break
 		}

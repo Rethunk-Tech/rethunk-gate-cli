@@ -1084,3 +1084,16 @@ func TestNestedModuleIgnoresRepoRootGatesThatNeverNameIt(t *testing.T) {
 		})
 	}
 }
+
+// pnpx is another tool and a comment is prose: neither is an npx invocation.
+func TestPnpxAndCommentedNpxAreNotReported(t *testing.T) {
+	isolatePath(t)
+	dir := t.TempDir()
+	testutil.Write(t, dir, "bun.lock", "")
+	testutil.Write(t, dir, "package.json", `{"scripts":{"gen":"pnpx prisma generate"}}`)
+	testutil.Write(t, dir, ".github/workflows/ci.yml", "# bunx only: npx strands a lockfile\njobs:\n  a:\n    steps:\n      - run: pnpx prisma generate\n")
+
+	findings, err := Run(t.Context(), dir)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.IsFalse(reported(findings, "npx-in-bun-workspace")), qt.Commentf("findings = %v", checkNames(findings)))
+}

@@ -1031,3 +1031,26 @@ func TestBunAuditAppendsToAnExistingGateToml(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(string(body), existing+bunAuditGate))
 }
+
+// The rewrite names the npx command only: pnpx stays pnpx and a workflow
+// comment keeps its words.
+func TestNpxRewriteLeavesPnpxAndComments(t *testing.T) {
+	isolatePath(t)
+	dir := t.TempDir()
+	testutil.Write(t, dir, "bun.lock", "")
+	testutil.Write(t, dir, "package.json", `{"scripts":{"a":"pnpx prisma generate","b":"npx tsc"}}`)
+	wf := "# bunx only: npx strands a package-lock.json\njobs:\n  a:\n    steps:\n      - run: pnpx prisma generate\n      - run: npx tsc\n"
+	testutil.Write(t, dir, ".github/workflows/ci.yml", wf)
+
+	// One finding per file, applied one at a time.
+	applyNamed(t, dir, "npx-in-bun-workspace", false)
+	applyNamed(t, dir, "npx-in-bun-workspace", false)
+	pkg, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "package.json")))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.StringContains(string(pkg), "pnpx prisma generate"))
+	qt.Check(t, qt.StringContains(string(pkg), "bunx tsc"))
+	got, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
+	qt.Assert(t, qt.IsNil(err))
+	want := strings.Replace(wf, "run: npx tsc", "run: bunx tsc", 1)
+	qt.Check(t, qt.Equals(string(got), want))
+}

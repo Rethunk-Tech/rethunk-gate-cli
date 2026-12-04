@@ -313,13 +313,13 @@ func splitLines(body string) []string {
 
 func replaceNpx(path string) func(string) (string, string) {
 	return func(body string) (string, string) {
-		if !strings.Contains(body, "npx ") {
+		if !detect.HasNpx(body) {
 			return body, "named npx invocation not found"
 		}
 		if json.Valid([]byte(strings.TrimSpace(body))) {
 			return replaceNpxInScripts(path, body)
 		}
-		return strings.ReplaceAll(body, "npx ", "bunx "), ""
+		return detect.ReplaceNpx(body), ""
 	}
 }
 
@@ -335,10 +335,10 @@ func replaceNpxInScripts(path, body string) (string, string) {
 	changed := false
 	for _, name := range slices.Sorted(maps.Keys(pkg.Scripts)) {
 		script := pkg.Scripts[name]
-		if !strings.Contains(script, "npx ") {
+		if !detect.HasNpx(script) {
 			continue
 		}
-		replaced := strings.ReplaceAll(script, "npx ", "bunx ")
+		replaced := detect.ReplaceNpx(script)
 		from, to := strconv.Quote(script), strconv.Quote(replaced)
 		if !strings.Contains(next, from) {
 			return body, "named npx invocation not found"
