@@ -1153,3 +1153,42 @@ func TestCommentedSetupStepIsNotTheStepToEdit(t *testing.T) {
 		`          run-govulncheck: "true"`,
 	}, "\n")+"\n"))
 }
+
+func TestExistingWithBlockIsFoundPastAColumnZeroCommentOrABlockScalarDash(t *testing.T) {
+	t.Parallel()
+	for name, lines := range map[string][]string{
+		"low comment": {
+			"      - uses: Rethunk-Tech/gh-actions/setup-go@v1.14",
+			"#       disabled for now",
+			"        with:",
+			"          cache: true",
+		},
+		"block scalar dash": {
+			"      - name: go",
+			"        env:",
+			"          X: |",
+			"            - a",
+			"        uses: Rethunk-Tech/gh-actions/setup-go@v1.14",
+			"        with:",
+			"          cache: true",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "ci.yml")
+			testutil.Write(t, dir, "ci.yml", strings.Join(append([]string{"jobs:", "  a:", "    steps:"}, lines...), "\n")+"\n")
+			r, err := Apply(doctor.Finding{
+				Check: "ci-govulncheck-off",
+				Path:  path,
+				Fix:   `set run-govulncheck: "true" on the setup-go step`,
+			}, false)
+			qt.Assert(t, qt.IsNil(err))
+			qt.Assert(t, qt.Equals(r.Outcome, Applied))
+			body, err := os.ReadFile(filepath.Clean(path))
+			qt.Assert(t, qt.IsNil(err))
+			qt.Check(t, qt.Equals(strings.Count(string(body), "with:"), 1))
+			qt.Check(t, qt.StringContains(string(body), `run-govulncheck: "true"`))
+		})
+	}
+}

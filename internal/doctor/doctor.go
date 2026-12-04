@@ -907,8 +907,11 @@ func UsesLine(line, action string) bool {
 func YAMLStep(lines []string, i int) (start, end int, ok bool) {
 	start = i
 	var di int
+	// A dash deeper than line i is a nested list or a block scalar line, not
+	// the step's own.
+	lineIndent := len(lines[i]) - len(strings.TrimLeft(lines[i], " "))
 	for start >= 0 {
-		if ind, isDash := yamlDash(lines[start]); isDash {
+		if ind, isDash := yamlDash(lines[start]); isDash && ind <= lineIndent {
 			di = ind
 			break
 		}
@@ -920,7 +923,7 @@ func YAMLStep(lines []string, i int) (start, end int, ok bool) {
 	end = start + 1
 	for end < len(lines) {
 		line := lines[end]
-		if strings.TrimSpace(line) == "" {
+		if strings.TrimSpace(line) == "" || detect.IsCommentLine(line) {
 			end++
 			continue
 		}
