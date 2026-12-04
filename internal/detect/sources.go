@@ -459,7 +459,9 @@ func goTestsCompileEverything(ctx context.Context, root string) bool {
 
 func goConventionGates(ctx context.Context, root string, proj *Project) (gates []Gate, skipped []Skip) {
 	if exists(filepath.Join(root, "go.mod")) {
-		if !goTestsCompileEverything(ctx, root) {
+		// A Makefile build target outranks this gate, so the listing that would
+		// decide it is skipped: it costs most of a detection in a large module.
+		if !makefileTargets(root)["build"] && !goTestsCompileEverything(ctx, root) {
 			gates = append(gates, Gate{Name: "build", Argv: slices.Clone(goConventionBuild), Source: "convention: go"})
 		}
 		gates = append(gates,
