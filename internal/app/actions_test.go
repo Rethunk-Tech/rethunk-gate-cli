@@ -85,7 +85,7 @@ func TestGhFetchCallsGh(t *testing.T) {
 	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 
 	out, err := ghFetch(testCtx(t), t.TempDir())("repos/o/r")
-	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsNil(err), qt.Commentf("ghFetch: %v", err))
 	qt.Check(t, qt.Equals(strings.TrimSpace(string(out)), "api repos/o/r"))
 	_, err = ghFetch(testCtx(t), t.TempDir())("fail")
 	qt.Check(t, qt.ErrorMatches(err, "gh api fail: denied"))

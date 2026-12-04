@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -95,4 +96,14 @@ func writeFile(t *testing.T, path, body string, perm os.FileMode) {
 	if err := os.WriteFile(path, []byte(body), perm); err != nil {
 		t.Fatal(err)
 	}
+	awaitForks()
+}
+
+// awaitForks returns once no fork that began before it is still running. A
+// child forked by a parallel test while the file was open for writing holds
+// that descriptor until it execs, and executing the file meanwhile fails with
+// ETXTBSY. os/exec holds syscall.ForkLock until the child has exec'd.
+func awaitForks() {
+	syscall.ForkLock.Lock()
+	syscall.ForkLock.Unlock() //nolint:staticcheck // the lock is the barrier; nothing runs inside it
 }
