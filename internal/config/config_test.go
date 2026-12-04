@@ -328,6 +328,22 @@ func TestE2EAndBudgetKeys(t *testing.T) {
 	qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), "budget")), qt.Commentf("error = %v", err))
 }
 
+func TestFuzzBudgetKey(t *testing.T) {
+	isolate(t)
+	root := t.TempDir()
+	testutil.Write(t, root, ProjectFile, "fuzz-budget = \"30s\"\n")
+	cfg, err := Load(env.Env(os.Environ()), root)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.IsTrue(cfg.HasFuzzBudget))
+	qt.Check(t, qt.Equals(cfg.FuzzBudget, 30*time.Second))
+
+	bad := t.TempDir()
+	testutil.Write(t, bad, ProjectFile, "fuzz-budget = \"soon\"\n")
+	_, err = Load(env.Env(os.Environ()), bad)
+	qt.Assert(t, qt.IsNotNil(err))
+	qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), "fuzz-budget")), qt.Commentf("error = %v", err))
+}
+
 // detect.exclude layers user then project, and matches a directory gate by its
 // whole name or its last segment, with wildcards.
 func TestDetectExcludeMatchesByNameOrLastSegment(t *testing.T) {
