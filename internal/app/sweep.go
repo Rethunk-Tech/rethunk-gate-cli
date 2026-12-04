@@ -168,7 +168,7 @@ func sweepTemp(base string) (runs, builds int) {
 			if pid, ok := pidFromName(name, runTempPrefix); !ok || pidAlive(pid) {
 				continue
 			}
-		case !strings.HasPrefix(name, goBuildPrefix):
+		case !isGoWorkDir(name):
 			continue
 		}
 		age := orphanBuildAge
@@ -189,6 +189,13 @@ func sweepTemp(base string) (runs, builds int) {
 		}
 	}
 	return runs, builds
+}
+
+// isGoWorkDir is a name the Go tool makes: go-build and decimal digits. A
+// longer name is somebody's directory, such as a GOCACHE.
+func isGoWorkDir(name string) bool {
+	rest, ok := strings.CutPrefix(name, goBuildPrefix)
+	return ok && strings.TrimLeft(rest, "0123456789") == ""
 }
 
 // pidFromName reads the pid out of a <prefix><base-36 pid>-<random> name.

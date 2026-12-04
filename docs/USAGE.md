@@ -767,7 +767,7 @@ gate: removed 2 dead run dir(s), 1 go-build dir(s), 3 log(s) older than 7 days
 ```
 
 `gr-*` goes once its pid is gone and it is over an hour old; a
-`go-build*` left loose in that parent goes after a day; logs in gate's own
+`go-build<digits>` left loose in that parent goes after a day; logs in gate's own
 directory go after **7 days**. `--quiet` silences the line, not the sweep.
 `--log` paths are never swept.
 

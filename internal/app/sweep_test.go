@@ -271,3 +271,19 @@ func TestSweepAndRunEndRemoveReadOnlyTrees(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.HasLen(entries, 0), qt.Commentf("left in %s: %v", base, entries))
 }
+
+// Only the names the Go tool makes (go-build and digits) are its work dirs; a
+// directory that merely starts with go-build is someone else's.
+func TestSweepKeepsGoBuildNamedDirsThatAreNotGoWorkDirs(t *testing.T) {
+	base := t.TempDir()
+	notes := filepath.Join(base, "go-build-notes")
+	work := filepath.Join(base, goBuildPrefix+"123")
+	for _, dir := range []string{notes, work} {
+		qt.Assert(t, qt.IsNil(os.Mkdir(dir, 0o700)))
+		aged(t, dir, orphanBuildAge+time.Minute)
+	}
+	_, builds := sweepTemp(base)
+	qt.Check(t, qt.Equals(builds, 1))
+	qt.Check(t, qt.IsTrue(exists(notes)))
+	qt.Check(t, qt.IsFalse(exists(work)))
+}
