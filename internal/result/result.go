@@ -315,18 +315,46 @@ func hashIndexFlags(root string, verbose []byte, git gitRead) (blobs []byte, dir
 	if !ok {
 		return nil, false, false
 	}
-	hashes, ok := hashChanged(root, flagged, git)
-	if !ok {
-		return nil, false, false
-	}
 	ids := stagedIDs(stage)
+	var files, argvFiles []string
+	hashes := make(map[string]string)
 	for _, p := range flagged {
-		line, rest, found := bytes.Cut(hashes, []byte{'\n'})
-		if !found && len(hashes) == 0 {
+		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
+		switch {
+		case err != nil, fi.IsDir():
+			// A gitlink is a directory: the submodule read covers it.
+		case fi.Mode()&os.ModeSymlink != 0:
+			target, _ := os.Readlink(filepath.Join(root, filepath.FromSlash(p)))
+			out, ok := git([]byte(target), "hash-object", "--no-filters", "--stdin")
+			if !ok {
+				return nil, false, false
+			}
+			hashes[p] = strings.TrimSpace(string(out))
+		case needsArgv(p):
+			argvFiles = append(argvFiles, p)
+		default:
+			files = append(files, p)
+		}
+	}
+	batches := [][]string{files}
+	for _, p := range argvFiles {
+		batches = append(batches, []string{p})
+	}
+	for _, batch := range batches {
+		out, ok := hashChanged(root, batch, git)
+		if !ok {
 			return nil, false, false
 		}
-		hashes = rest
-		got := string(line)
+		lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+		if len(batch) > 0 && (len(out) == 0 || len(lines) != len(batch)) {
+			return nil, false, false
+		}
+		for i, p := range batch {
+			hashes[p] = lines[i]
+		}
+	}
+	for _, p := range flagged {
+		got := hashes[p]
 		if got == "" || got == ids[p] {
 			continue
 		}

@@ -101,6 +101,27 @@ func TestReadTreeHashesSkipWorktreeAndAssumeUnchanged(t *testing.T) {
 	qt.Check(t, qt.IsTrue(assumed.Dirty), qt.Commentf("an assume-unchanged edit left dirty false"))
 }
 
+// A flagged symlink compares by the blob id of its target text, and a flagged
+// gitlink is left to the submodule read: neither makes a clean tree dirty.
+func TestReadTreeFlaggedSymlinkAndGitlinkStayClean(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	git := gitFixture(t, repo)
+	testutilWrite(t, repo, "f", "a\n")
+	qt.Assert(t, qt.IsNil(os.Symlink("f", filepath.Join(repo, "link"))))
+	git("add", ".")
+	git("commit", "--quiet", "-m", "first")
+	head := git("rev-parse", "HEAD")
+	git("update-index", "--add", "--cacheinfo", "160000,"+head+",sub")
+	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(repo, "sub"), 0o750)))
+	git("update-index", "--assume-unchanged", "link", "sub")
+	git("commit", "--quiet", "-m", "second")
+
+	got := ReadTree(t.Context(), repo)
+	qt.Assert(t, qt.IsTrue(got.OK), qt.Commentf("tree unreadable"))
+	qt.Check(t, qt.IsFalse(got.Dirty))
+}
+
 // A sparse checkout leaves excluded paths skip-worktree and absent from disk;
 // the tree is still readable, and a flagged file that is present still counts.
 func TestReadTreeReadsASparseCheckout(t *testing.T) {
