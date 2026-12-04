@@ -99,3 +99,17 @@ func TestRotateFuzzRunsAPackagesTargetsTogetherAndCostsThemAsOneGroup(t *testing
 	got = RotateFuzz(g, 6*time.Second, 2*time.Second, state, "/s/state")
 	qt.Check(t, qt.DeepEquals(got.Argv[4:], []string{"./p:FuzzA", "./q:FuzzB"}))
 }
+
+// History past the size cap is rewritten to the one latest line per target.
+func TestLoadFuzzStateCompactsAnOversizedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.tsv")
+	var b strings.Builder
+	for i := 0; b.Len() <= maxFuzzStateBytes; i++ {
+		b.WriteString("./a:FuzzX\t" + strconv.Itoa(i) + "\t5000\n")
+	}
+	qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte(b.String()), 0o600)))
+	LoadFuzzState(path)
+	data, err := os.ReadFile(filepath.Clean(path))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.HasLen(strings.Split(strings.TrimSpace(string(data)), "\n"), 1))
+}

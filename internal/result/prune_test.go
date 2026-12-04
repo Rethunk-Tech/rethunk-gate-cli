@@ -25,6 +25,7 @@ func TestPruneRemovesOldRecordsOfGoneRoots(t *testing.T) {
 	}
 	write("gone.json", "/nonexistent/x", 2*time.Hour)
 	write("gone.durations.json", "", 2*time.Hour)
+	write("gone.fuzz.tsv", "", 2*time.Hour)
 	write("young.json", "/nonexistent/y", 0)
 	write("live.json", live, 2*time.Hour)
 	locked := filepath.Join(t.TempDir(), "locked")
@@ -37,7 +38,7 @@ func TestPruneRemovesOldRecordsOfGoneRoots(t *testing.T) {
 	}
 
 	qt.Check(t, qt.Equals(Prune(env.Env(os.Environ()), time.Hour), 1))
-	for name, want := range map[string]bool{"gone.json": false, "gone.durations.json": false, "young.json": true, "live.json": true, "unreadable.json": true} {
+	for name, want := range map[string]bool{"gone.json": false, "gone.durations.json": false, "gone.fuzz.tsv": false, "young.json": true, "live.json": true, "unreadable.json": true} {
 		_, err := os.Stat(filepath.Join(dir, name))
 		qt.Check(t, qt.Equals(err == nil, want), qt.Commentf("%s", name))
 	}
