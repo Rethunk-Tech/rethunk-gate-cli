@@ -3996,13 +3996,13 @@ func TestAFailingCommandThatLeavesAWriterBehindNotesTheCutLog(t *testing.T) {
 func TestStoppedGateWaitsOneGraceForACommandAndItsChild(t *testing.T) {
 	// Not parallel: it rewrites stopGrace.
 	orig := stopGrace
-	stopGrace = time.Second
+	stopGrace = 2 * time.Second
 	t.Cleanup(func() { stopGrace = orig })
 
 	start := time.Now()
 	_, stderr, code := runGateTest(t, "--timeout", "300ms", "--log", tempLog(t), "sh", "-c", `trap "" INT; sleep 30 & sleep 30`)
 	qt.Check(t, qt.Not(qt.Equals(code, Success)), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.IsTrue(time.Since(start) < 1900*time.Millisecond), qt.Commentf("took %v", time.Since(start)))
+	qt.Check(t, qt.IsTrue(time.Since(start) < 3300*time.Millisecond), qt.Commentf("took %v", time.Since(start)))
 }
 
 // The install half of the same rule: a deadline that passes while gate waits
