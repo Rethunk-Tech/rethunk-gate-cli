@@ -142,8 +142,12 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
 	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, "sleep", "300")...) //nolint:gosec // fixed argv
 	// Only the process in the new namespace carries a run entry: unshare
-	// itself is in this namespace and would be swept as an orphan.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, activeRunVar+"=") })
+	// itself is in this namespace and would be swept as an orphan. A
+	// namespace record inherited from an enclosing gate would make the
+	// process look like this namespace's orphan.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, activeRunVar+"=") || strings.HasPrefix(kv, activeRunNSVar+"=")
+	})
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	qt.Assert(t, qt.IsNil(cmd.Start()))
@@ -185,7 +189,9 @@ func TestKillDeadRunOrphansKillsANamespacedChildOfADeadOwner(t *testing.T) {
 	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
 	ns := activeRunNSVar + "=" + pidNamespace()
 	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, ns, "sleep", "300")...) //nolint:gosec // fixed argv
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, activeRunVar+"=") })
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, activeRunVar+"=") || strings.HasPrefix(kv, activeRunNSVar+"=")
+	})
 	qt.Assert(t, qt.IsNil(cmd.Start()))
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done) }()
