@@ -1398,6 +1398,10 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 
 	started := time.Now()
 	runErr := cmd.Start()
+	// A deadline that passes after the command exited, during the wait for
+	// its pipes, stopped nothing: only a delivered stop (or a context that
+	// was already done at start) makes the status the gate's own.
+	stopped := runErr != nil && runCtx.Err() != nil && errors.Is(runErr, runCtx.Err())
 	var childStart uint64
 	if runErr == nil {
 		childStart = processStart(cmd.Process.Pid)
@@ -1406,6 +1410,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	// Wait returning means the command is gone, not its group: a worker that
 	// ignored SIGINT, or is still handling it, gets the rest of the grace.
 	if !killBy.IsZero() {
+		stopped = true
 		killProcessGroupBy(cmd, killBy)
 	}
 	res.elapsed = time.Since(started)
@@ -1424,14 +1429,14 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	res.cache = cache.verdict()
 
 	switch {
-	case spec.timeout > 0 && errors.Is(runCtx.Err(), context.DeadlineExceeded):
+	case stopped && spec.timeout > 0 && errors.Is(runCtx.Err(), context.DeadlineExceeded):
 		// Checked before the exit status, because the kill makes a timed-out
 		// gate look signalled. It was not: it was stopped, and saying so is
 		// the difference between "your tests are broken" and "your tests are
 		// slower than the limit".
 		res.timedOut = true
 		res.code = TimedOut
-	case errors.Is(runCtx.Err(), context.Canceled):
+	case stopped && errors.Is(runCtx.Err(), context.Canceled):
 		// Checked before the exit status for the same reason a timeout is:
 		// the kill makes an interrupted gate look signalled, and it was not
 		// -- it was stopped.

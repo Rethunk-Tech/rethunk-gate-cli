@@ -1424,11 +1424,11 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 			runCtx, cancel = context.WithTimeout(ctx, timeout)
 			defer cancel()
 		}
-		code := runInstall(runCtx, install, project.Root, stderr)
+		code, stopped := runInstall(runCtx, install, project.Root, stderr)
 		switch {
 		case code == Success:
 			continue
-		case errors.Is(runCtx.Err(), context.DeadlineExceeded):
+		case stopped && errors.Is(runCtx.Err(), context.DeadlineExceeded):
 			fmt.Fprintf(stderr, "gate: FAIL install: %s (killed on timeout after %s); no gate was run\n", display, timeout)
 			fmt.Fprintln(stderr, "gate: raise it with --timeout 5m, or --timeout 0 to run with no limit")
 			return TimedOut
@@ -1440,8 +1440,8 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 }
 
 // runInstall runs one install, quoting its output on stderr only where it
-// failed, and returns its status.
-func runInstall(ctx context.Context, install detect.Install, root string, stderr io.Writer) Code {
+// failed, and returns its status and whether a stop signal ended it.
+func runInstall(ctx context.Context, install detect.Install, root string, stderr io.Writer) (code Code, stopped bool) {
 	cmd := env.From(ctx).Command(ctx, install.Argv[0], install.Argv[1:]...)
 	setProcessGroup(cmd)
 	var killBy time.Time
@@ -1456,14 +1456,15 @@ func runInstall(ctx context.Context, install detect.Install, root string, stderr
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	err := cmd.Run()
+	stopped = !killBy.IsZero() || (err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()))
 	if !killBy.IsZero() {
 		killProcessGroupBy(cmd, killBy)
 	}
 	if err == nil {
-		return Success
+		return Success, stopped
 	}
 	_, _ = stderr.Write(out.Bytes())
-	return resolveCode(err)
+	return resolveCode(err), stopped
 }
 
 // resolveGateDir turns a gate's configured directory into the absolute path

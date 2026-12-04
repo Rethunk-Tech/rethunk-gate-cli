@@ -3964,3 +3964,17 @@ func TestChdirErrorForms(t *testing.T) {
 		qt.Check(t, qt.StringContains(stderr, tc.want), qt.Commentf("%s: %q", tc.name, stderr))
 	}
 }
+
+// A deadline that passes while gate waits out the log pipe of a command that
+// already exited stopped nothing, so the command's own status is the verdict.
+func TestDeadlineDuringThePipeWaitKeepsTheCommandsStatus(t *testing.T) {
+	orig := stopGrace
+	stopGrace = 2 * time.Second
+	t.Cleanup(func() { stopGrace = orig })
+
+	for _, want := range []Code{Success, 7} {
+		_, stderr, code := runGateTest(t, "--timeout", "1s", "--log", tempLog(t), "sh", "-c", "(sleep 20 &); sleep 0.2; exit "+strconv.Itoa(int(want)))
+		qt.Check(t, qt.Equals(code, want), qt.Commentf("stderr = %q", stderr))
+		qt.Check(t, qt.Not(qt.StringContains(stderr, "TIMEOUT")))
+	}
+}
