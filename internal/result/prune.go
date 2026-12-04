@@ -10,7 +10,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
-// Prune removes the records of roots that no longer exist, with their
+// Prune removes the records, and the repo passes under gate/repos, of roots that no longer exist, with their
 // durations and fuzz siblings, once the record is older than maxAge. The age
 // leaves a scratch checkout that is deleted and recreated, or a drive that is
 // briefly unmounted, its history. A record naming no root cannot be tied to a
@@ -20,7 +20,13 @@ func Prune(e env.Env, maxAge time.Duration) (removed int) {
 	if err != nil {
 		return 0
 	}
-	dir := filepath.Join(state, "gate", "results")
+	for _, sub := range []string{"results", "repos"} {
+		removed += pruneDir(filepath.Join(state, "gate", sub), maxAge)
+	}
+	return removed
+}
+
+func pruneDir(dir string, maxAge time.Duration) (removed int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0
