@@ -287,3 +287,20 @@ func TestSweepKeepsGoBuildNamedDirsThatAreNotGoWorkDirs(t *testing.T) {
 	qt.Check(t, qt.IsTrue(exists(notes)))
 	qt.Check(t, qt.IsFalse(exists(work)))
 }
+
+// A go-build dir of a build in flight (under a day) and a gr- dir with no
+// readable pid are both left alone, however far past an hour the latter is.
+func TestSweepKeepsRecentGoBuildAndPidlessRunDirs(t *testing.T) {
+	base := t.TempDir()
+	recentBuild := filepath.Join(base, goBuildPrefix+"42")
+	pidless := filepath.Join(base, runTempPrefix+"notapid-x")
+	for _, dir := range []string{recentBuild, pidless} {
+		qt.Assert(t, qt.IsNil(os.Mkdir(dir, 0o700)))
+	}
+	aged(t, recentBuild, 2*time.Hour)
+	aged(t, pidless, orphanRunAge+time.Minute)
+	runs, builds := sweepTemp(base)
+	qt.Check(t, qt.Equals(runs+builds, 0))
+	qt.Check(t, qt.IsTrue(exists(recentBuild)))
+	qt.Check(t, qt.IsTrue(exists(pidless)))
+}
