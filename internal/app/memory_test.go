@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
 
@@ -110,7 +111,7 @@ func TestMemFlagOverridesAndZeroDisables(t *testing.T) {
 
 func TestScopeRunDecision(t *testing.T) {
 	bin := t.TempDir()
-	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(bin, "systemd-run"), []byte("#!/bin/sh\n"), 0o755))) //nolint:gosec // LookPath wants an executable stub
+	testutil.WriteScript(t, bin, "systemd-run", "#!/bin/sh\n")
 	t.Setenv("PATH", bin)
 	origWrap, origAvail, origCapped, origExec := applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace
 	t.Cleanup(func() {
@@ -158,7 +159,7 @@ func TestScopeRunDecision(t *testing.T) {
 // The re-exec happens before anything a second run would repeat or leak.
 func TestScopeRunHappensBeforeTempDirs(t *testing.T) {
 	bin := t.TempDir()
-	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(bin, "systemd-run"), []byte("#!/bin/sh\n"), 0o755))) //nolint:gosec // LookPath wants an executable stub
+	testutil.WriteScript(t, bin, "systemd-run", "#!/bin/sh\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	base := t.TempDir()
 	stubUnit(t, false)

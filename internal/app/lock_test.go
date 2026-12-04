@@ -284,9 +284,7 @@ func rejectPathFormat(t *testing.T) {
 	}
 	dir := t.TempDir()
 	script := "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = \"--path-format=absolute\" ]; then\n    exit 129\n  fi\ndone\nexec " + strconvQuote(gitPath) + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil { //nolint:gosec // fixture must be executable
-		t.Fatal(err)
-	}
+	testutil.WriteScript(t, dir, "git", script)
 	setenv(t, "PATH", dir+string(os.PathListSeparator)+getenv(t, "PATH"))
 }
 

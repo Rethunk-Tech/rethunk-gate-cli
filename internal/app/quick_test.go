@@ -152,7 +152,7 @@ func TestChangedFilesSkipsDeletedAndIsRelativeToTheProject(t *testing.T) {
 	// A repository-chosen fsmonitor hook must never run.
 	marker := filepath.Join(root, "..", "fsmonitor-ran")
 	hook := filepath.Join(t.TempDir(), "hook.sh")
-	qt.Assert(t, qt.IsNil(os.WriteFile(hook, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o700)))                        //nolint:gosec // fixture must be executable
+	hook = testutil.WriteScript(t, filepath.Dir(hook), filepath.Base(hook), "#!/bin/sh\ntouch "+marker+"\n")
 	out, err := exec.CommandContext(testCtx(t), "git", "-C", root, "config", "core.fsmonitor", hook).CombinedOutput() //nolint:gosec // fixture paths
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
 	got, err := changedFiles(testCtx(t), filepath.Join(root, "svc"))

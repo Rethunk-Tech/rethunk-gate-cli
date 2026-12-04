@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 
 	"github.com/go-quicktest/qt"
 )
@@ -59,7 +60,7 @@ func TestReadTreeRunsNothingTheRepositoryConfigured(t *testing.T) {
 	git("config", "filter.evil.smudge", "cat")
 	git("config", "diff.evil.textconv", "touch -- "+marker+"; cat")
 	hook := filepath.Join(t.TempDir(), "fsmonitor")
-	qt.Assert(t, qt.IsNil(os.WriteFile(hook, []byte("#!/bin/sh\ntouch -- "+marker+"\n"), 0o700))) //nolint:gosec // fixture must be executable
+	hook = testutil.WriteScript(t, filepath.Dir(hook), filepath.Base(hook), "#!/bin/sh\ntouch -- "+marker+"\n")
 	git("config", "core.fsmonitor", hook)
 	testutilWrite(t, root, "a.dat", "b\n")
 
@@ -187,9 +188,7 @@ func TestReadTreeDoesNotRunGITExternalDiff(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	diff := filepath.Join(t.TempDir(), "external-diff")
 	script := "#!/bin/sh\ntouch -- " + marker + "\n"
-	if err := os.WriteFile(diff, []byte(script), 0o755); err != nil { //nolint:gosec // fixture must be executable
-		t.Fatal(err)
-	}
+	testutil.WriteScript(t, filepath.Dir(diff), filepath.Base(diff), script)
 	t.Setenv("GIT_EXTERNAL_DIFF", diff)
 
 	state := ReadTree(t.Context(), root)
@@ -270,9 +269,7 @@ func gitShim(t *testing.T, subcommand string) func() int {
 	dir := t.TempDir()
 	calls := filepath.Join(dir, "calls")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + calls + "\nexec " + gitPath + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil { //nolint:gosec // fixture must be executable
-		t.Fatal(err)
-	}
+	testutil.WriteScript(t, dir, "git", script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return func() int {
 		data, _ := os.ReadFile(filepath.Clean(calls))
@@ -597,9 +594,7 @@ func gitFailOn(t *testing.T, fail string) {
 	}
 	dir := t.TempDir()
 	script := "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = '" + fail + "' ] && exit 1; done\nexec " + gitPath + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil { //nolint:gosec // fixture must be executable
-		t.Fatal(err)
-	}
+	testutil.WriteScript(t, dir, "git", script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

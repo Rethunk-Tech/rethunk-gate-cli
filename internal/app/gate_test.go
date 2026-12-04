@@ -73,9 +73,7 @@ func fakeTool(t *testing.T, name string, status int) string {
 	bin := t.TempDir()
 	calls := filepath.Join(t.TempDir(), name+"-calls")
 	script := fmt.Sprintf("#!/bin/sh\necho \"$PWD: $*\" >> %q\necho %s-said-this\nexit %d\n", calls, name, status)
-	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil { //nolint:gosec // fake executable fixture must be runnable
-		t.Fatal(err)
-	}
+	testutil.WriteScript(t, bin, name, script)
 	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 	return calls
 }
@@ -3346,9 +3344,7 @@ func TestForceCacheRewritesAGoTestGateAndSetsTurboForce(t *testing.T) {
 	t.Parallel()
 	bin := t.TempDir()
 	script := "#!/bin/sh\necho \"argv: $*\"\necho \"TURBO_FORCE=$TURBO_FORCE\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil { //nolint:gosec // fake executable fixture must be runnable
-		t.Fatal(err)
-	}
+	testutil.WriteScript(t, bin, "go", script)
 	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 	log := tempLog(t)
 
@@ -3375,9 +3371,7 @@ func TestForceCacheBustsMakeAndGoTestInsideARunString(t *testing.T) {
 	root := t.TempDir()
 	seen := filepath.Join(root, "go-flags")
 	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$GOFLAGS\" > %q\n", seen)
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil { //nolint:gosec // fake executable fixture must be runnable
-		t.Fatal(err)
-	}
+	testutil.WriteScript(t, bin, "go", script)
 	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 
 	testutil.Write(t, root, "Makefile", "stamp:\n\techo RAN > stamp.ran\n")
@@ -3415,9 +3409,7 @@ func TestWithoutForceCacheAGoTestGateIsUnchanged(t *testing.T) {
 	t.Parallel()
 	bin := t.TempDir()
 	script := "#!/bin/sh\necho \"argv: $*\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil { //nolint:gosec // fake executable fixture must be runnable
-		t.Fatal(err)
-	}
+	testutil.WriteScript(t, bin, "go", script)
 	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 	log := tempLog(t)
 
@@ -3458,9 +3450,7 @@ func installScript(t *testing.T, body string) {
 	t.Helper()
 	bin := t.TempDir()
 	script := "#!/bin/sh\n" + body + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "bun"), []byte(script), 0o755); err != nil { //nolint:gosec // fake executable fixture must be runnable
-		t.Fatal(err)
-	}
+	testutil.WriteScript(t, bin, "bun", script)
 	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 }
 

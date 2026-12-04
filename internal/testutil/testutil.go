@@ -68,6 +68,17 @@ func WriteExecutable(t *testing.T, dir, relPath string) string {
 	return path
 }
 
+// WriteScript plants an executable script at dir/name and returns its path.
+// body is the whole file, shebang included. Use it for any script a test then
+// runs: it waits out a parallel test's fork that would otherwise still hold
+// the file open for writing.
+func WriteScript(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	writeFile(t, path, body, 0o755)
+	return path
+}
+
 // BunWorkflow plants a Bun project whose CI workflow has the gaps doctor
 // reports and fix repairs: corepack beside setup-bun, npx in a Bun workspace,
 // a floating action ref, and no final gate job.
