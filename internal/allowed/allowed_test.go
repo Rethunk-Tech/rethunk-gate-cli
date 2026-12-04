@@ -49,6 +49,7 @@ func TestCheck(t *testing.T) {
 		{Ref: "docker://alpine"},
 		{Ref: "evil/x@v1"},
 		{Ref: "own/tool/sub@v1"},
+		{Ref: "own/shared/.github/workflows/ci.yml@v1"},
 	}
 	cases := []struct {
 		name string
@@ -59,7 +60,6 @@ func TestCheck(t *testing.T) {
 		{"local_only", Settings{AllowedActions: "local_only"}, map[string]bool{
 			"actions/checkout@v4": true, "EndBug/label-sync@v2": true,
 			"org/repo/.github/workflows/x.yml@v1": true, "evil/x@v1": true,
-			"own/tool/sub@v1": true,
 		}},
 		{"selected", Settings{
 			AllowedActions: "selected", GithubOwnedAllowed: true,

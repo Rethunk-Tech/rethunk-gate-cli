@@ -102,8 +102,8 @@ func scan(root, path string) ([]Use, error) {
 }
 
 // Check judges each use against s. Local (./) and docker:// references are not
-// governed by the allowlist. Under "selected", the repository owner's own
-// actions and reusable workflows are allowed without a pattern.
+// governed by the allowlist. Under "selected" and "local_only", the repository
+// owner's own actions and reusable workflows are allowed without a pattern.
 func Check(uses []Use, s Settings, repoOwner string) []Finding {
 	var out []Finding
 	for _, u := range uses {
@@ -116,6 +116,9 @@ func Check(uses []Use, s Settings, repoOwner string) []Finding {
 		}
 		switch s.AllowedActions {
 		case "local_only":
+			if repoOwner != "" && strings.EqualFold(strings.SplitN(u.Ref, "/", 2)[0], repoOwner) {
+				continue
+			}
 			out = append(out, Finding{u, true, "only local actions are allowed"})
 		case "selected":
 			if f, bad := checkSelected(u, s, repoOwner); bad {
