@@ -3,9 +3,11 @@
 package app
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -109,16 +111,22 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 	qt.Assert(t, qt.IsNil(dead.Run()))
 	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
 	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, "sleep", "300")...) //nolint:gosec // fixed argv
+	// Only the process in the new namespace carries a run entry: unshare
+	// itself is in this namespace and would be swept as an orphan.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, activeRunVar+"=") })
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
 	qt.Assert(t, qt.IsNil(cmd.Start()))
 	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
+	var waitErr error
+	go func() { waitErr = cmd.Wait(); close(done) }()
 	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
 	time.Sleep(500 * time.Millisecond)
 
 	killDeadRunOrphans()
 	select {
 	case <-done:
-		t.Fatal("a process in another pid namespace was killed")
+		t.Fatalf("a process in another pid namespace was killed or never ran: %v, output %q", waitErr, out.String())
 	case <-time.After(200 * time.Millisecond):
 	}
 }
