@@ -4004,3 +4004,19 @@ func TestStoppedGateWaitsOneGraceForACommandAndItsChild(t *testing.T) {
 	qt.Check(t, qt.Not(qt.Equals(code, Success)), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.IsTrue(time.Since(start) < 1900*time.Millisecond), qt.Commentf("took %v", time.Since(start)))
 }
+
+// The install half of the same rule: a deadline that passes while gate waits
+// out a finished install's pipe leaves the install's own failure standing.
+func TestInstallDeadlineDuringThePipeWaitKeepsItsFailure(t *testing.T) {
+	// Not parallel: it rewrites stopGrace.
+	orig := stopGrace
+	stopGrace = 2 * time.Second
+	t.Cleanup(func() { stopGrace = orig })
+
+	root := t.TempDir()
+	proj := detect.Project{Root: root, Installs: []detect.Install{{Dir: root, Argv: []string{"sh", "-c", "(sleep 20 &); sleep 0.2; exit 7"}}}}
+	var stderr bytes.Buffer
+	code := frozenInstall(testCtx(t), proj, time.Second, &stderr)
+	qt.Check(t, qt.Equals(code, Code(7)), qt.Commentf("stderr = %q", stderr.String()))
+	qt.Check(t, qt.Not(qt.StringContains(stderr.String(), "killed on timeout")))
+}
