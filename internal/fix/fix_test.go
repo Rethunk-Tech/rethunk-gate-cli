@@ -604,7 +604,7 @@ func TestApplySkipsUnprovableWorkflowEdits(t *testing.T) {
 		{
 			name: "action mentioned without uses", check: "ci-govulncheck-off",
 			body: "jobs:\n  a:\n    steps:\n      - name: Rethunk-Tech/gh-actions/setup-go\n",
-			want: "gh-actions/setup-go step is not a mechanical edit",
+			want: "gh-actions/setup-go step not found",
 		},
 		{
 			name: "input already set", check: "ci-govulncheck-off",
@@ -1117,4 +1117,39 @@ func TestBunAuditFixSkipsWhenTheScriptIsAbsent(t *testing.T) {
 	qt.Check(t, qt.Equals(r.Outcome, Skipped), qt.Commentf("result = %+v", r))
 	_, statErr := os.Stat(filepath.Join(dir, ".gate.toml"))
 	qt.Check(t, qt.IsTrue(os.IsNotExist(statErr)))
+}
+
+func TestCommentedSetupStepIsNotTheStepToEdit(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ci.yml")
+	testutil.Write(t, dir, "ci.yml", strings.Join([]string{
+		"jobs:",
+		"  a:",
+		"    steps:",
+		"      # - uses: Rethunk-Tech/gh-actions/setup-go@v1.14",
+		"      - name: uses: Rethunk-Tech/gh-actions/setup-go@v1.14",
+		"        uses: Rethunk-Tech/gh-actions/setup-go@v1.14",
+	}, "\n")+"\n")
+
+	r, err := Apply(doctor.Finding{
+		Check: "ci-govulncheck-off",
+		Path:  path,
+		Fix:   `set run-govulncheck: "true" on the setup-go step`,
+	}, false)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(r.Outcome, Applied))
+
+	body, err := os.ReadFile(filepath.Clean(path))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(string(body), strings.Join([]string{
+		"jobs:",
+		"  a:",
+		"    steps:",
+		"      # - uses: Rethunk-Tech/gh-actions/setup-go@v1.14",
+		"      - name: uses: Rethunk-Tech/gh-actions/setup-go@v1.14",
+		"        uses: Rethunk-Tech/gh-actions/setup-go@v1.14",
+		"        with:",
+		`          run-govulncheck: "true"`,
+	}, "\n")+"\n"))
 }

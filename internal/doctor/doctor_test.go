@@ -1097,3 +1097,20 @@ func TestPnpxAndCommentedNpxAreNotReported(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsFalse(reported(findings, "npx-in-bun-workspace")), qt.Commentf("findings = %v", checkNames(findings)))
 }
+
+func TestCommentedActionRefIsNotAUse(t *testing.T) {
+	isolatePath(t)
+	dir := t.TempDir()
+	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
+	testutil.Write(t, dir, ".github/workflows/ci.yml",
+		"jobs:\n  a:\n    steps:\n"+
+			"      # - uses: Rethunk-Tech/gh-actions/setup-bun@v1\n"+
+			"      - name: Rethunk-Tech/gh-actions/setup-bun@v1 uses: x\n"+
+			"      - uses: Rethunk-Tech/gh-actions/setup-bun@3d3c42e5aac5ba805825da76410c181273ba90b1 # v9.9\n")
+	findings, err := Run(t.Context(), dir)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.IsFalse(reported(findings, "actions-floating-ref")), qt.Commentf("%v", checkNames(findings)))
+	body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(len(actionRefs(string(body))), 1))
+}

@@ -357,7 +357,7 @@ func enableWorkflowInput(action, input string) func(string) (string, string) {
 		lines := splitLines(body)
 		var uses []int
 		for i, line := range lines {
-			if strings.Contains(line, action) {
+			if doctor.UsesLine(line, action) {
 				uses = append(uses, i)
 			}
 		}
@@ -578,7 +578,7 @@ func pinSharedAction(f doctor.Finding) func(string) (string, string) {
 		lines := splitLines(body)
 		changed := false
 		for i, line := range lines {
-			if !strings.Contains(line, "Rethunk-Tech/gh-actions") {
+			if !doctor.UsesLine(line, "Rethunk-Tech/gh-actions") {
 				continue
 			}
 			next, ok := rewriteRef(line, old, sha, tag)

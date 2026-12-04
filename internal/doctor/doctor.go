@@ -842,7 +842,7 @@ func checkWorkflowFile(body, path, root, good string, proj detect.Project, add f
 func stepHasProject(body, action string, bases, markers []string) bool {
 	lines := strings.Split(body, "\n")
 	for i, line := range lines {
-		if !strings.Contains(line, action) {
+		if !UsesLine(line, action) {
 			continue
 		}
 		wd := ""
@@ -871,7 +871,7 @@ func stepHasProject(body, action string, bases, markers []string) bool {
 func stepMentionsInput(body, action, input string) bool {
 	lines := strings.Split(body, "\n")
 	for i, line := range lines {
-		if !strings.Contains(line, action) {
+		if !UsesLine(line, action) {
 			continue
 		}
 		start, end, ok := YAMLStep(lines, i)
@@ -888,6 +888,19 @@ func stepMentionsInput(body, action, input string) bool {
 		}
 	}
 	return false
+}
+
+// UsesLine reports whether line is a live `uses:` key naming action: a comment,
+// or a name: or run: line that merely mentions the action, is not a step.
+func UsesLine(line, action string) bool {
+	if detect.IsCommentLine(line) {
+		return false
+	}
+	t := strings.TrimSpace(line)
+	if rest, ok := strings.CutPrefix(t, "- "); ok {
+		t = strings.TrimSpace(rest)
+	}
+	return strings.HasPrefix(t, "uses:") && strings.Contains(t, action)
 }
 
 // YAMLStep is the line range of the workflow step containing line i.
@@ -963,11 +976,11 @@ func (r actionRef) version() string {
 func actionRefs(body string) []actionRef {
 	var refs []actionRef
 	for line := range strings.SplitSeq(body, "\n") {
-		i := strings.Index(line, "Rethunk-Tech/gh-actions")
-		if i < 0 {
+		if !UsesLine(line, "Rethunk-Tech/gh-actions") {
 			continue
 		}
-		rest := line[i:]
+		_, rest, _ := strings.Cut(line, "Rethunk-Tech/gh-actions")
+		rest = "Rethunk-Tech/gh-actions" + rest
 		_, after, ok := strings.CutLast(rest, "@")
 		if !ok {
 			continue
