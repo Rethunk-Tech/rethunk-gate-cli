@@ -226,6 +226,10 @@ func unreachedTests(root string) []string {
 	}
 	for name := range makefileTargets(root) {
 		names = append(names, name)
+		if slices.Contains(collectedNames, name) {
+			targets, recipes := makeClosure(root, name)
+			reached.WriteString(strings.Join(targets, "\n") + "\n" + recipes + "\n")
+		}
 	}
 	var out []string
 	for _, name := range names {
@@ -1544,9 +1548,16 @@ func readMakeGraph(root string) (makeGraph, bool) {
 // makeRecipes returns the recipe lines of target and of every prerequisite it
 // reaches in root's Makefile.
 func makeRecipes(root, target string) string {
+	_, recipes := makeClosure(root, target)
+	return recipes
+}
+
+// makeClosure is target, every prerequisite it runs first, and all their
+// recipes.
+func makeClosure(root, target string) (targets []string, recipes string) {
 	g, ok := readMakeGraph(root)
 	if !ok {
-		return ""
+		return nil, ""
 	}
 	var lines []string
 	seen := map[string]bool{}
@@ -1558,10 +1569,11 @@ func makeRecipes(root, target string) string {
 			continue
 		}
 		seen[t] = true
+		targets = append(targets, t)
 		lines = append(lines, g.recipes[t]...)
 		queue = append(queue, g.prereqs[t]...)
 	}
-	return strings.Join(lines, "\n")
+	return targets, strings.Join(lines, "\n")
 }
 
 var makeVarRef = regexp.MustCompile(`\$[({]([A-Za-z_][A-Za-z0-9_]*)[)}]`)

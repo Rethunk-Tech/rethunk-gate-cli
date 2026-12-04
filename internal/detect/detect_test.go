@@ -1609,6 +1609,13 @@ func TestTestLikeScriptsAndTargetsNoGateRunsAreReported(t *testing.T) {
 	qt.Check(t, qt.DeepEquals(detect(t, root).Unreached, []string{"test:all", "tests"}))
 }
 
+// A test target the role's own target runs as a prerequisite is reached.
+func TestMakefileTestPrerequisitesAreReached(t *testing.T) {
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "test: test-unit test-race\n\t@echo done\n\ntest-unit:\n\tgo test ./...\n\ntest-race:\n\tgo test -race ./...\n\ntest-slow:\n\tfalse\n")
+	qt.Check(t, qt.DeepEquals(detect(t, root).Unreached, []string{"test-slow"}))
+}
+
 func TestNestedProjectNoWorkflowNamedIsNotLabelledCI(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module root\n\ngo 1.22\n")
