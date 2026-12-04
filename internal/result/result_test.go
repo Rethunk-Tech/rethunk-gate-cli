@@ -162,6 +162,27 @@ func TestReadTreeFlaggedGitlinkWithEmptyDir(t *testing.T) {
 	qt.Check(t, qt.IsFalse(got.Dirty))
 }
 
+// A flagged gitlink whose .git is an empty directory is no repository, and
+// git resolves it to the parent.
+func TestReadTreeFlaggedGitlinkWithEmptyGitDir(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	git := gitFixture(t, repo)
+	testutilWrite(t, repo, "f", "a\n")
+	git("add", ".")
+	git("commit", "--quiet", "-m", "first")
+	git("update-index", "--add", "--cacheinfo", "160000,"+git("rev-parse", "HEAD")+",sub")
+	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Join(repo, "sub", ".git"), 0o750)))
+	git("update-index", "--assume-unchanged", "sub")
+	git("commit", "--quiet", "-m", "second")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	got := ReadTree(ctx, repo)
+	qt.Assert(t, qt.IsTrue(got.OK), qt.Commentf("tree unreadable"))
+	qt.Check(t, qt.IsFalse(got.Dirty))
+}
+
 // A sparse checkout leaves excluded paths skip-worktree and absent from disk;
 // the tree is still readable, and a flagged file that is present still counts.
 func TestReadTreeReadsASparseCheckout(t *testing.T) {

@@ -356,9 +356,9 @@ func hashIndexFlags(root string, verbose []byte, git gitRead) (flags flagRead, o
 		switch {
 		case err != nil:
 		case gitlinks[p]:
-			// An empty directory is no work tree: reading it resolves to this
-			// repository and recurses.
-			if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p), ".git")); err == nil {
+			// A directory that is not its own work tree resolves to this
+			// repository, so reading it would recurse.
+			if up, ok := git(nil, "-C", filepath.FromSlash(p), "rev-parse", "--show-cdup"); ok && len(bytes.TrimSpace(up)) == 0 {
 				flags.submodules[p] = ids[p]
 			}
 		case fi.IsDir():
