@@ -121,12 +121,39 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 	var waitErr error
 	go func() { waitErr = cmd.Wait(); close(done) }()
 	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
-	time.Sleep(500 * time.Millisecond)
+	// Sweep only once the namespaced process is visible with its entry, so a
+	// slow start cannot turn the check into one against nothing.
+	for deadline := time.Now().Add(10 * time.Second); !foreignEntryVisible(entry); time.Sleep(20 * time.Millisecond) {
+		select {
+		case <-done:
+			t.Fatalf("the namespaced process exited before the sweep: %v, output %q", waitErr, out.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no process in another pid namespace carries %q after 10s, output %q", entry, out.String())
+		}
+	}
 
 	killDeadRunOrphans()
 	select {
 	case <-done:
-		t.Fatalf("a process in another pid namespace was killed or never ran: %v, output %q", waitErr, out.String())
+		t.Fatalf("a process in another pid namespace was killed: %v, output %q", waitErr, out.String())
 	case <-time.After(200 * time.Millisecond):
 	}
+}
+
+// foreignEntryVisible reports whether a process outside this pid namespace has
+// entry in its environment.
+func foreignEntryVisible(entry string) bool {
+	dirs, _ := filepath.Glob("/proc/[0-9]*")
+	for _, dir := range dirs {
+		if inOurPIDNamespace(dir) {
+			continue
+		}
+		env, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "environ")))
+		if err == nil && bytes.Contains(env, []byte(entry)) {
+			return true
+		}
+	}
+	return false
 }
