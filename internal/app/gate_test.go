@@ -3978,3 +3978,15 @@ func TestDeadlineDuringThePipeWaitKeepsTheCommandsStatus(t *testing.T) {
 		qt.Check(t, qt.Not(qt.StringContains(stderr, "TIMEOUT")))
 	}
 }
+
+// A failing command whose background writer outlived it has a log that ends
+// early as much as a passing one does, and the note says so.
+func TestAFailingCommandThatLeavesAWriterBehindNotesTheCutLog(t *testing.T) {
+	orig := stopGrace
+	stopGrace = 50 * time.Millisecond
+	t.Cleanup(func() { stopGrace = orig })
+
+	_, stderr, code := runGateTest(t, "--log", tempLog(t), "sh", "-c", "(sleep 30; echo late) & echo early; exit 3")
+	qt.Check(t, qt.Equals(code, Code(3)), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.StringContains(stderr, "ends early"))
+}

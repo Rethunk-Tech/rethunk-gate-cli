@@ -1347,15 +1347,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		return interruptProcessGroup(cmd)
 	}
 	// A child that ignores SIGINT still gets reaped rather than hanging the
-	// run it was supposed to bound. It also bounds the wait for a command
-	// that exited and left a background writer holding the log pipe, which
-	// would otherwise stall the run until that writer ends.
-	//
-	// Expiring reports ErrWaitDelay and says nothing about the command: the
-	// command is gone and its status was its own. The switch below reads it
-	// as "the log stopped early", never as a verdict, so a passing command
-	// that left something behind is still a pass. See AGENTS.md, The one
-	// invariant.
+	// run it was supposed to bound.
 	cmd.WaitDelay = stopGrace
 	cmd.Dir = spec.dir
 	cmd.Env = childPWD(quickRaceExit(opts.environ(), pinTempDir(opts.environ(), opts.tempDir, childEnviron(opts.environ()))), spec.dir)
@@ -1393,11 +1385,25 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		writers = append(writers, live)
 	}
 	sink := io.MultiWriter(writers...)
-	cmd.Stdout = sink
-	cmd.Stderr = sink
+	// gate owns the pipe, because exec reports a writer that outlived the
+	// command (ErrWaitDelay) only when the command succeeded, and a failing
+	// command's log would end early without a word.
+	pr, pw, pipeErr := os.Pipe()
+	if pipeErr != nil {
+		res.fatalErr = fmt.Errorf("cannot make a pipe for the command's output: %w", pipeErr)
+		return res
+	}
+	cmd.Stdout = pw
+	cmd.Stderr = pw
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		_, _ = io.Copy(sink, pr)
+	}()
 
 	started := time.Now()
 	runErr := cmd.Start()
+	_ = pw.Close()
 	// A deadline that passes after the command exited, during the wait for
 	// its pipes, stopped nothing: only a delivered stop (or a context that
 	// was already done at start) makes the status the gate's own.
@@ -1407,13 +1413,24 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		childStart = processStart(cmd.Process.Pid)
 		runErr = cmd.Wait()
 	}
+	res.elapsed = time.Since(started)
+	// A process the command started may still hold the pipe: it gets the
+	// grace to finish writing, and a log it did not finish is reported cut
+	// whatever the command's own status was.
+	select {
+	case <-copied:
+	case <-time.After(stopGrace):
+		_ = pr.Close()
+		<-copied
+		res.logCut = true
+	}
+	_ = pr.Close()
 	// Wait returning means the command is gone, not its group: a worker that
 	// ignored SIGINT, or is still handling it, gets the rest of the grace.
 	if !killBy.IsZero() {
 		stopped = true
 		killProcessGroupBy(cmd, killBy)
 	}
-	res.elapsed = time.Since(started)
 	res.started = true
 	killOrphans(runEntry, childStart)
 
@@ -1447,14 +1464,6 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		res.notFound = true
 		res.cause = startFailure(runErr)
 		res.code = NotFound
-	case errors.Is(runErr, exec.ErrWaitDelay):
-		// The command exited and something it started still held the log
-		// pipe, so the copy was stopped. exec reports this only where the
-		// command's own wait was a success, and a wait is not a verdict: the
-		// command passed, and the log simply ends at the last byte it wrote.
-		// A stop gate sent reaches the two cases above, never this one.
-		res.code = Success
-		res.logCut = true
 	default:
 		res.code = resolveCode(runErr)
 	}
