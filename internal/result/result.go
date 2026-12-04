@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,13 +126,15 @@ func ReadTree(ctx context.Context, root string) State {
 		hcancel()
 		return State{Unreadable: true}
 	}
-	hidden, hiddenDirty, ok := hashIndexFlags(root, verbose, git)
+	flags, ok := hashIndexFlags(root, verbose, git)
 	hcancel()
 	ctx = parent
 	if !ok {
 		return State{Unreadable: true}
 	}
-	blobs = append(blobs, hidden...)
+	blobs = append(blobs, flags.blobs...)
+	hiddenDirty, flaggedSubs := flags.dirty, flags.submodules
+	submodules = append(submodules, slices.Sorted(maps.Keys(flaggedSubs))...)
 	// A changed submodule's raw line keeps the same ids while its files
 	// change, so its own tree is read and hashed in its place.
 	for _, sub := range submodules {
@@ -150,6 +154,9 @@ func ReadTree(ctx context.Context, root string) State {
 			}
 			blobs = fmt.Appendf(blobs, "%s %s\n", sub, content)
 			continue
+		}
+		if want, flagged := flaggedSubs[sub]; flagged && (inner.Head != want || inner.Dirty) {
+			hiddenDirty = true
 		}
 		blobs = fmt.Appendf(blobs, "%s %s %s\n", sub, inner.Head, inner.Status)
 	}
@@ -304,30 +311,58 @@ func stagedIDs(out []byte) map[string]string {
 	return ids
 }
 
+// flagRead is what hashIndexFlags found: the hashes of changed flagged paths,
+// whether any differs from the index, and each flagged gitlink with its index id.
+type flagRead struct {
+	blobs      []byte
+	dirty      bool
+	submodules map[string]string
+}
+
+// stagedGitlinks is the set of cached paths whose index mode is 160000.
+func stagedGitlinks(out []byte) map[string]bool {
+	links := make(map[string]bool)
+	for rec := range bytes.SplitSeq(out, []byte{0}) {
+		mode, _, _ := bytes.Cut(rec, []byte{' '})
+		if string(mode) != "160000" {
+			continue
+		}
+		if _, path, ok := bytes.Cut(rec, []byte{'\t'}); ok {
+			links[string(path)] = true
+		}
+	}
+	return links
+}
+
 // hashIndexFlags hashes skip-worktree and assume-unchanged paths whose
-// worktree bytes differ from the index, which diff-files will not name.
-func hashIndexFlags(root string, verbose []byte, git gitRead) (blobs []byte, dirty, ok bool) {
+// worktree bytes differ from the index, which diff-files will not name. A
+// flagged gitlink is returned in submodules, with its index id, for the caller's submodule read.
+func hashIndexFlags(root string, verbose []byte, git gitRead) (flags flagRead, ok bool) {
 	flagged := skipNonRegular(root, indexFlags(verbose))
 	if len(flagged) == 0 {
-		return nil, false, true
+		return flagRead{}, true
 	}
 	stage, ok := git(nil, "ls-files", "-s", "-z")
 	if !ok {
-		return nil, false, false
+		return flagRead{}, false
 	}
 	ids := stagedIDs(stage)
+	flags.submodules = make(map[string]string)
+	gitlinks := stagedGitlinks(stage)
 	var files, argvFiles []string
 	hashes := make(map[string]string)
 	for _, p := range flagged {
 		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
 		switch {
-		case err != nil, fi.IsDir():
-			// A gitlink is a directory: the submodule read covers it.
+		case err != nil:
+		case gitlinks[p]:
+			flags.submodules[p] = ids[p]
+		case fi.IsDir():
 		case fi.Mode()&os.ModeSymlink != 0:
 			target, _ := os.Readlink(filepath.Join(root, filepath.FromSlash(p)))
 			out, ok := git([]byte(target), "hash-object", "--no-filters", "--stdin")
 			if !ok {
-				return nil, false, false
+				return flagRead{}, false
 			}
 			hashes[p] = strings.TrimSpace(string(out))
 		case needsArgv(p):
@@ -343,11 +378,11 @@ func hashIndexFlags(root string, verbose []byte, git gitRead) (blobs []byte, dir
 	for _, batch := range batches {
 		out, ok := hashChanged(root, batch, git)
 		if !ok {
-			return nil, false, false
+			return flagRead{}, false
 		}
 		lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
 		if len(batch) > 0 && (len(out) == 0 || len(lines) != len(batch)) {
-			return nil, false, false
+			return flagRead{}, false
 		}
 		for i, p := range batch {
 			hashes[p] = lines[i]
@@ -358,10 +393,10 @@ func hashIndexFlags(root string, verbose []byte, git gitRead) (blobs []byte, dir
 		if got == "" || got == ids[p] {
 			continue
 		}
-		blobs = fmt.Appendf(blobs, "%s\n", got)
-		dirty = true
+		flags.blobs = fmt.Appendf(flags.blobs, "%s\n", got)
+		flags.dirty = true
 	}
-	return blobs, dirty, true
+	return flags, true
 }
 
 // readPaths is every path whose content the hash covers: each path a raw

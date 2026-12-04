@@ -102,8 +102,9 @@ func TestReadTreeHashesSkipWorktreeAndAssumeUnchanged(t *testing.T) {
 }
 
 // A flagged symlink compares by the blob id of its target text, and a flagged
-// gitlink is left to the submodule read: neither makes a clean tree dirty.
-func TestReadTreeFlaggedSymlinkAndGitlinkStayClean(t *testing.T) {
+// gitlink by its checked-out head and tree: neither makes a clean tree dirty,
+// and a retargeted link or a moved or edited submodule does.
+func TestReadTreeFlaggedSymlinkAndGitlink(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	git := gitFixture(t, repo)
@@ -111,15 +112,32 @@ func TestReadTreeFlaggedSymlinkAndGitlinkStayClean(t *testing.T) {
 	qt.Assert(t, qt.IsNil(os.Symlink("f", filepath.Join(repo, "link"))))
 	git("add", ".")
 	git("commit", "--quiet", "-m", "first")
-	head := git("rev-parse", "HEAD")
-	git("update-index", "--add", "--cacheinfo", "160000,"+head+",sub")
-	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(repo, "sub"), 0o750)))
+	subDir := filepath.Join(repo, "sub")
+	qt.Assert(t, qt.IsNil(os.Mkdir(subDir, 0o750)))
+	sub := gitFixture(t, subDir)
+	testutilWrite(t, subDir, "x", "a\n")
+	sub("add", ".")
+	sub("commit", "--quiet", "-m", "first")
+	git("update-index", "--add", "--cacheinfo", "160000,"+sub("rev-parse", "HEAD")+",sub")
 	git("update-index", "--assume-unchanged", "link", "sub")
 	git("commit", "--quiet", "-m", "second")
 
 	got := ReadTree(t.Context(), repo)
 	qt.Assert(t, qt.IsTrue(got.OK), qt.Commentf("tree unreadable"))
 	qt.Check(t, qt.IsFalse(got.Dirty))
+
+	link := filepath.Join(repo, "link")
+	qt.Assert(t, qt.IsNil(os.Remove(link)))
+	qt.Assert(t, qt.IsNil(os.Symlink("other", link)))
+	qt.Check(t, qt.IsTrue(ReadTree(t.Context(), repo).Dirty), qt.Commentf("a retargeted flagged symlink read clean"))
+	qt.Assert(t, qt.IsNil(os.Remove(link)))
+	qt.Assert(t, qt.IsNil(os.Symlink("f", link)))
+	qt.Assert(t, qt.IsFalse(ReadTree(t.Context(), repo).Dirty))
+
+	testutilWrite(t, subDir, "x", "b\n")
+	qt.Check(t, qt.IsTrue(ReadTree(t.Context(), repo).Dirty), qt.Commentf("an edited flagged submodule read clean"))
+	sub("commit", "--quiet", "-am", "second")
+	qt.Check(t, qt.IsTrue(ReadTree(t.Context(), repo).Dirty), qt.Commentf("a moved flagged submodule read clean"))
 }
 
 // A sparse checkout leaves excluded paths skip-worktree and absent from disk;
@@ -638,18 +656,18 @@ func TestHashIndexFlagsUnreadableWhenGitFails(t *testing.T) {
 	root := t.TempDir()
 	testutilWrite(t, root, "skip", "x\n")
 	verbose := []byte("S skip\x00")
-	_, _, ok := hashIndexFlags(root, verbose, func([]byte, ...string) ([]byte, bool) {
+	_, ok := hashIndexFlags(root, verbose, func([]byte, ...string) ([]byte, bool) {
 		return nil, false
 	})
 	qt.Check(t, qt.IsFalse(ok))
-	_, _, ok = hashIndexFlags(root, verbose, func(_ []byte, args ...string) ([]byte, bool) {
+	_, ok = hashIndexFlags(root, verbose, func(_ []byte, args ...string) ([]byte, bool) {
 		if len(args) > 0 && args[0] == "hash-object" {
 			return nil, false
 		}
 		return []byte("100644 abc 0\tskip\x00"), true
 	})
 	qt.Check(t, qt.IsFalse(ok))
-	_, _, ok = hashIndexFlags(root, verbose, func(_ []byte, args ...string) ([]byte, bool) {
+	_, ok = hashIndexFlags(root, verbose, func(_ []byte, args ...string) ([]byte, bool) {
 		if len(args) > 0 && args[0] == "hash-object" {
 			return nil, true
 		}
