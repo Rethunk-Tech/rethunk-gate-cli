@@ -565,7 +565,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	opts = opts.withEnv(ctx)
 	opts.tempDir = prepareTempDirs(opts.environ(), stderr, opts.quiet)
 	if opts.tempDir != "" {
-		defer func() { _ = os.RemoveAll(opts.tempDir) }()
+		defer func() { _ = removeAllWritable(opts.tempDir) }()
 	}
 	opts.oomBase = cgroupOOMCount()
 	if opts.partialFile = newPartialFile(); opts.partialFile != "" {
@@ -1318,7 +1318,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 			return res
 		}
 		home = dir
-		defer func() { _ = os.RemoveAll(home) }()
+		defer func() { _ = removeAllWritable(home) }()
 	}
 
 	logFile, err := openLog(opts.environ(), &res, spec)

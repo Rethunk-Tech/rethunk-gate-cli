@@ -109,7 +109,7 @@ func sweepHomes(base string) (n int) {
 		if err != nil || time.Since(info.ModTime()) < orphanRunAge {
 			continue
 		}
-		if os.RemoveAll(filepath.Join(base, e.Name())) == nil {
+		if removeAllWritable(filepath.Join(base, e.Name())) == nil {
 			n++
 		}
 	}
@@ -179,7 +179,7 @@ func sweepTemp(base string) (runs, builds int) {
 		if err != nil || time.Since(info.ModTime()) < age {
 			continue
 		}
-		if os.RemoveAll(filepath.Join(base, name)) != nil {
+		if removeAllWritable(filepath.Join(base, name)) != nil {
 			continue
 		}
 		if isRun {
@@ -206,4 +206,17 @@ func pidFromName(name, prefix string) (int, bool) {
 		return 0, false
 	}
 	return int(pid), true
+}
+
+// removeAllWritable is os.RemoveAll for a tree with read-only directories, as
+// the Go module cache makes: RemoveAll cannot unlink inside a directory
+// without u+w, so each is made writable first, as go clean -modcache does.
+func removeAllWritable(path string) error {
+	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700) //nolint:gosec // a directory needs the execute bit
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
 }

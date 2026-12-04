@@ -249,3 +249,25 @@ func TestSweepKeepsOldHomeOfLivePid(t *testing.T) {
 	qt.Check(t, qt.Equals(sweepHomes(base), 0))
 	qt.Check(t, qt.IsTrue(exists(live)))
 }
+
+// The module cache is written read-only, and RemoveAll cannot empty a
+// directory without u+w, so a plain removal left every such home behind.
+func TestSweepAndRunEndRemoveReadOnlyTrees(t *testing.T) {
+	base := t.TempDir()
+	home := filepath.Join(base, isolatedHomePrefix+"stale")
+	mod := filepath.Join(home, "go", "pkg", "mod", "x@v1")
+	qt.Assert(t, qt.IsNil(os.MkdirAll(mod, 0o700)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(mod, "f"), nil, 0o600)))
+	qt.Assert(t, qt.IsNil(os.Chmod(mod, 0o400)))
+	aged(t, home, orphanRunAge+time.Minute)
+	qt.Check(t, qt.Equals(sweepHomes(base), 1))
+	qt.Check(t, qt.IsFalse(exists(home)))
+
+	setenv(t, "GATE_TMPDIR", base)
+	setenv(t, "TMPDIR", t.TempDir())
+	_, stderr, code := runGateTest(t, "--log", tempLog(t), "sh", "-c", `mkdir -p "$TMPDIR/ro" && touch "$TMPDIR/ro/f" && chmod 555 "$TMPDIR/ro"`)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	entries, err := os.ReadDir(base)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.HasLen(entries, 0), qt.Commentf("left in %s: %v", base, entries))
+}
