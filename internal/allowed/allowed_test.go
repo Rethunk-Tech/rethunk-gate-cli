@@ -48,6 +48,7 @@ func TestCheck(t *testing.T) {
 		{Ref: "org/repo/.github/workflows/x.yml@v1"},
 		{Ref: "docker://alpine"},
 		{Ref: "evil/x@v1"},
+		{Ref: "own/tool/sub@v1"},
 	}
 	cases := []struct {
 		name string
@@ -58,11 +59,15 @@ func TestCheck(t *testing.T) {
 		{"local_only", Settings{AllowedActions: "local_only"}, map[string]bool{
 			"actions/checkout@v4": true, "EndBug/label-sync@v2": true,
 			"org/repo/.github/workflows/x.yml@v1": true, "evil/x@v1": true,
+			"own/tool/sub@v1": true,
 		}},
 		{"selected", Settings{
 			AllowedActions: "selected", GithubOwnedAllowed: true,
 			PatternsAllowed: []string{"org/repo/.github/workflows/*@*", "evil/*", "!evil/x@*"},
 		}, map[string]bool{"EndBug/label-sync@v2": true, "evil/x@v1": true}},
+		{"sha pinning exempts a reusable workflow", Settings{AllowedActions: "all", SHAPinningRequired: true}, map[string]bool{
+			"actions/checkout@v4": true, "EndBug/label-sync@v2": true, "evil/x@v1": true, "own/tool/sub@v1": true,
+		}},
 		{"verified", Settings{
 			AllowedActions: "selected", GithubOwnedAllowed: true, VerifiedAllowed: true,
 			PatternsAllowed: []string{"org/*"},
@@ -73,7 +78,7 @@ func TestCheck(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := map[string]bool{}
-			for _, f := range Check(uses, c.s) {
+			for _, f := range Check(uses, c.s, "own") {
 				got[f.Use.Ref] = f.Fail
 			}
 			qt.Check(t, qt.DeepEquals(got, c.want))
@@ -124,13 +129,14 @@ func TestCheckEnforcesSHAPinningWhenRequired(t *testing.T) {
 		{Ref: "docker://alpine"},
 		{Ref: "o/a@abc1234"},
 		{Ref: "o/a@3d3c42e5aac5ba805825da76410c181273ba90b"},
+		{Ref: "o/r/.github/workflows/ci.yml@v1"},
 	}
 	var got []string
-	for _, f := range Check(uses, Settings{AllowedActions: "all", SHAPinningRequired: true}) {
+	for _, f := range Check(uses, Settings{AllowedActions: "all", SHAPinningRequired: true}, "own") {
 		got = append(got, f.Use.Ref)
 	}
 	qt.Check(t, qt.DeepEquals(got, []string{"actions/checkout@v4", "o/a@abc1234", "o/a@3d3c42e5aac5ba805825da76410c181273ba90b"}))
-	qt.Check(t, qt.HasLen(Check(uses, Settings{AllowedActions: "all"}), 0))
+	qt.Check(t, qt.HasLen(Check(uses, Settings{AllowedActions: "all"}, "own"), 0))
 }
 
 func TestLoadPrunesOtherDays(t *testing.T) {
@@ -165,7 +171,7 @@ func TestGlobWithSeveralStars(t *testing.T) {
 
 func TestCheckWarnsOnAnUnverifiableOwner(t *testing.T) {
 	s := Settings{AllowedActions: "selected", VerifiedAllowed: true}
-	got := Check([]Use{{Ref: "google/x@v1"}}, s)
+	got := Check([]Use{{Ref: "google/x@v1"}}, s, "own")
 	qt.Assert(t, qt.HasLen(got, 1))
 	qt.Check(t, qt.IsFalse(got[0].Fail))
 	qt.Check(t, qt.StringContains(got[0].Reason, "google"))
@@ -202,6 +208,6 @@ func TestForgetDropsOnlyThatRepository(t *testing.T) {
 func TestCheckAllowsGithubOwnedAndFoldsPatternCase(t *testing.T) {
 	t.Parallel()
 	s := Settings{AllowedActions: "selected", GithubOwnedAllowed: true, PatternsAllowed: []string{"Foo/*"}}
-	got := Check([]Use{{Ref: "github/codeql-action@v3"}, {Ref: "foo/bar@v1"}}, s)
+	got := Check([]Use{{Ref: "github/codeql-action@v3"}, {Ref: "foo/bar@v1"}}, s, "own")
 	qt.Check(t, qt.HasLen(got, 0), qt.Commentf("%v", got))
 }

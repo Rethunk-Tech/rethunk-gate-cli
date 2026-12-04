@@ -102,14 +102,15 @@ func scan(root, path string) ([]Use, error) {
 }
 
 // Check judges each use against s. Local (./) and docker:// references are not
-// governed by the allowlist.
-func Check(uses []Use, s Settings) []Finding {
+// governed by the allowlist. Under "selected", the repository owner's own
+// actions and reusable workflows are allowed without a pattern.
+func Check(uses []Use, s Settings, repoOwner string) []Finding {
 	var out []Finding
 	for _, u := range uses {
 		if strings.HasPrefix(u.Ref, "./") || strings.HasPrefix(u.Ref, "docker://") {
 			continue
 		}
-		if s.SHAPinningRequired && !shaPinned(u.Ref) {
+		if s.SHAPinningRequired && !shaPinned(u.Ref) && !reusableWorkflow(u.Ref) {
 			out = append(out, Finding{u, true, "the repository requires actions pinned to a full commit SHA"})
 			continue
 		}
@@ -117,7 +118,7 @@ func Check(uses []Use, s Settings) []Finding {
 		case "local_only":
 			out = append(out, Finding{u, true, "only local actions are allowed"})
 		case "selected":
-			if f, bad := checkSelected(u, s); bad {
+			if f, bad := checkSelected(u, s, repoOwner); bad {
 				out = append(out, f)
 			}
 		}
@@ -129,7 +130,13 @@ var fullSHA = regexp.MustCompile(`@[0-9a-fA-F]{40}$`)
 
 func shaPinned(ref string) bool { return fullSHA.MatchString(ref) }
 
-func checkSelected(u Use, s Settings) (Finding, bool) {
+var workflowRef = regexp.MustCompile(`^[^/@]+/[^/@]+/\.github/workflows/[^@]+\.ya?ml@`)
+
+// reusableWorkflow is exempt from SHA pinning: GitHub lets a reusable workflow
+// be referenced by tag even when actions must be pinned.
+func reusableWorkflow(ref string) bool { return workflowRef.MatchString(ref) }
+
+func checkSelected(u Use, s Settings, repoOwner string) (Finding, bool) {
 	ref := strings.ToLower(u.Ref)
 	owner, _, _ := strings.Cut(ref, "/")
 	excluded, matched := false, false
@@ -144,7 +151,7 @@ func checkSelected(u Use, s Settings) (Finding, bool) {
 	switch {
 	case excluded:
 		return Finding{u, true, "excluded by a patterns_allowed entry"}, true
-	case matched, s.GithubOwnedAllowed && (owner == "actions" || owner == "github"):
+	case matched, owner == strings.ToLower(repoOwner), s.GithubOwnedAllowed && (owner == "actions" || owner == "github"):
 		return Finding{}, false
 	case s.VerifiedAllowed:
 		// GitHub offers no API for a marketplace creator's verified badge, so this

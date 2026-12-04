@@ -135,7 +135,7 @@ func allowedFindings(ctx context.Context, dir string, fetch allowed.Fetcher, tod
 		reportPartial(e, "allowed-actions check skipped: cannot read "+repo+" settings")
 		return nil, skip("cannot read " + repo + " settings: " + err.Error())
 	}
-	findings := allowed.Check(uses, s)
+	findings := allowed.Check(uses, s, strings.SplitN(repo, "/", 2)[0])
 	code := Success
 	for _, f := range findings {
 		if f.Fail {
