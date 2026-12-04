@@ -149,3 +149,36 @@ func TestWorktreePassIsReusedByMainAfterAFastForward(t *testing.T) {
 	qt.Check(t, qt.StringContains(stdout, "gate: reused the pass from "+from), qt.Commentf("stdout = %q", stdout))
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), before), qt.Commentf("the worktree's pass ran again"))
 }
+
+// A pass of uncommitted work is never shared: a dirty run writes no repository
+// pass, and one that somehow holds the dirty flag is not stood on.
+func TestDirtyPassIsNeitherWrittenNorReused(t *testing.T) {
+	t.Parallel()
+	t.Run("not written", func(t *testing.T) {
+		t.Parallel()
+		root, other, _ := reuseRepo(t)
+		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(other, "new.txt"), []byte("x"), 0o600)))
+		_, stderr, code := runGateTest(t, "-C", other)
+		qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+		path, ok := repoPassPath(testCtx(t), root)
+		qt.Assert(t, qt.IsTrue(ok))
+		_, err := os.Stat(path)
+		qt.Check(t, qt.IsTrue(os.IsNotExist(err)))
+	})
+	t.Run("not reused", func(t *testing.T) {
+		t.Parallel()
+		root, other, marker := reuseRepo(t)
+		_, stderr, code := runGateTest(t, "-C", other)
+		qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+		path, ok := repoPassPath(testCtx(t), other)
+		qt.Assert(t, qt.IsTrue(ok))
+		rec, err := readRecordAt(path)
+		qt.Assert(t, qt.IsNil(err))
+		rec.Dirty = true
+		qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
+		before := markerHits(t, marker, "ran")
+		stdout, stderr, _ := runGateTest(t, "-C", root)
+		qt.Check(t, qt.IsFalse(strings.Contains(stdout, "reused the pass")), qt.Commentf("stdout = %q", stdout))
+		qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), before+1), qt.Commentf("stderr = %q", stderr))
+	})
+}
