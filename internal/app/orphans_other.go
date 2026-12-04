@@ -11,3 +11,6 @@ func processStart(int) uint64 { return 0 }
 
 // killDeadRunOrphans has nothing to read off Linux.
 func killDeadRunOrphans() {}
+
+// pidNamespace has no namespace link to read off Linux.
+func pidNamespace() string { return "" }

@@ -75,19 +75,10 @@ func TestKillOrphansSkipsProcessesOlderThanTheCommand(t *testing.T) {
 func TestKillDeadRunOrphansKillsOnlyDeadOwners(t *testing.T) {
 	dead := exec.CommandContext(testCtx(t), "true")
 	qt.Assert(t, qt.IsNil(dead.Run()))
-	start := func(owner int) chan struct{} {
-		cmd := exec.CommandContext(testCtx(t), "sleep", "300")
-		cmd.Env = append(os.Environ(), activeRunVar+"="+strconv.Itoa(owner)+" /tmp/x.log")
-		qt.Assert(t, qt.IsNil(cmd.Start()))
-		done := make(chan struct{})
-		go func() { _ = cmd.Wait(); close(done) }()
-		t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
-		return done
-	}
-	orphanDone := start(dead.ProcessState.Pid())
-	liveDone := start(os.Getpid())
+	orphan, orphanDone := startSleeper(t, activeRunVar+"="+strconv.Itoa(dead.ProcessState.Pid())+" /tmp/x.log")
+	live, liveDone := startSleeper(t, activeRunVar+"="+strconv.Itoa(os.Getpid())+" /tmp/x.log")
 
-	killDeadRunOrphans()
+	killDeadRunOrphansIn([]string{procDir(orphan), procDir(live)})
 	select {
 	case <-orphanDone:
 	case <-time.After(5 * time.Second):
@@ -96,6 +87,45 @@ func TestKillDeadRunOrphansKillsOnlyDeadOwners(t *testing.T) {
 	select {
 	case <-liveDone:
 		t.Fatal("a child of a live gate was killed")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// startSleeper runs a sleep carrying env entries and returns its pid and a
+// channel closed when it exits. Sweep tests hand killDeadRunOrphansIn only
+// these processes' /proc dirs, so they never sweep the host.
+func startSleeper(t *testing.T, entries ...string) (int, chan struct{}) {
+	t.Helper()
+	cmd := exec.CommandContext(testCtx(t), "sleep", "300")
+	cmd.Env = append(os.Environ(), entries...)
+	qt.Assert(t, qt.IsNil(cmd.Start()))
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+	return cmd.Process.Pid, done
+}
+
+func procDir(pid int) string { return filepath.Join("/proc", strconv.Itoa(pid)) }
+
+// The owner pid is only meaningful in the namespace its gate recorded: a
+// process whose entry names another namespace is not an orphan of anything
+// this sweeper can see, however free that pid is here.
+func TestKillDeadRunOrphansSkipsAnOwnerFromAnotherPIDNamespace(t *testing.T) {
+	dead := exec.CommandContext(testCtx(t), "true")
+	qt.Assert(t, qt.IsNil(dead.Run()))
+	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
+	foreign, foreignDone := startSleeper(t, entry, activeRunNSVar+"=pid:[1]")
+	ours, oursDone := startSleeper(t, entry, activeRunNSVar+"="+pidNamespace())
+
+	killDeadRunOrphansIn([]string{procDir(foreign), procDir(ours)})
+	select {
+	case <-oursDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a child whose dead owner is in this namespace survived")
+	}
+	select {
+	case <-foreignDone:
+		t.Fatal("a child of a gate in another pid namespace was killed")
 	case <-time.After(100 * time.Millisecond):
 	}
 }
@@ -123,7 +153,7 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
 	// Sweep only once the namespaced process is visible with its entry, so a
 	// slow start cannot turn the check into one against nothing.
-	for deadline := time.Now().Add(10 * time.Second); !foreignEntryVisible(entry); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); foreignEntryDir(entry) == ""; time.Sleep(20 * time.Millisecond) {
 		select {
 		case <-done:
 			t.Fatalf("the namespaced process exited before the sweep: %v, output %q", waitErr, out.String())
@@ -134,7 +164,7 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 		}
 	}
 
-	killDeadRunOrphans()
+	killDeadRunOrphansIn([]string{foreignEntryDir(entry)})
 	select {
 	case <-done:
 		t.Fatalf("a process in another pid namespace was killed: %v, output %q", waitErr, out.String())
@@ -142,9 +172,42 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 	}
 }
 
-// foreignEntryVisible reports whether a process outside this pid namespace has
-// entry in its environment.
-func foreignEntryVisible(entry string) bool {
+// A gate in this namespace that was SIGKILLed leaves children that unshared a
+// pid namespace: they are still its orphans, found by the namespace the gate
+// recorded rather than the child's own.
+func TestKillDeadRunOrphansKillsANamespacedChildOfADeadOwner(t *testing.T) {
+	unshare := []string{"--user", "--map-root-user", "--pid", "--fork", "--kill-child", "--mount-proc"}
+	if err := exec.CommandContext(testCtx(t), "unshare", append(unshare, "true")...).Run(); err != nil { //nolint:gosec // fixed argv
+		t.Skipf("no unprivileged pid namespaces: %v", err)
+	}
+	dead := exec.CommandContext(testCtx(t), "true")
+	qt.Assert(t, qt.IsNil(dead.Run()))
+	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
+	ns := activeRunNSVar + "=" + pidNamespace()
+	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, ns, "sleep", "300")...) //nolint:gosec // fixed argv
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, activeRunVar+"=") })
+	qt.Assert(t, qt.IsNil(cmd.Start()))
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+	var dir string
+	for deadline := time.Now().Add(10 * time.Second); dir == ""; time.Sleep(20 * time.Millisecond) {
+		if dir = foreignEntryDir(entry); dir == "" && time.Now().After(deadline) {
+			t.Fatal("the namespaced process never became visible")
+		}
+	}
+
+	killDeadRunOrphansIn([]string{dir})
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a namespaced child of a dead gate survived the sweep")
+	}
+}
+
+// foreignEntryDir is the /proc dir of a process outside this pid namespace
+// with entry in its environment, "" when there is none.
+func foreignEntryDir(entry string) string {
 	dirs, _ := filepath.Glob("/proc/[0-9]*")
 	for _, dir := range dirs {
 		if inOurPIDNamespace(dir) {
@@ -152,8 +215,8 @@ func foreignEntryVisible(entry string) bool {
 		}
 		env, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "environ")))
 		if err == nil && bytes.Contains(env, []byte(entry)) {
-			return true
+			return dir
 		}
 	}
-	return false
+	return ""
 }

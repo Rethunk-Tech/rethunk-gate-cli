@@ -33,6 +33,10 @@ const activeRootsVar = "GATE_ACTIVE_ROOTS"
 // refusal can name what to wait on. The path is last: it may hold spaces.
 const activeRunVar = "GATE_ACTIVE_RUN"
 
+// activeRunNSVar carries the pid namespace of that gate, the only place its
+// pid means anything.
+const activeRunNSVar = "GATE_ACTIVE_RUN_NS"
+
 func activeRun(e env.Env) (pid, log string, ok bool) {
 	return strings.Cut(e.Getenv(activeRunVar), " ")
 }
@@ -1363,6 +1367,9 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	cmd.Env = skipGoTestCache(cmd.Env)
 	runEntry := activeRunVar + "=" + strconv.Itoa(os.Getpid()) + " " + res.logPath
 	cmd.Env = append(cmd.Env, activeRootsVar+"="+activeRootsValue(opts.environ(), spec.root, spec.dir), runEntry)
+	if ns := pidNamespace(); ns != "" {
+		cmd.Env = append(cmd.Env, activeRunNSVar+"="+ns)
+	}
 	if isolated {
 		cmd.Env = isolatedEnv(cmd.Env, home)
 	}

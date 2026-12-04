@@ -105,39 +105,65 @@ func judge(dir string, want []byte) bool {
 	return false
 }
 
+// pidNamespace is this process's pid namespace link, "" when unreadable.
+func pidNamespace() string {
+	ns, _ := os.Readlink("/proc/self/ns/pid")
+	return ns
+}
+
 // inOurPIDNamespace reports whether the process at dir shares this process's
-// pid namespace. An owner pid read from another namespace means nothing here,
-// so such a process is left alone, as is one whose namespace cannot be read.
+// pid namespace; one whose namespace cannot be read is not.
 func inOurPIDNamespace(dir string) bool {
-	ours, err := os.Readlink("/proc/self/ns/pid")
-	if err != nil {
+	ours := pidNamespace()
+	if ours == "" {
 		return false
 	}
 	theirs, err := os.Readlink(filepath.Join(dir, "ns", "pid"))
 	return err == nil && theirs == ours
 }
 
-// killDeadRunOrphans SIGKILLs every process whose effective GATE_ACTIVE_RUN
-// names a pid that is gone: a gate killed with SIGKILL never ran killOrphans,
-// and its children sit in their own process groups. A pid that has been
-// reused reads as alive and is skipped, which errs toward leaving a process.
+// killDeadRunOrphans sweeps every process on the host.
 func killDeadRunOrphans() {
-	prefix := []byte(activeRunVar + "=")
 	dirs, _ := filepath.Glob("/proc/[0-9]*")
+	killDeadRunOrphansIn(dirs)
+}
+
+// killDeadRunOrphansIn SIGKILLs each process among the /proc dirs whose
+// effective GATE_ACTIVE_RUN names a pid that is gone: a gate killed with
+// SIGKILL never ran killOrphans, and its children sit in their own process
+// groups. A pid number only means something in the namespace of the gate that
+// recorded it, so the owner is tested only when GATE_ACTIVE_RUN_NS names this
+// process's namespace; an entry without one is judged only for a process in
+// this namespace. A pid that has been reused reads as alive and is skipped,
+// which errs toward leaving a process.
+func killDeadRunOrphansIn(dirs []string) {
+	prefix := []byte(activeRunVar + "=")
+	nsPrefix := []byte(activeRunNSVar + "=")
+	ours := pidNamespace()
 	for _, dir := range dirs {
 		pid, err := strconv.Atoi(filepath.Base(dir))
-		if err != nil || pid == os.Getpid() || !inOurPIDNamespace(dir) {
+		if err != nil || pid == os.Getpid() {
 			continue
 		}
 		env, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "environ")))
 		if err != nil {
 			continue
 		}
-		var entry []byte
+		var entry, ownerNS []byte
 		for kv := range bytes.SplitSeq(env, []byte{0}) {
 			if rest, ok := bytes.CutPrefix(kv, prefix); ok {
 				entry = rest
 			}
+			if rest, ok := bytes.CutPrefix(kv, nsPrefix); ok {
+				ownerNS = rest
+			}
+		}
+		if len(ownerNS) > 0 {
+			if ours == "" || string(ownerNS) != ours {
+				continue
+			}
+		} else if !inOurPIDNamespace(dir) {
+			continue
 		}
 		owner, _, _ := bytes.Cut(entry, []byte{' '})
 		if n, err := strconv.Atoi(string(owner)); err == nil && n > 0 && !pidAlive(n) {
