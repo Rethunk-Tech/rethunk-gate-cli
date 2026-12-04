@@ -355,7 +355,7 @@ func hashIndexFlags(root string, verbose []byte, git gitRead) (flags flagRead, o
 		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
 		switch {
 		case err != nil:
-		case gitlinks[p]:
+		case gitlinks[p] && fi.IsDir():
 			// A directory that is not its own work tree resolves to this
 			// repository, so reading it would recurse.
 			if up, ok := git(nil, "-C", filepath.FromSlash(p), "rev-parse", "--show-cdup"); ok && len(bytes.TrimSpace(up)) == 0 {

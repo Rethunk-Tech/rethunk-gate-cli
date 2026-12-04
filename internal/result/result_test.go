@@ -888,3 +888,23 @@ func TestReadTreeSeesAnEmptyIntentToAddFile(t *testing.T) {
 	testutilWrite(t, repo, "n", "x\n")
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, empty.Status)))
 }
+
+// A flagged gitlink that is a symlink to the repository top is a link, not a
+// submodule: reading it as one would recurse.
+func TestReadTreeFlaggedGitlinkSymlinkToTop(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	git := gitFixture(t, repo)
+	testutilWrite(t, repo, "f", "a\n")
+	git("add", ".")
+	git("commit", "--quiet", "-m", "first")
+	git("update-index", "--add", "--cacheinfo", "160000,"+git("rev-parse", "HEAD")+",sub")
+	qt.Assert(t, qt.IsNil(os.Symlink(".", filepath.Join(repo, "sub"))))
+	git("update-index", "--assume-unchanged", "sub")
+	git("commit", "--quiet", "-m", "second")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	got := ReadTree(ctx, repo)
+	qt.Assert(t, qt.IsTrue(got.OK), qt.Commentf("tree unreadable"))
+}
