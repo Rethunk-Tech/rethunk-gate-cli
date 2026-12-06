@@ -155,6 +155,5 @@ what the next run's sweep is for.
 ## Gate budget
 
 CI parity locally: build, lint, `make test` (`go test -race ./...`),
-govulncheck, actionlint, shellcheck; the windows-only leg is not local. Under
-10 s warm and 30 s cold (fresh `GOCACHE` and golangci-lint cache). Build, lint
+govulncheck, actionlint, shellcheck; the windows-only leg is not local. Build, lint
 and test stay concurrent: `serial = true` on them roughly doubles wall time.
