@@ -105,8 +105,7 @@ matters (govulncheck).
 
 ## Concurrency
 
-Concurrent by default; nothing infers order. 7.93h sequential vs 5.57h
-overlapped over 7 days (10–77% per repo). Three ways to state a result edge:
+Concurrent by default; nothing infers order. Three ways to state a result edge:
 turbo `dependsOn` between roles, `gates.<role>.serial`, `--serial`. Turbo
 `"^build"` is not such an edge. `schedule` groups serial gates; groups run
 concurrently. A failure stops its group unless `allow-failure`; stopped gates
@@ -154,6 +153,5 @@ what the next run's sweep is for.
 
 ## Gate budget
 
-CI parity locally: build, lint, `make test` (`go test -race ./...`),
-govulncheck, actionlint, shellcheck; the windows-only leg is not local. Build, lint
+The gates match CI minus the windows-only test leg (the local windows gate only cross-compiles and vets). Build, lint
 and test stay concurrent: `serial = true` on them roughly doubles wall time.
