@@ -12,8 +12,8 @@ brew install rethunk-tech/tap/gate
 Windows:
 
 ```powershell
-scoop bucket add rethunk https://github.com/Rethunk-Tech/scoop-bucket
-scoop install gate
+scoop bucket add mortar https://github.com/Rethunk-Tech/scoop-bucket
+scoop install mortar/gate
 ```
 
 Without a clone:
