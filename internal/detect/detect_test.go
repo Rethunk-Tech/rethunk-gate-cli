@@ -1627,7 +1627,11 @@ func TestNestedProjectNoWorkflowNamedIsNotLabelledCI(t *testing.T) {
 // with a network and the chained rest without one.
 func TestNestedProjectVulnIsItsOwnGate(t *testing.T) {
 	bin := t.TempDir()
-	testutil.WriteExecutable(t, bin, "govulncheck")
+	govulncheck := "govulncheck"
+	if runtime.GOOS == "windows" {
+		govulncheck += ".exe"
+	}
+	testutil.WriteExecutable(t, bin, govulncheck)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module root\n\ngo 1.22\n")
