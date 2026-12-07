@@ -1623,6 +1623,23 @@ func TestNestedProjectNoWorkflowNamedIsNotLabelledCI(t *testing.T) {
 	qt.Check(t, qt.StringContains(gateNamed(t, detect(t, root), "sub").Source, "nested project sub"))
 }
 
+// A nested project's vulnerability scan is its own gate, so a caller can run it
+// with a network and the chained rest without one.
+func TestNestedProjectVulnIsItsOwnGate(t *testing.T) {
+	bin := t.TempDir()
+	testutil.WriteExecutable(t, bin, "govulncheck")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	root := t.TempDir()
+	testutil.Write(t, root, "go.mod", "module root\n\ngo 1.22\n")
+	testutil.Write(t, root, "sub/go.mod", "module sub\n\ngo 1.22\n")
+	proj := detect(t, root)
+	scan := gateNamed(t, proj, "sub-vuln")
+	qt.Check(t, qt.StringContains(scan.Summary, "govulncheck"))
+	qt.Check(t, qt.StringContains(scan.Source, "nested project sub-vuln"))
+	qt.Check(t, qt.Equals(scan.Dir, filepath.Join(root, "sub")))
+	qt.Check(t, qt.IsFalse(strings.Contains(gateNamed(t, proj, "sub").Summary, "govulncheck")))
+}
+
 func TestTestLikeScriptsRunAsTestWhenNoPlainTestExists(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

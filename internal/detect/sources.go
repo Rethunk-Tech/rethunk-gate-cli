@@ -1455,7 +1455,29 @@ func gateNestedPackage(ctx context.Context, proj *Project, rel string) {
 			proj.Installs = append(proj.Installs, in)
 		}
 	}
-	proj.Gates = append(proj.Gates, packageGate(gateName, dir, parts))
+	proj.Gates = append(proj.Gates, splitScanGate(gateName, dir, parts)...)
+}
+
+// splitScanGate chains a nested project's gates, with the vulnerability scan as
+// a gate of its own: it fetches its advisory database, so a caller that runs
+// the rest offline can still run it online.
+func splitScanGate(name, dir string, parts []Gate) []Gate {
+	var rest, scan []Gate
+	for _, g := range parts {
+		if g.Name == "vuln" {
+			scan = append(scan, g)
+		} else {
+			rest = append(rest, g)
+		}
+	}
+	var gates []Gate
+	if len(rest) > 0 {
+		gates = append(gates, packageGate(name, dir, rest))
+	}
+	if len(scan) > 0 {
+		gates = append(gates, packageGate(name+"-vuln", dir, scan))
+	}
+	return gates
 }
 
 // enteringText is the text of every root gate that changes into the package
