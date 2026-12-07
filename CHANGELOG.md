@@ -6,6 +6,12 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### Fixed
+
+- A nested project's vulnerability scan is its own `<dir>-vuln` gate beside the chained build, lint and test, so a caller can run it with network access and the rest without.
+
 ## [0.11.0] - 2026-12-05
 
 ### Changed
