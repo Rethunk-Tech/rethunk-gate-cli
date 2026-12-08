@@ -158,3 +158,20 @@ func TestListShowsTheFirstLineOfAMultiLineRun(t *testing.T) {
 	stdout, _, _ = runGateTest(t, "-C", root, "--list", "--json")
 	qt.Check(t, qt.StringContains(stdout, "echo two"), qt.Commentf("json = %q", stdout))
 }
+
+// An excluded nested directory yields no gate of any kind, its vulnerability
+// scan included, and no note claims CI runs a directory no workflow names.
+func TestExcludeDropsNestedVulnGateAndSaysNothingOfCI(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "")
+	testutil.Write(t, root, "rust/tmpl/Cargo.toml", "[package]\nname = \"tmpl\"\nversion = \"0.1.0\"\n")
+	testutil.Write(t, root, "rust/tmpl/src/lib.rs", "")
+
+	stdout, _, _ := runGateTest(t, "-C", root, "--list")
+	qt.Check(t, qt.StringContains(stdout, "rust/tmpl-vuln"))
+
+	testutil.Write(t, root, ".gate.toml", "[detect]\nexclude = [\"rust/tmpl\"]\n")
+	stdout, _, _ = runGateTest(t, "-C", root, "--list")
+	qt.Check(t, qt.IsFalse(strings.Contains(stdout, "rust/tmpl")))
+}

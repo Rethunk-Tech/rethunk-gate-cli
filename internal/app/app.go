@@ -1031,8 +1031,8 @@ func (st *runState) buildGates(ctx context.Context, proj detect.Project, cfg con
 		include = expandNeeds(roles, cfg)
 	}
 	for _, g := range proj.Gates {
-		if note := leftOutNote(cfg, proj.Root, g); note != "" {
-			project.Notes = append(project.Notes, note)
+		if note, left := leftOutNote(cfg, proj.Root, g); left {
+			project.Notes = appendNote(project.Notes, note)
 			project.Installs = slices.DeleteFunc(slices.Clone(project.Installs), func(in detect.Install) bool { return in.Dir == g.Dir })
 			continue
 		}
@@ -1164,20 +1164,32 @@ func missingRoles(roles []string, gates []gateSpec) []string {
 	return missing
 }
 
-// leftOutNote says why a detected gate is not run, or returns "".
-func leftOutNote(cfg config.Config, root string, g detect.Gate) string {
+func appendNote(notes []string, note string) []string {
+	if note == "" {
+		return notes
+	}
+	return append(notes, note)
+}
+
+// leftOutNote says why a detected gate is not run, and whether it is left out.
+// The note is empty when there is nothing true to say: "CI runs X/" is claimed
+// only for a directory a workflow names.
+func leftOutNote(cfg config.Config, root string, g detect.Gate) (string, bool) {
 	// Directory-named gates, and the canon role: everything else is a
 	// role, turned off by configuring it rather than by detect.exclude.
 	if cfg.Excluded(g.Name) && (g.Dir != "" || g.Name == "canon") {
-		if g.Dir != "" {
-			return "CI runs " + g.Name + "/, but detect.exclude in .gate.toml leaves it out"
+		switch {
+		case g.Dir == "":
+			return "canon, but detect.exclude in .gate.toml leaves it out", true
+		case strings.HasPrefix(g.Source, "CI working-directory "):
+			return "CI runs " + strings.TrimSuffix(g.Name, "-vuln") + "/, but detect.exclude in .gate.toml leaves it out", true
 		}
-		return "canon, but detect.exclude in .gate.toml leaves it out"
+		return "", true
 	}
 	if by := configEnters(cfg, root, g); by != "" {
-		return "CI runs " + g.Name + "/, and " + by + " already enters it; not gated twice"
+		return "CI runs " + g.Name + "/, and " + by + " already enters it; not gated twice", true
 	}
-	return ""
+	return "", false
 }
 
 // detectedSpec builds the gate detection found, with the configuration's

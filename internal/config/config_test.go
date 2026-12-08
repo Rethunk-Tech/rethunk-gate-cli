@@ -357,6 +357,7 @@ func TestDetectExcludeMatchesByNameOrLastSegment(t *testing.T) {
 	qt.Check(t, qt.IsTrue(cfg.Excluded(".github/test-fixtures/python-app-broken")))
 	qt.Check(t, qt.IsTrue(cfg.Excluded(".github/test-fixtures/python-app-unformatted")))
 	qt.Check(t, qt.IsTrue(cfg.Excluded("tools/scratch")))
+	qt.Check(t, qt.IsTrue(cfg.Excluded("tools/scratch-vuln")))
 	qt.Check(t, qt.IsFalse(cfg.Excluded(".github/test-fixtures/python-app")))
 	qt.Check(t, qt.IsFalse(cfg.Excluded("lint")))
 }

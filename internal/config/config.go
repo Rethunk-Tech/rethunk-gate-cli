@@ -604,6 +604,11 @@ func mergeEnv(gate string, dst, src map[string]string) (unusable []string) {
 // segment, with path.Match's wildcards, so `python-app-broken` and
 // `.github/test-fixtures/*-broken` both name it.
 func (c *Config) Excluded(name string) bool {
+	// A nested project's vulnerability scan is its own gate, named
+	// <dir>-vuln, and goes with the directory.
+	if dir, ok := strings.CutSuffix(name, "-vuln"); ok && c.Excluded(dir) {
+		return true
+	}
 	for _, pattern := range c.Exclude {
 		if ok, _ := pathpkg.Match(pattern, name); ok {
 			return true
