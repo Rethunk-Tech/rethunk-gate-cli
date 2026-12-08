@@ -168,10 +168,14 @@ func TestExcludeDropsNestedVulnGateAndSaysNothingOfCI(t *testing.T) {
 	testutil.Write(t, root, "rust/tmpl/Cargo.toml", "[package]\nname = \"tmpl\"\nversion = \"0.1.0\"\n")
 	testutil.Write(t, root, "rust/tmpl/src/lib.rs", "")
 
+	// Listed as a vuln gate where cargo-audit is installed, else as a skip note naming the directory.
 	stdout, _, _ := runGateTest(t, "-C", root, "--list")
-	qt.Check(t, qt.StringContains(stdout, "rust/tmpl-vuln"))
+	qt.Check(t, qt.StringContains(stdout, "rust/tmpl"))
 
 	testutil.Write(t, root, ".gate.toml", "[detect]\nexclude = [\"rust/tmpl\"]\n")
 	stdout, _, _ = runGateTest(t, "-C", root, "--list")
-	qt.Check(t, qt.IsFalse(strings.Contains(stdout, "rust/tmpl")))
+	// No gate of either kind; a missing tool's note may still name it, as in
+	// TestExcludedNestedPackageSkipDoesNotMakeThePassPartial.
+	qt.Check(t, qt.IsFalse(strings.Contains(stdout, "rust/tmpl-vuln")))
+	qt.Check(t, qt.IsFalse(strings.Contains(stdout, "from nested project rust/tmpl")))
 }
