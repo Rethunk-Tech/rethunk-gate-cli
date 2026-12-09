@@ -276,6 +276,11 @@ type options struct {
 	// the caller named a subset of its gates.
 	root    string
 	partial bool
+	// fullRoles is every role a bare run here would run, and fullHoles
+	// whether one is skipped for want of a tool; set only for a named or
+	// --failed run, whose record merges into the same tree's.
+	fullRoles []string
+	fullHoles bool
 
 	// tempDir is this run's private TMPDIR and GOTMPDIR, empty when no base
 	// was available to make one under. runGates fills it in and removes it.
@@ -591,7 +596,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 		fingerprint, portable string
 	}
 	if opts.root != "" {
-		start.tree = stored.ReadTree(ctx, opts.root)
+		start.tree = readTreeWithID(ctx, opts.root)
 		start.fingerprint, start.portable = gateFingerprints(ctx, opts)
 	}
 	sc := groupRun{userStopped: func() bool { return ctx.Err() != nil }, loads: newLoadWaiter(opts, stderr), opts: opts, results: results, stream: stream, needed: resolveNeeds(opts.gates), done: make([]chan struct{}, len(opts.gates))}
@@ -685,6 +690,16 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	return code
 }
 
+// readTreeWithID is the tree state with its git tree id, which the record
+// keeps so a commit of this tree can inherit the pass.
+func readTreeWithID(ctx context.Context, root string) stored.State {
+	state := stored.ReadTree(ctx, root)
+	if state.OK {
+		state.Tree = stored.TreeID(ctx, root, state.Dirty)
+	}
+	return state
+}
+
 func warnUnreadableTree(stderr io.Writer, opts options) {
 	if !opts.quiet {
 		fmt.Fprintln(stderr, "gate: the working tree could not be read; no result record was saved")
@@ -700,18 +715,22 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 		Schema: recordSchema, Root: stored.Canonical(opts.root), Head: state.Head, Dirty: state.Dirty, Status: state.Status,
 		Partial: opts.partial || len(opts.partialWhy) > 0, Started: started, Finished: started.Add(wall), Exit: int(code),
 		Fingerprint: fingerprint, PortableFingerprint: portable, LoadWaitMs: waited.Milliseconds(),
-		Gates: make([]result, 0, len(results)),
+		Gates: make([]result, 0, len(results)), Tree: state.Tree,
+		Holes: len(opts.partialWhy) > 0 || len(opts.skippedTools) > 0,
 	}
 	for _, res := range results {
 		rec.Gates = append(rec.Gates, toResult(res))
 	}
-	if !rec.Partial || code != Success || !freshFullPass(opts.environ(), rec.Root, state) {
+	if old, err := loadRecord(opts.environ(), rec.Root); err == nil && rec.Partial {
+		rec, _ = mergeRecord(old, rec, opts.fullRoles, opts.fullHoles)
+	}
+	if !rec.Partial || rec.Exit != 0 || !freshFullPass(opts.environ(), rec.Root, state) {
 		if err := writeRecord(opts.environ(), rec); err != nil {
 			fmt.Fprintf(stderr, "gate: cannot write the result record: %v\n", err)
 		}
 	}
 	// Another worktree of the repository at this HEAD may stand on this pass.
-	if !rec.Partial && !rec.Dirty && code == Success {
+	if !rec.Partial && !rec.Dirty && rec.Exit == 0 {
 		if path, ok := repoPassPath(ctx, opts.root); ok {
 			if err := writeRecordAt(path, rec); err != nil {
 				fmt.Fprintf(stderr, "gate: cannot write the repository's pass: %v\n", err)

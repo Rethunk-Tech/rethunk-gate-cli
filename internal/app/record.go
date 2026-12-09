@@ -63,7 +63,13 @@ type record struct {
 
 	// Partial marks a `gate run <names>` run: only the named gates ran, so a
 	// pass here is not the project's whole gate passing.
-	Partial  bool      `json:"partial"`
+	Partial bool `json:"partial"`
+	// Holes is a check a gate skipped, or a role left out for want of a tool:
+	// a merge of named runs stays partial while any run had one.
+	Holes bool `json:"holes,omitempty"`
+	// Tree is the work tree's git tree id at the start of the run, so a commit
+	// of exactly that tree can carry the record to its own head.
+	Tree     string    `json:"tree,omitempty"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"`
 	Exit     int       `json:"exit"`
@@ -247,6 +253,7 @@ func runRecord(ctx context.Context, dir string, asJSON bool, stdout, stderr io.W
 		return Fatal
 	}
 	state := stored.ReadTree(ctx, proj.Root)
+	carryRecord(ctx, env.From(ctx), &rec, state)
 	fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
 	if asJSON {
 		if err := writeRecordView(stdout, &rec, state, fresh, reason); err != nil {
@@ -292,6 +299,7 @@ func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Wri
 	})
 	if rec, err := loadRecord(opts.environ(), root); err == nil && rec.Root == canon && standsIn(rec, opts.gates) {
 		read()
+		carryRecord(ctx, opts.environ(), &rec, state)
 		if fresh, _ := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state); fresh && rec.Fingerprint == exact {
 			if !opts.quiet {
 				fmt.Fprintf(stdout, "gate: ok (unchanged since %s)\n", rec.Finished.Local().Format("15:04:05"))
@@ -682,4 +690,52 @@ func selectFailed(ctx context.Context, root string, opts *options, stderr io.Wri
 		return InvalidUsage
 	}
 	return Success
+}
+
+// mergeRecord folds a named run into the record of the same tree: the union
+// of gates, a gate run again replacing its earlier entry. It stays partial
+// until the union covers every role a bare run would run. ok is false for a
+// different tree or schema, which keeps the new record alone.
+func mergeRecord(old, rec record, roles []string, holes bool) (record, bool) {
+	if len(roles) == 0 || old.Schema != recordSchema || old.Root != rec.Root || old.Head != rec.Head || old.Status != rec.Status {
+		return rec, false
+	}
+	replaced := map[string]bool{}
+	for _, g := range rec.Gates {
+		if g.Name != "" {
+			replaced[g.Name] = true
+		}
+	}
+	var gates []result
+	exit := rec.Exit
+	for _, g := range old.Gates {
+		if replaced[g.Name] {
+			continue
+		}
+		if exit == 0 && lastFailedName(g) != "" {
+			exit = old.Exit
+		}
+		gates = append(gates, g)
+	}
+	rec.Gates = append(gates, rec.Gates...)
+	rec.Exit, rec.Started, rec.Holes = exit, old.Started, rec.Holes || old.Holes || holes
+	have := map[string]bool{}
+	for _, g := range rec.Gates {
+		have[g.Name] = true
+	}
+	rec.Partial = rec.Holes || slices.ContainsFunc(roles, func(r string) bool { return !have[r] })
+	return rec, true
+}
+
+// carryRecord moves rec to state's head when state is a clean checkout of the
+// very tree the run gated, as after committing it.
+func carryRecord(ctx context.Context, e env.Env, rec *record, state stored.State) {
+	if rec.Tree == "" || rec.Schema != recordSchema || !state.OK || state.Dirty || (rec.Head == state.Head && rec.Status == state.Status) {
+		return
+	}
+	if stored.TreeID(ctx, rec.Root, false) != rec.Tree {
+		return
+	}
+	rec.Head, rec.Status, rec.Dirty = state.Head, state.Status, false
+	_ = writeRecord(e, *rec)
 }

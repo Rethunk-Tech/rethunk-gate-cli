@@ -669,6 +669,7 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 		return code
 	}
 	st.setBudget(project, configured, roles)
+	st.fullSet(ctx, dir, len(roles) > 0)
 	return runGates(ctx, *opts, stdout, stderr)
 }
 
@@ -856,6 +857,31 @@ func writeRequestedListing(stdout, stderr io.Writer, project detect.Project, con
 		return Success, true
 	}
 	return Success, false
+}
+
+// fullSet reads what a bare run here would run into opts.fullRoles, so a
+// named run's record can tell when it has become the whole pass.
+func (st *runState) fullSet(ctx context.Context, dir string, named bool) {
+	if !st.opts.partial || st.opts.root == "" || (!named && !st.opts.failed) || st.opts.quick {
+		return
+	}
+	full := *st
+	full.opts.gates, full.opts.optIn, full.opts.failed = nil, nil, false
+	project, cfg, _, ok := full.detectGates(ctx, dir, nil, io.Discard)
+	if !ok {
+		return
+	}
+	if _, ok := full.dropE2E(project, io.Discard); !ok {
+		return
+	}
+	for _, g := range full.opts.gates {
+		if g.role != "" {
+			st.opts.fullRoles = append(st.opts.fullRoles, g.role)
+		}
+	}
+	for _, sk := range project.Skipped {
+		st.opts.fullHoles = st.opts.fullHoles || cfg.Gates[sk.Role].Run == ""
+	}
 }
 
 // dropE2E removes the e2e gates a default run skips, and refuses a run left

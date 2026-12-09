@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- Named passes (`gate run NAME...`, `--failed`) over one tree merge into one result record, which turns full once every gate a bare run would run is in it, and a record of a tree carries to a clean commit of that same tree. The record gains optional `tree` and `holes` fields; schema stays 3.
 - A nested project's vulnerability scan is its own `<dir>-vuln` gate beside the chained build, lint and test, so a caller can run it with network access and the rest without.
 - `detect.exclude` of a directory also drops its `<dir>-vuln` gate, and the "CI runs X/" note appears only for a directory a workflow names.
 

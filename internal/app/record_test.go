@@ -509,6 +509,41 @@ func TestPartialPassKeepsAFreshFullPassRecord(t *testing.T) {
 	qt.Check(t, qt.Equals(code, Success))
 }
 
+// Two named passes over one tree end in one full record, and committing
+// that tree carries the record to the new commit.
+func TestNamedPassesMergeAndCarryToACommit(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
+	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	committedRepo(t, root)
+	testutil.Write(t, root, "new.txt", "x")
+
+	_, _, code := runGateTest(t, "-C", root, "run", "build")
+	qt.Assert(t, qt.Equals(code, Success))
+	qt.Assert(t, qt.IsTrue(readRecord(t, root).Partial))
+	_, _, code = runGateTest(t, "-C", root, "run", "test")
+	qt.Assert(t, qt.Equals(code, Success))
+	rec := readRecord(t, root)
+	qt.Check(t, qt.IsFalse(rec.Partial))
+	qt.Check(t, qt.HasLen(rec.Gates, 2))
+	_, _, code = runGateTest(t, "-C", root, "record")
+	qt.Check(t, qt.Equals(code, Success))
+
+	gitIn(t, root, "add", ".")
+	gitIn(t, root, "commit", "--quiet", "-m", "second")
+	_, _, code = runGateTest(t, "-C", root, "record")
+	qt.Check(t, qt.Equals(code, Success))
+	qt.Check(t, qt.Equals(readRecord(t, root).Head, gitIn(t, root, "rev-parse", "HEAD")))
+
+	// A different tree at the new head is not carried.
+	testutil.Write(t, root, "new.txt", "y")
+	gitIn(t, root, "commit", "--quiet", "-am", "third")
+	_, _, code = runGateTest(t, "-C", root, "record")
+	qt.Check(t, qt.Equals(code, recordNotFresh))
+}
+
 func TestRecordSaysFailedAfterAFailedRun(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -582,7 +617,7 @@ func TestRecordStaleWhenHeadOrSchemaDiffer(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, Success))
 
 	rec := readRecord(t, root)
-	rec.Head = "0000000000000000000000000000000000000000"
+	rec.Head, rec.Tree = "0000000000000000000000000000000000000000", ""
 	qt.Assert(t, qt.IsNil(writeRecord(testEnv(t), rec)))
 	stdout, stderr, code := runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Equals(code, recordNotFresh))
@@ -801,7 +836,8 @@ func TestFailedRerunsOnlyLastFailures(t *testing.T) {
 				qt.Check(t, qt.Not(qt.StringContains(stdout, s)), qt.Commentf("stdout = %q", stdout))
 			}
 			if tc.wantCode == Code(2) {
-				qt.Check(t, qt.IsTrue(readRecord(t, root).Partial))
+				// The rerun merges into the earlier full record of the same tree.
+				qt.Check(t, qt.Equals(readRecord(t, root).Exit, 2))
 			}
 		})
 	}

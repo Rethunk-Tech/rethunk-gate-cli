@@ -34,7 +34,10 @@ type State struct {
 	Head   string
 	Dirty  bool
 	Status string
-	OK     bool
+	// Tree is the tree id of the work tree at the start of a run, set only by
+	// the run that records it (see TreeID).
+	Tree string
+	OK   bool
 	// Unreadable is a repository with a HEAD whose worktree could not be
 	// read, as opposed to a directory that is not a repository.
 	Unreadable bool
@@ -48,6 +51,53 @@ type Loaded struct {
 	Partial bool
 	Exit    int
 	Path    string
+}
+
+// TreeID is the git tree id of root's whole work tree: HEAD's tree when it
+// is clean, otherwise a throwaway copy of the index with every non-ignored
+// file added, so a commit of exactly this tree has the same id. Clean filter
+// drivers are blanked so reading a repository never runs a program it names.
+// Empty when git cannot say.
+func TreeID(ctx context.Context, root string, dirty bool) string {
+	e := env.From(ctx)
+	git := func(extraEnv []string, args ...string) (string, bool) {
+		cmd := e.Command(ctx, "git", append([]string{"-C", root, "-c", "core.fsmonitor="}, args...)...)
+		cmd.Env = append(gitEnv(e, ""), extraEnv...)
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err == nil
+	}
+	if !dirty {
+		id, _ := git(nil, "rev-parse", "--verify", "HEAD^{tree}")
+		return id
+	}
+	index, ok := git(nil, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if !ok {
+		return ""
+	}
+	dir, err := os.MkdirTemp("", "gate-tree-*")
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	tmp := filepath.Join(dir, "index")
+	if data, err := os.ReadFile(index); err == nil { //nolint:gosec // git's own index path, from rev-parse
+		if os.WriteFile(tmp, data, 0o600) != nil { //nolint:gosec // a fresh private temp dir
+			return ""
+		}
+	}
+	add := []string{"-c", "core.autocrlf=false"}
+	drivers, _ := git(nil, "config", "--name-only", "--get-regexp", `^filter\..*\.(clean|process)$`)
+	for name := range strings.SplitSeq(drivers, "\n") {
+		if name != "" {
+			add = append(add, "-c", name+"=")
+		}
+	}
+	withIndex := []string{"GIT_INDEX_FILE=" + tmp}
+	if _, ok := git(withIndex, append(add, "add", "-A", "--", ":/")...); !ok {
+		return ""
+	}
+	id, _ := git(withIndex, "write-tree")
+	return id
 }
 
 // ReadTree asks git for HEAD and the working tree. Optional locks are off so
