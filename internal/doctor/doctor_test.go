@@ -768,6 +768,16 @@ func TestStaleResultIsAFindingAndAFreshOneIsNot(t *testing.T) {
 	qt.Check(t, qt.IsFalse(reported(findings, "result-not-fresh")),
 		qt.Commentf("a fresh record was flagged: %v", checkNames(findings)))
 
+	// A record whose tree is this commit's reads as carried, though its head is another commit.
+	carried := resultRecord(state)
+	carried["head"] = "0000000000000000000000000000000000000000"
+	carried["tree"] = result.TreeID(t.Context(), dir, false)
+	writeFixtureRecord(t, dir, carried)
+	findings, err = Run(t.Context(), dir)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.IsFalse(reported(findings, "result-not-fresh")),
+		qt.Commentf("a record carried to this commit was flagged: %v", checkNames(findings)))
+
 	old := resultRecord(state)
 	old["schema"] = 2
 	writeFixtureRecord(t, dir, old)

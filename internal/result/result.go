@@ -51,6 +51,8 @@ type Loaded struct {
 	Partial bool
 	Exit    int
 	Path    string
+	// Tree is the work tree's id when the run started; empty in a record from before it was kept.
+	Tree string
 }
 
 // TreeID is the git tree id of root's whole work tree: HEAD's tree when it
@@ -764,13 +766,14 @@ func Load(e env.Env, root string) (Loaded, error) {
 		Status  string `json:"status"`
 		Partial bool   `json:"partial"`
 		Exit    int    `json:"exit"`
+		Tree    string `json:"tree"`
 	}
 	if err := json.Unmarshal(data, &rec); err != nil {
 		return Loaded{}, err
 	}
 	return Loaded{
 		Schema: rec.Schema, Head: rec.Head, Status: rec.Status,
-		Partial: rec.Partial, Exit: rec.Exit, Path: path,
+		Partial: rec.Partial, Exit: rec.Exit, Path: path, Tree: rec.Tree,
 	}, nil
 }
 

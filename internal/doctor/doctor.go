@@ -161,6 +161,12 @@ func checkResultRecord(ctx context.Context, root string, add func(Finding)) {
 		return
 	}
 	state := result.ReadTree(ctx, root)
+	// A clean commit of exactly the tree the run saw is what gate record carries the record to;
+	// doctor stays read-only and judges it as carried.
+	if loaded.Tree != "" && state.OK && !state.Dirty && (loaded.Head != state.Head || loaded.Status != state.Status) &&
+		result.TreeID(ctx, root, false) == loaded.Tree {
+		loaded.Head, loaded.Status = state.Head, state.Status
+	}
 	fresh, reason := result.Verdict(loaded.Schema, loaded.Head, loaded.Status, loaded.Partial, loaded.Exit, state)
 	if fresh {
 		return
