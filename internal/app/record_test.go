@@ -990,119 +990,72 @@ func TestUnchangedTreeSkip(t *testing.T) {
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 1), qt.Commentf("a fresh pass ran again"))
 }
 
-// A stricter limit is a different run: a pass stored under the default 1m
-// says nothing about what a 1s limit would have done.
-func TestUnchangedTreeRunsWhenTheTimeoutDiffers(t *testing.T) {
-	t.Parallel()
-	root, marker := unchangedSkipRepo(t)
-	_, stderr, code := runGateTest(t, "-C", root)
+func runPassed(t *testing.T, root string, args ...string) string {
+	t.Helper()
+	stdout, stderr, code := runGateTest(t, append([]string{"-C", root}, args...)...)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Assert(t, qt.Equals(markerHits(t, marker, "ran"), 1))
-
-	stdout, stderr, code := runGateTest(t, "-C", root, "--timeout", "1s")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.Not(qt.StringContains(stdout, "unchanged since")), qt.Commentf("stdout = %q", stdout))
-	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("a different --timeout was skipped"))
+	return stdout
 }
 
-func TestUnchangedTreeRunsWhenEdited(t *testing.T) {
-	t.Parallel()
-	root, marker := unchangedSkipRepo(t)
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-
-	testutil.Write(t, root, "dirty", "x")
-	_, stderr, code = runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("an edit was skipped"))
-}
-
-func TestUnchangedTreeRunsWhenHeadMoves(t *testing.T) {
-	t.Parallel()
-	root, marker := unchangedSkipRepo(t)
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo moved\n")
-	cmd := exec.CommandContext(testCtx(t), "git", "-c", "user.name=t", "-c", "user.email=t@t", "add", ".")
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-	qt.Assert(t, qt.IsNil(cmd.Run()))
-	cmd = exec.CommandContext(testCtx(t), "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "move")
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-	qt.Assert(t, qt.IsNil(cmd.Run()))
-
-	_, stderr, code = runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("a new commit was skipped"))
-}
-
-func TestUnchangedTreeRunsWhenAged(t *testing.T) {
-	t.Parallel()
-	root, marker := unchangedSkipRepo(t)
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-
+func mutateRecord(t *testing.T, root string, mutate func(*record)) {
+	t.Helper()
 	rec := readRecord(t, root)
-	rec.Finished = time.Now().Add(-11 * time.Minute)
+	mutate(&rec)
 	qt.Assert(t, qt.IsNil(writeRecord(testEnv(t), rec)))
-
-	_, stderr, code = runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("an aged record was skipped"))
 }
 
-func TestUnchangedTreeRunsWhenRecordIsFromTheFuture(t *testing.T) {
-	t.Parallel()
-	root, marker := unchangedSkipRepo(t)
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-
-	rec := readRecord(t, root)
-	rec.Finished = time.Now().Add(2 * time.Hour)
-	qt.Assert(t, qt.IsNil(writeRecord(testEnv(t), rec)))
-
-	_, stderr, code = runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("a record dated after now was skipped"))
+func commitAll(t *testing.T, root, msg string) {
+	t.Helper()
+	for _, args := range [][]string{{"add", "."}, {"commit", "--quiet", "-m", msg}} {
+		cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...) //nolint:gosec // test repository commands are fixed git operations
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		qt.Assert(t, qt.IsNil(cmd.Run()))
+	}
 }
 
-func TestUnchangedTreeForceRuns(t *testing.T) {
+// Every way a second run must not replay the first. A stricter --timeout is a
+// different run: a pass stored under the default says nothing about what a 1s
+// limit would have done. NDJSON consumers need their lines, not the
+// "unchanged" text line. --force-cache is not a row: it sets TURBO_FORCE in
+// every gate's env, so the fingerprint already differs.
+func TestUnchangedTreeReruns(t *testing.T) {
 	t.Parallel()
-	root, marker := unchangedSkipRepo(t)
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-
-	_, stderr, code = runGateTest(t, "-C", root, "--force")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("--force was skipped"))
-}
-
-// NDJSON consumers need their lines, not the "unchanged" text line.
-// --force-cache is not tested apart: it sets TURBO_FORCE in every gate's env,
-// so the fingerprint already differs and a replay cannot happen.
-func TestUnchangedTreeNdjsonRuns(t *testing.T) {
-	t.Parallel()
-	root, marker := unchangedSkipRepo(t)
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-
-	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.Not(qt.StringContains(stdout, "unchanged since")), qt.Commentf("stdout = %q", stdout))
-	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("--ndjson was skipped"))
-}
-
-func TestUnchangedTreeE2ERuns(t *testing.T) {
-	t.Parallel()
-	root, marker := unchangedSkipRepo(t)
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-
-	_, stderr, code = runGateTest(t, "-C", root, "--e2e")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.Equals(markerHits(t, marker, "e2e"), 1), qt.Commentf("--e2e was skipped"))
+	for _, tc := range []struct {
+		name   string
+		mutate func(t *testing.T, root string)
+		second []string
+		word   string
+		hits   int
+	}{
+		{name: "timeout differs", second: []string{"--timeout", "1s"}, word: "ran", hits: 2},
+		{name: "edited", mutate: func(t *testing.T, root string) { testutil.Write(t, root, "dirty", "x") }, word: "ran", hits: 2},
+		{name: "head moves", mutate: func(t *testing.T, root string) {
+			testutil.Write(t, root, "Makefile", "help:\n\t@echo moved\n")
+			commitAll(t, root, "move")
+		}, word: "ran", hits: 2},
+		{name: "aged", mutate: func(t *testing.T, root string) {
+			mutateRecord(t, root, func(r *record) { r.Finished = time.Now().Add(-11 * time.Minute) })
+		}, word: "ran", hits: 2},
+		{name: "record from the future", mutate: func(t *testing.T, root string) {
+			mutateRecord(t, root, func(r *record) { r.Finished = time.Now().Add(2 * time.Hour) })
+		}, word: "ran", hits: 2},
+		{name: "force", second: []string{"--force"}, word: "ran", hits: 2},
+		{name: "ndjson", second: []string{"--ndjson"}, word: "ran", hits: 2},
+		{name: "e2e", second: []string{"--e2e"}, word: "e2e", hits: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, marker := unchangedSkipRepo(t)
+			runPassed(t, root)
+			if tc.mutate != nil {
+				tc.mutate(t, root)
+			}
+			stdout := runPassed(t, root, tc.second...)
+			qt.Check(t, qt.Not(qt.StringContains(stdout, "unchanged since")), qt.Commentf("stdout = %q", stdout))
+			qt.Check(t, qt.Equals(markerHits(t, marker, tc.word), tc.hits), qt.Commentf("the second run was skipped"))
+		})
+	}
 }
 
 func TestUnchangedTreePartialAndFailedRun(t *testing.T) {
