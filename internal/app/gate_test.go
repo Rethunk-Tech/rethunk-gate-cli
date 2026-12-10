@@ -42,6 +42,56 @@ func listedNamed(t *testing.T, gates []listedGate, name string) listedGate {
 	return listedGate{}
 }
 
+// listJSON runs `--json` on root and decodes the listing, returning the raw
+// stdout beside it for assertions about the text itself.
+func listJSON(t *testing.T, root string) (listing, string) {
+	t.Helper()
+	stdout, stderr, code := runGateTest(t, "-C", root, "--json")
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate --json = %d, stderr = %q", code, stderr))
+	var got listing
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)), qt.Commentf("stdout is not JSON: %q", stdout))
+	return got, stdout
+}
+
+// ndjsonResult decodes stdout that must be exactly one result line.
+func ndjsonResult(t *testing.T, stdout string) result {
+	t.Helper()
+	var r result
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(strings.TrimSpace(stdout)), &r)),
+		qt.Commentf("stdout is not one JSON line: %q", stdout))
+	return r
+}
+
+// systemPathAfterFake narrows PATH to the fake tool planted first and the
+// system directories.
+func systemPathAfterFake(t *testing.T) {
+	t.Helper()
+	fake, _, _ := strings.Cut(getenv(t, "PATH"), string(os.PathListSeparator))
+	setenv(t, "PATH", fake+string(os.PathListSeparator)+"/usr/bin:/bin")
+}
+
+// conventionProject is a bare package plus the tool a convention gate keys
+// on; shellcheck also gets the script it would check. It returns the root and
+// the planted tool's path.
+func conventionProject(t *testing.T, tool string) (root, bin string) {
+	t.Helper()
+	root = t.TempDir()
+	bin = plantBin(t, root, tool)
+	testutil.Write(t, root, "package.json", `{"name":"app"}`)
+	if tool == "shellcheck" {
+		testutil.Write(t, root, "build.sh", "#!/bin/sh\ntrue\n")
+	}
+	return root, bin
+}
+
+func gateNames(gates []listedGate) []string {
+	var names []string
+	for _, g := range gates {
+		names = append(names, g.Name)
+	}
+	return names
+}
+
 func namesWithoutCanon(gates []listedGate) []string {
 	var names []string
 	for _, g := range gates {
@@ -526,33 +576,13 @@ func TestJobsCapsConcurrency(t *testing.T) {
 	qt.Check(t, qt.Equals(code, InvalidUsage), qt.Commentf("jobs = 0 = %d, stderr = %q", code, stderr))
 	qt.Check(t, qt.StringContains(stderr, "jobs"), qt.Commentf("stderr = %q", stderr))
 
-	peak := func(t *testing.T, prefix string, args ...string) int {
-		t.Helper()
-		root := t.TempDir()
-		qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(root, "active"), 0o700)))
-		qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(root, "seen"), 0o700)))
-		var b strings.Builder
-		b.WriteString(prefix)
-		for i := range 3 {
-			run := fmt.Sprintf(`touch active/%[1]d; i=0; max=0; while [ "$i" -lt 40 ]; do n=$(ls -1 active | wc -l); n=$((n)); if [ "$n" -gt "$max" ]; then max=$n; fi; i=$((i+1)); done; echo "$max" > seen/%[1]d; rm -f active/%[1]d`, i)
-			fmt.Fprintf(&b, "[gates.g%d]\nrun = %q\n\n", i, run)
-		}
-		testutil.Write(t, root, ".gate.toml", b.String())
-		argv := append([]string{"-C", root}, args...)
-		_, errBuf, code := runGateTest(t, argv...)
-		if code != Success {
-			t.Fatalf("gate = %d, stderr = %q", code, errBuf)
-		}
-		return peakSeen(t, filepath.Join(root, "seen"))
-	}
-
-	if n := peak(t, "", "--jobs", "2"); n > 2 {
+	if n := peakConcurrency(t, "", "--jobs", "2"); n > 2 {
 		t.Errorf("--jobs 2 ran %d gates at once", n)
 	}
-	if n := peak(t, "", "-j", "2"); n > 2 {
+	if n := peakConcurrency(t, "", "-j", "2"); n > 2 {
 		t.Errorf("-j 2 ran %d gates at once", n)
 	}
-	if n := peak(t, "jobs = 2\n\n"); n > 2 {
+	if n := peakConcurrency(t, "jobs = 2\n\n"); n > 2 {
 		t.Errorf("jobs = 2 ran %d gates at once", n)
 	}
 }
@@ -565,20 +595,31 @@ func TestGATEJOBSCapsConcurrency(t *testing.T) {
 	qt.Check(t, qt.StringContains(stderr, "GATE_JOBS"), qt.Commentf("stderr = %q", stderr))
 
 	setenv(t, "GATE_JOBS", "2")
+	if n := peakConcurrency(t, ""); n > 2 {
+		t.Errorf("GATE_JOBS=2 ran %d gates at once", n)
+	}
+}
+
+// peakConcurrency runs three overlapping gates under config prefix and args
+// and returns the most gates any of them saw active at once.
+func peakConcurrency(t *testing.T, prefix string, args ...string) int {
+	t.Helper()
 	root := t.TempDir()
 	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(root, "active"), 0o700)))
 	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(root, "seen"), 0o700)))
 	var b strings.Builder
+	b.WriteString(prefix)
 	for i := range 3 {
 		run := fmt.Sprintf(`touch active/%[1]d; i=0; max=0; while [ "$i" -lt 40 ]; do n=$(ls -1 active | wc -l); n=$((n)); if [ "$n" -gt "$max" ]; then max=$n; fi; i=$((i+1)); done; echo "$max" > seen/%[1]d; rm -f active/%[1]d`, i)
 		fmt.Fprintf(&b, "[gates.g%d]\nrun = %q\n\n", i, run)
 	}
 	testutil.Write(t, root, ".gate.toml", b.String())
-	_, errBuf, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", errBuf))
-	if n := peakSeen(t, filepath.Join(root, "seen")); n > 2 {
-		t.Errorf("GATE_JOBS=2 ran %d gates at once", n)
+	argv := append([]string{"-C", root}, args...)
+	_, errBuf, code := runGateTest(t, argv...)
+	if code != Success {
+		t.Fatalf("gate = %d, stderr = %q", code, errBuf)
 	}
+	return peakSeen(t, filepath.Join(root, "seen"))
 }
 
 func peakSeen(t *testing.T, dir string) int {
@@ -2061,11 +2102,7 @@ func TestConfigOverridesADetectedGateInsteadOfDuplicatingIt(t *testing.T) {
 	testutil.Write(t, root, ".gate.toml",
 		"[gates.ci]\nrun = \"echo config-ci\"\n\n[gates.e2e]\nrun = \"echo e2e\"\n")
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "--json")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate --json = %d, stderr = %q", code, stderr))
-
-	var got listing
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)), qt.Commentf("stdout is not JSON: %q", stdout))
+	got, stdout := listJSON(t, root)
 
 	// One ci, and the config-only gate detection could not infer is still added.
 	qt.Assert(t, qt.DeepEquals(namesWithoutCanon(got.Gates), []string{"ci", "e2e"}), qt.Commentf("listing = %q", stdout))
@@ -2192,9 +2229,7 @@ func TestNDJSONKeepsStdoutMachineOnly(t *testing.T) {
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "gate: ok")),
 		qt.Commentf("stdout = %q", stdout))
 
-	var r result
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(strings.TrimSpace(stdout)), &r)),
-		qt.Commentf("stdout = %q", stdout))
+	r := ndjsonResult(t, stdout)
 	qt.Check(t, qt.Equals(r.Status, "ok"))
 	qt.Assert(t, qt.IsNotNil(r.Code))
 	qt.Check(t, qt.Equals(*r.Code, 0))
@@ -2630,17 +2665,10 @@ func TestNDJSONIsRefusedForDoctor(t *testing.T) {
 // for a tool whose whole premise is one line on screen.
 func TestShellGateShowsASummaryAndStillRunsEveryScript(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	shellcheck := plantBin(t, root, "shellcheck")
-	testutil.Write(t, root, "package.json", `{"name":"app"}`)
-	testutil.Write(t, root, "build.sh", "#!/bin/sh\ntrue\n")
+	root, shellcheck := conventionProject(t, "shellcheck")
 	testutil.Write(t, root, "scripts/deploy.sh", "#!/bin/sh\ntrue\n")
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "--json")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-
-	var got listing
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)), qt.Commentf("stdout = %q", stdout))
+	got, _ := listJSON(t, root)
 	var shell listedGate
 	for _, g := range got.Gates {
 		if g.Name == "shell" {
@@ -2664,10 +2692,7 @@ func TestShellGateShowsASummaryAndStillRunsEveryScript(t *testing.T) {
 // has to explain away.
 func TestShellGateSummaryIsSingularForOneScript(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	plantBin(t, root, "shellcheck")
-	testutil.Write(t, root, "package.json", `{"name":"app"}`)
-	testutil.Write(t, root, "build.sh", "#!/bin/sh\ntrue\n")
+	root, _ := conventionProject(t, "shellcheck")
 
 	listOut, _, _ := runGateTest(t, "-C", root, "--list")
 	qt.Check(t, qt.StringContains(listOut, "shellcheck (1 script)"), qt.Commentf("listing = %q", listOut))
@@ -2680,10 +2705,7 @@ func TestShellGateSummaryIsSingularForOneScript(t *testing.T) {
 // about which scripts each covered.
 func TestADeclaredShellcheckOutranksTheConvention(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	plantBin(t, root, "shellcheck")
-	testutil.Write(t, root, "package.json", `{"name":"app"}`)
-	testutil.Write(t, root, "build.sh", "#!/bin/sh\ntrue\n")
+	root, _ := conventionProject(t, "shellcheck")
 	testutil.Write(t, root, ".gate.toml", "[gates.shellcheck]\nrun = \"shellcheck build.sh\"\n")
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--json")
@@ -2691,10 +2713,7 @@ func TestADeclaredShellcheckOutranksTheConvention(t *testing.T) {
 
 	var got listing
 	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)), qt.Commentf("stdout = %q", stdout))
-	var names []string
-	for _, g := range got.Gates {
-		names = append(names, g.Name)
-	}
+	names := gateNames(got.Gates)
 	// Named rather than compared to a whole list: what else this fixture
 	// detects depends on which tools the machine has, and the claim here is
 	// about one gate not being there beside another.
@@ -2709,10 +2728,7 @@ func TestADeclaredShellcheckOutranksTheConvention(t *testing.T) {
 // A name asked for outright is not a tie to break.
 func TestRunShellStillReachesTheConventionGate(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	plantBin(t, root, "shellcheck")
-	testutil.Write(t, root, "package.json", `{"name":"app"}`)
-	testutil.Write(t, root, "build.sh", "#!/bin/sh\ntrue\n")
+	root, _ := conventionProject(t, "shellcheck")
 	testutil.Write(t, root, ".gate.toml", "[gates.shellcheck]\nrun = \"shellcheck build.sh\"\n")
 
 	_, stderr, code := runGateTest(t, "-C", root, "run", "shell")
@@ -2724,9 +2740,7 @@ func TestRunShellStillReachesTheConventionGate(t *testing.T) {
 // the reason Rethunk-Tech/canon would otherwise run the check twice.
 func TestADeclaredCanonVerifyOutranksTheConvention(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	plantBin(t, root, "canon")
-	testutil.Write(t, root, "package.json", `{"name":"app"}`)
+	root, _ := conventionProject(t, "canon")
 	testutil.Write(t, root, ".gate.toml", "[gates.docs]\nrun = \"canon verify .\"\n")
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--json")
@@ -2734,10 +2748,7 @@ func TestADeclaredCanonVerifyOutranksTheConvention(t *testing.T) {
 
 	var got listing
 	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)), qt.Commentf("stdout = %q", stdout))
-	var names []string
-	for _, g := range got.Gates {
-		names = append(names, g.Name)
-	}
+	names := gateNames(got.Gates)
 	qt.Check(t, qt.IsTrue(slices.Contains(names, "docs")), qt.Commentf("gates = %v", names))
 	qt.Check(t, qt.IsFalse(slices.Contains(names, "canon")),
 		qt.Commentf("the convention ran beside the project's own declaration: %v", names))
@@ -2746,9 +2757,7 @@ func TestADeclaredCanonVerifyOutranksTheConvention(t *testing.T) {
 
 func TestDetectExcludeTurnsTheCanonGateOff(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	plantBin(t, root, "canon")
-	testutil.Write(t, root, "package.json", `{"name":"app"}`)
+	root, _ := conventionProject(t, "canon")
 	testutil.Write(t, root, ".gate.toml", "[detect]\nexclude = [\"canon\"]\n")
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--list")
@@ -2759,15 +2768,9 @@ func TestDetectExcludeTurnsTheCanonGateOff(t *testing.T) {
 
 func TestTheConventionCanonGateRunsWhenCanonIsPresent(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	canon := plantBin(t, root, "canon")
-	testutil.Write(t, root, "package.json", `{"name":"app"}`)
+	root, canon := conventionProject(t, "canon")
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "--json")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-
-	var got listing
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)), qt.Commentf("stdout = %q", stdout))
+	got, _ := listJSON(t, root)
 	var found listedGate
 	for _, g := range got.Gates {
 		if g.Name == "canon" {
@@ -2781,10 +2784,7 @@ func TestTheConventionCanonGateRunsWhenCanonIsPresent(t *testing.T) {
 // A project with no shellcheck of its own still gets the convention.
 func TestTheConventionShellGateSurvivesUnrelatedConfig(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	plantBin(t, root, "shellcheck")
-	testutil.Write(t, root, "package.json", `{"name":"app"}`)
-	testutil.Write(t, root, "build.sh", "#!/bin/sh\ntrue\n")
+	root, _ := conventionProject(t, "shellcheck")
 	testutil.Write(t, root, ".gate.toml", "[gates.e2e]\nrun = \"echo e2e\"\n")
 
 	stdout, _, _ := runGateTest(t, "-C", root, "--list")
@@ -3041,9 +3041,7 @@ func TestAllowedFailureNDJSONKeepsTheWordAndMarksIt(t *testing.T) {
 	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("an allowed failure failed the run: %q", stderr))
 
-	var r result
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(strings.TrimSpace(stdout)), &r)),
-		qt.Commentf("stdout = %q", stdout))
+	r := ndjsonResult(t, stdout)
 	qt.Check(t, qt.Equals(r.Status, "fail"))
 	qt.Check(t, qt.IsTrue(r.Allowed))
 	qt.Assert(t, qt.IsNotNil(r.Code))
@@ -3068,10 +3066,7 @@ func TestListingShowsConfiguredEnvDirAndAllowFailure(t *testing.T) {
 	}
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "A=1")), qt.Commentf("listing leaked env values: %q", stdout))
 
-	jsonOut, _, code := runGateTest(t, "-C", root, "--json")
-	qt.Assert(t, qt.Equals(code, Success))
-	var got listing
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(jsonOut), &got)), qt.Commentf("stdout is not JSON: %q", jsonOut))
+	got, _ := listJSON(t, root)
 	gate := listedNamed(t, got.Gates, "e2e")
 	qt.Check(t, qt.Equals(gate.Dir, filepath.Join(root, "sub")))
 	qt.Check(t, qt.DeepEquals(gate.Env, map[string]string{"A": "", "B": ""}))
@@ -3114,16 +3109,9 @@ func TestListingShowsConfiguredTimeout(t *testing.T) {
 	qt.Check(t, qt.StringContains(stdout, "timeout "+describeTimeout(5*time.Minute)), qt.Commentf("listing = %q", stdout))
 	qt.Check(t, qt.StringContains(stdout, "timeout off"), qt.Commentf("listing = %q", stdout))
 
-	jsonOut, _, code := runGateTest(t, "-C", root, "--json")
-	qt.Assert(t, qt.Equals(code, Success))
-	var got listing
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(jsonOut), &got)), qt.Commentf("stdout is not JSON: %q", jsonOut))
-	byName := map[string]listedGate{}
-	for _, g := range got.Gates {
-		byName[g.Name] = g
-	}
-	qt.Check(t, qt.Equals(byName["slow"].Timeout, describeTimeout(5*time.Minute)))
-	qt.Check(t, qt.Equals(byName["unbounded"].Timeout, "off"))
+	got, _ := listJSON(t, root)
+	qt.Check(t, qt.Equals(listedNamed(t, got.Gates, "slow").Timeout, describeTimeout(5*time.Minute)))
+	qt.Check(t, qt.Equals(listedNamed(t, got.Gates, "unbounded").Timeout, "off"))
 }
 
 // --list names serial the way it names allow-failure: a flag with no value
@@ -3143,19 +3131,14 @@ func TestListingShowsConfiguredSerial(t *testing.T) {
 	qt.Check(t, qt.Equals(strings.Count(stdout, "        serial\n"), 2), qt.Commentf("listing = %q", stdout))
 	qt.Check(t, qt.StringContains(stdout, "c          echo c"), qt.Commentf("listing = %q", stdout))
 
-	jsonOut, _, code := runGateTest(t, "-C", root, "--json")
-	qt.Assert(t, qt.Equals(code, Success))
-	var got listing
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(jsonOut), &got)), qt.Commentf("stdout is not JSON: %q", jsonOut))
-	byName := map[string]listedGate{}
-	for _, g := range got.Gates {
-		byName[g.Name] = g
-	}
-	qt.Check(t, qt.Equals(byName["a"].Group, byName["b"].Group))
-	qt.Check(t, qt.IsTrue(byName["a"].Serial))
-	qt.Check(t, qt.IsTrue(byName["b"].Serial))
-	qt.Check(t, qt.IsFalse(byName["c"].Serial))
-	qt.Check(t, qt.Not(qt.Equals(byName["c"].Group, byName["a"].Group)))
+	got, _ := listJSON(t, root)
+	a, b := listedNamed(t, got.Gates, "a"), listedNamed(t, got.Gates, "b")
+	qt.Check(t, qt.Equals(a.Group, b.Group))
+	qt.Check(t, qt.IsTrue(a.Serial))
+	qt.Check(t, qt.IsTrue(b.Serial))
+	c := listedNamed(t, got.Gates, "c")
+	qt.Check(t, qt.IsFalse(c.Serial))
+	qt.Check(t, qt.Not(qt.Equals(c.Group, a.Group)))
 
 	lone := t.TempDir()
 	testutil.Write(t, lone, "Makefile", "help:\n\t@echo nothing to do\n")
@@ -3224,9 +3207,7 @@ func TestProfileLeavesTheNDJSONStreamAlone(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.StringContains(stderr, "gate: slowest"))
 
-	var r result
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(strings.TrimSpace(stdout)), &r)),
-		qt.Commentf("stdout is not one JSON line: %q", stdout))
+	r := ndjsonResult(t, stdout)
 	qt.Check(t, qt.Equals(r.Status, "ok"))
 }
 
@@ -3300,9 +3281,7 @@ func TestNDJSONCarriesTheCacheLabel(t *testing.T) {
 	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 
-	var r result
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(strings.TrimSpace(stdout)), &r)),
-		qt.Commentf("stdout is not one JSON line: %q", stdout))
+	r := ndjsonResult(t, stdout)
 	qt.Check(t, qt.Equals(r.Cache, "cached"))
 }
 
@@ -3352,9 +3331,7 @@ func TestNDJSONTimeoutKillKeepsCode124(t *testing.T) {
 	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
 	qt.Assert(t, qt.Equals(code, TimedOut), qt.Commentf("stderr = %q", stderr))
 
-	var r result
-	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(strings.TrimSpace(stdout)), &r)),
-		qt.Commentf("stdout = %q", stdout))
+	r := ndjsonResult(t, stdout)
 	qt.Check(t, qt.Equals(r.Status, "timeout"))
 	qt.Assert(t, qt.IsNotNil(r.Code))
 	qt.Check(t, qt.Equals(*r.Code, int(TimedOut)))
@@ -3462,11 +3439,8 @@ func TestFrozenInstallRunsOnceInTheWorkspaceBeforeTheGates(t *testing.T) {
 	_, stderr, code := runGateTest(t, "-C", member)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.StringContains(stderr, "gate: install: bun install --frozen-lockfile (in "+ws+")"))
-	got, err := os.ReadFile(filepath.Clean(calls))
-	if err != nil {
-		t.Fatal(err)
-	}
-	qt.Check(t, qt.Equals(string(got), ws+": install --frozen-lockfile\n"))
+	got := readLog(t, calls)
+	qt.Check(t, qt.Equals(got, ws+": install --frozen-lockfile\n"))
 	qt.Check(t, qt.IsTrue(exists(marker)), qt.Commentf("the test gate ran before the install finished"))
 	qt.Check(t, qt.Not(qt.StringContains(stderr, "bun-said-this")), qt.Commentf("a passing install was quoted: %q", stderr))
 }
@@ -3513,11 +3487,8 @@ func TestUvSyncLockedRunsInTheWorkspaceBeforeTheGates(t *testing.T) {
 	_, stderr, code := runGateTest(t, "-C", member)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.StringContains(stderr, "gate: install: uv sync --locked (in "+ws+")"))
-	got, err := os.ReadFile(filepath.Clean(calls))
-	if err != nil {
-		t.Fatal(err)
-	}
-	qt.Check(t, qt.Equals(string(got), ws+": sync --locked\n"))
+	got := readLog(t, calls)
+	qt.Check(t, qt.Equals(got, ws+": sync --locked\n"))
 	qt.Check(t, qt.IsTrue(exists(marker)), qt.Commentf("the test gate did not run after the sync"))
 	qt.Check(t, qt.Not(qt.StringContains(stderr, "uv-said-this")), qt.Commentf("a passing sync was quoted: %q", stderr))
 
@@ -3529,11 +3500,8 @@ func TestUvSyncLockedRunsInTheWorkspaceBeforeTheGates(t *testing.T) {
 		_, _, code = runGateTest(t, args...)
 		qt.Assert(t, qt.Equals(code, Success), qt.Commentf("args = %q", args))
 	}
-	after, err := os.ReadFile(filepath.Clean(calls))
-	if err != nil {
-		t.Fatal(err)
-	}
-	qt.Check(t, qt.Equals(string(after), string(got)), qt.Commentf("a listing or named command ran uv sync"))
+	after := readLog(t, calls)
+	qt.Check(t, qt.Equals(after, got), qt.Commentf("a listing or named command ran uv sync"))
 }
 
 // A failed uv sync is the run's verdict: its exit status passes through,
@@ -3594,8 +3562,7 @@ func TestCIRunPackageGateRunsInItsDirectoryUnlessConfigured(t *testing.T) {
 	calls := fakeBun(t, 0)
 	// Only the fake bun and the system: a biome or tsc on this machine's PATH
 	// would add a convention gate to the package.
-	fake, _, _ := strings.Cut(getenv(t, "PATH"), string(os.PathListSeparator))
-	setenv(t, "PATH", fake+string(os.PathListSeparator)+"/usr/bin:/bin")
+	systemPathAfterFake(t)
 	root := t.TempDir()
 	testutil.Write(t, root, "pyproject.toml", "[project]\nname = \"demo\"\n")
 	testutil.Write(t, root, ".github/workflows/ci.yml", "      - working-directory: frontend\n")
@@ -3605,11 +3572,8 @@ func TestCIRunPackageGateRunsInItsDirectoryUnlessConfigured(t *testing.T) {
 
 	_, stderr, code := runGateTest(t, "-C", root, "run", "frontend")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	got, err := os.ReadFile(filepath.Clean(calls))
-	if err != nil {
-		t.Fatal(err)
-	}
-	qt.Check(t, qt.Equals(string(got), front+": install --frozen-lockfile\n"+front+": run test\n"))
+	got := readLog(t, calls)
+	qt.Check(t, qt.Equals(got, front+": install --frozen-lockfile\n"+front+": run test\n"))
 
 	marker := filepath.Join(root, "ran-at-root")
 	testutil.Write(t, root, ".gate.toml", "[gates.frontend]\nrun = \"touch ran-at-root\"\n")
@@ -3624,8 +3588,7 @@ func TestCIRunPackageGateRunsInItsDirectoryUnlessConfigured(t *testing.T) {
 func TestCIRunPackageCoveredByAConfiguredGateIsNotGated(t *testing.T) {
 	t.Parallel()
 	calls := fakeBun(t, 0)
-	fake, _, _ := strings.Cut(getenv(t, "PATH"), string(os.PathListSeparator))
-	setenv(t, "PATH", fake+string(os.PathListSeparator)+"/usr/bin:/bin")
+	systemPathAfterFake(t)
 	root := t.TempDir()
 	testutil.Write(t, root, "pyproject.toml", "[project]\nname = \"demo\"\n")
 	testutil.Write(t, root, ".github/workflows/ci.yml", "      - working-directory: frontend\n")
@@ -3641,11 +3604,8 @@ func TestCIRunPackageCoveredByAConfiguredGateIsNotGated(t *testing.T) {
 
 	_, stderr, code = runGateTest(t, "-C", root, "run", "web")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	got, err := os.ReadFile(filepath.Clean(calls))
-	if err != nil {
-		t.Fatal(err)
-	}
-	qt.Check(t, qt.Equals(string(got), front+": run build\n"), qt.Commentf("the covered package's install still ran"))
+	got := readLog(t, calls)
+	qt.Check(t, qt.Equals(got, front+": run build\n"), qt.Commentf("the covered package's install still ran"))
 }
 
 // A CI step's env reaches its gate, and configuration layers over it per
