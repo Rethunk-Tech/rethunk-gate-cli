@@ -458,7 +458,7 @@ func scriptStepOf(lines []string, where, blocked string, jobEnv map[string]strin
 	if skip {
 		return st, false
 	}
-	if m := scriptStep.FindStringSubmatch(st.run); m != nil {
+	if m := scriptStep.FindStringSubmatch(strings.Join(yarnRun(strings.Fields(st.run)), " ")); m != nil {
 		st.script = m[1]
 	} else if m := filteredScriptStep.FindStringSubmatch(st.run); m != nil {
 		st.filter, st.script = m[1], m[2]

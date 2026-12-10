@@ -118,7 +118,7 @@ func (c runCall) tasks() []string {
 }
 
 func parseRun(seg string) (runCall, bool) {
-	f := strings.Fields(seg)
+	f := yarnRun(strings.Fields(seg))
 	lead := 0
 	if len(f) > 1 && (f[0] == "bunx" || f[0] == "npx") {
 		lead = 1
@@ -194,7 +194,8 @@ func (w walker) task(task string, seen []string) []Step {
 }
 
 func (w walker) leaf(text string, inScript bool) Step {
-	f := strings.Fields(text)
+	orig := strings.Fields(text)
+	f := yarnRun(orig)
 	key := make([]string, 0, len(f))
 	for i, t := range f {
 		t = strings.Trim(t, `'"`)
@@ -211,7 +212,7 @@ func (w walker) leaf(text string, inScript bool) Step {
 		key = append(key, strings.TrimPrefix(t, "//#"))
 	}
 	if inScript {
-		text = w.resolveTool(f)
+		text = w.resolveTool(orig)
 	}
 	return Step{Key: strings.Join(key, " "), Text: text}
 }

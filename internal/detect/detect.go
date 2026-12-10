@@ -412,7 +412,7 @@ func IsBunWorkspace(dir string) bool {
 var workspaceNames = slices.Concat(
 	[]string{"turbo.json"},
 	bunLockNames,
-	[]string{"yarn.lock", "pnpm-lock.yaml", "package-lock.json"},
+	[]string{"yarn.lock", "pnpm-lock.yaml", "package-lock.json", "npm-shrinkwrap.json"},
 )
 
 // uvLockNames is the lockfile `uv sync --locked` reads. Kept out of

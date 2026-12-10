@@ -37,7 +37,7 @@ func runsE2E(command string, scripts map[string]string, seen []string) bool {
 	if playwrightTest.MatchString(command) {
 		return true
 	}
-	fields := strings.Fields(command)
+	fields := yarnRun(strings.Fields(command))
 	for i, f := range fields {
 		if f != "run" {
 			continue

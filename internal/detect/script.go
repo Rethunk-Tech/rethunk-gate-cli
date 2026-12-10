@@ -20,6 +20,23 @@ var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
 var packageRunners = []string{"bun", "npm", "pnpm", "yarn"}
 
+// yarnBuiltins are the first words `yarn` runs itself rather than as a
+// package script name.
+var yarnBuiltins = []string{
+	"add", "audit", "bin", "cache", "check", "config", "dedupe", "dlx", "exec", "info", "init",
+	"install", "link", "node", "npm", "outdated", "pack", "plugin", "publish", "remove", "run",
+	"set", "unlink", "up", "upgrade", "version", "why", "workspace", "workspaces",
+}
+
+// yarnRun spells the shorthand `yarn <script>` as `yarn run <script>`, the
+// one form the readers of commands look for.
+func yarnRun(f []string) []string {
+	if len(f) < 2 || f[0] != "yarn" || strings.HasPrefix(f[1], "-") || slices.Contains(yarnBuiltins, f[1]) {
+		return f
+	}
+	return append([]string{"yarn", "run"}, f[1:]...)
+}
+
 // ScriptLines reads the repository script file the step runs -- the step is
 // that file, alone or after bash or sh -- as one tokenised command line each,
 // comments left out, followed by what those lines reach: each repository
@@ -136,7 +153,7 @@ func (r *scriptReader) file(path string, depth int) {
 }
 
 func (r *scriptReader) line(raw string, depth int) {
-	line := shellFields(raw)
+	line := yarnRun(shellFields(raw))
 	if len(line) == 0 {
 		return
 	}

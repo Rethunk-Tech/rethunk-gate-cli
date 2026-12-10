@@ -70,6 +70,25 @@ func TestNodeToolIgnoresALoneUvInstall(t *testing.T) {
 	qt.Check(t, qt.Equals(nodeTool(t.TempDir(), proj, pkg, "biome", "biome"), filepath.Join("/d", "node_modules", ".bin", "biome")))
 }
 
+func TestYarnShorthandIsReadAsYarnRun(t *testing.T) {
+	t.Parallel()
+	scripts := map[string]string{"ui": "yarn e2e"}
+	qt.Check(t, qt.IsTrue(runsE2E("yarn e2e", scripts, nil)))
+	qt.Check(t, qt.IsTrue(runsE2E("yarn ui", scripts, nil)))
+	qt.Check(t, qt.IsFalse(runsE2E("yarn check", map[string]string{"check": "playwright test"}, nil)))
+	qt.Check(t, qt.DeepEquals(yarnRun([]string{"yarn", "lint"}), []string{"yarn", "run", "lint"}))
+	qt.Check(t, qt.DeepEquals(yarnRun([]string{"yarn", "install"}), []string{"yarn", "install"}))
+}
+
+func TestNpmShrinkwrapIsAnNpmLockfile(t *testing.T) {
+	dir := t.TempDir()
+	testutil.Write(t, dir, "package.json", `{}`)
+	testutil.Write(t, dir, "npm-shrinkwrap.json", `{}`)
+	qt.Check(t, qt.DeepEquals(packageRunner(dir), []string{"npm", "run"}))
+	qt.Check(t, qt.DeepEquals(frozenInstall(dir), []string{"npm", "ci"}))
+	qt.Check(t, qt.Equals(locateProject(dir).Workspace, dir))
+}
+
 func TestToolKey(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
