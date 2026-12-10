@@ -45,8 +45,8 @@ gate --json record prints the record as JSON with fresh and reason
 (missing, stale, partial, failed, or null) and current (head, status,
 dirty) for the tree just read. That line stays on stderr.
 
-It never runs a gate. It may advance the record to a commit of the same
-tree, and only when no newer run saved meanwhile.
+It never runs a gate and never writes: a commit of the same tree reads as
+fresh, and the next run moves the stored record to it.
 
 Full reference: docs/USAGE.md
 `
@@ -240,7 +240,7 @@ func runRecord(ctx context.Context, dir string, asJSON bool, stdout, stderr io.W
 		return Fatal
 	}
 	state := stored.ReadTree(ctx, proj.Root)
-	carryRecord(ctx, env.From(ctx), &rec, state)
+	carryRecord(ctx, env.From(ctx), &rec, state, false)
 	fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
 	if asJSON {
 		if err := writeRecordView(stdout, &rec, state, fresh, reason); err != nil {
@@ -286,7 +286,7 @@ func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Wri
 	})
 	if rec, err := loadRecord(opts.environ(), root); err == nil && rec.Root == canon && standsIn(rec, opts.gates) {
 		read()
-		carryRecord(ctx, opts.environ(), &rec, state)
+		carryRecord(ctx, opts.environ(), &rec, state, true)
 		if fresh, _ := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state); fresh && rec.Fingerprint == exact {
 			if !opts.quiet {
 				fmt.Fprintf(stdout, "gate: ok (unchanged since %s)\n", rec.Finished.Local().Format("15:04:05"))
@@ -725,8 +725,10 @@ func mergeRecord(old, rec record, roles []string, holes bool) (record, bool) {
 }
 
 // carryRecord moves rec to state's head when state is a clean checkout of the
-// very tree the run gated, as after committing it.
-func carryRecord(ctx context.Context, e env.Env, rec *record, state stored.State) {
+// very tree the run gated, as after committing it. Only a run persists the
+// move (persist); a read such as `gate record` carries in memory and leaves the
+// file alone.
+func carryRecord(ctx context.Context, e env.Env, rec *record, state stored.State, persist bool) {
 	if rec.Tree == "" || rec.Schema != recordSchema || !state.OK || state.Dirty || (rec.Head == state.Head && rec.Status == state.Status) {
 		return
 	}
@@ -734,6 +736,9 @@ func carryRecord(ctx context.Context, e env.Env, rec *record, state stored.State
 		return
 	}
 	rec.Head, rec.Status, rec.Dirty = state.Head, state.Status, false
+	if !persist {
+		return
+	}
 	// A gate that saved since this record was read is newer: keep it.
 	if cur, err := loadRecord(e, rec.Root); err == nil && !cur.Finished.Equal(rec.Finished) {
 		return

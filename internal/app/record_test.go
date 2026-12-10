@@ -540,7 +540,7 @@ func TestCarryRecordSkipsTheWriteWhenANewerRunSaved(t *testing.T) {
 	e := env.From(testCtx(t))
 	qt.Assert(t, qt.IsNil(writeRecord(e, newer)))
 
-	carryRecord(testCtx(t), e, &carried, stored.ReadTree(testCtx(t), root))
+	carryRecord(testCtx(t), e, &carried, stored.ReadTree(testCtx(t), root), true)
 	qt.Check(t, qt.Equals(readRecord(t, root).Head, "old"))
 	qt.Check(t, qt.IsTrue(readRecord(t, root).Finished.Equal(newer.Finished)))
 }
@@ -1267,8 +1267,39 @@ func TestGateTablesThatNameNoGateAreAcceptedWhereTheyAreMeantToBe(t *testing.T) 
 	}
 }
 
+<<<<<<< HEAD
 // gatesFingerprint is the exact hash gateFingerprints returns.
 func gatesFingerprint(ctx context.Context, opts options) string {
 	exact, _ := gateFingerprints(ctx, opts)
 	return exact
+=======
+// gate record reads: after a commit of the gated tree it reports the carried
+// record as fresh but leaves the stored file untouched.
+func TestRecordCommandDoesNotRewriteTheRecord(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n")
+	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	committedRepo(t, root)
+	_, _, code := runGateTest(t, "-C", root, "run", "build")
+	qt.Assert(t, qt.Equals(code, Success))
+	gitIn(t, root, "commit", "--quiet", "--allow-empty", "-m", "same tree")
+
+	path, err := stored.Path(env.From(testCtx(t)), stored.Canonical(root))
+	qt.Assert(t, qt.IsNil(err))
+	before, err := os.ReadFile(path) //nolint:gosec // the record path the test just derived
+	qt.Assert(t, qt.IsNil(err))
+	infoBefore, err := os.Stat(path)
+	qt.Assert(t, qt.IsNil(err))
+
+	_, stderr, _ := runGateTest(t, "-C", root, "record")
+	qt.Check(t, qt.Not(qt.StringContains(stderr, "stale")))
+	after, err := os.ReadFile(path) //nolint:gosec // the record path the test just derived
+	qt.Assert(t, qt.IsNil(err))
+	infoAfter, err := os.Stat(path)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.DeepEquals(after, before))
+	qt.Check(t, qt.IsTrue(infoAfter.ModTime().Equal(infoBefore.ModTime())))
+>>>>>>> 6e05e49 (fix(record): gate record no longer rewrites the record it reads)
 }
