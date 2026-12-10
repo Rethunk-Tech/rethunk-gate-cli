@@ -56,6 +56,11 @@ func sweepOrphans(e env.Env) (runs, builds, homes, logs, locks int) {
 	homes = sweepHomes(isolatedHomeBase(e))
 	// The log and lock directories hold tens of thousands of entries, so
 	// walking them is paced rather than done on every run.
+	// The stamps live in the log directory, so it is checked first: a planted
+	// symlink or a foreign-owned directory ends the paced work, not the run.
+	if prepareLogDir(logDir(e)) != nil {
+		return runs, builds, homes, 0, 0
+	}
 	if due(filepath.Join(logDir(e), ".pruned"), logPruneEvery) {
 		logs, locks = pruneLogs(logDir(e)), pruneLocks(e)
 	}
@@ -82,9 +87,11 @@ func due(stamp string, every time.Duration) bool {
 	if info, err := os.Stat(stamp); err == nil && time.Since(info.ModTime()) < every {
 		return false
 	}
-	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
+	f, err := openLogFile(stamp)
+	if err != nil {
 		return true
 	}
+	_ = f.Close()
 	now := time.Now()
 	_ = os.Chtimes(stamp, now, now)
 	return true

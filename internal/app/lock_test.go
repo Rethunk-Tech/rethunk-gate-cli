@@ -336,6 +336,18 @@ func TestDueRunsOncePerInterval(t *testing.T) {
 	past := time.Now().Add(-2 * time.Hour)
 	qt.Assert(t, qt.IsNil(os.Chtimes(stamp, past, past)))
 	qt.Check(t, qt.IsTrue(due(stamp, time.Hour)))
+
+	// A stamp that is a symlink is never written through.
+	victim := filepath.Join(t.TempDir(), "victim")
+	qt.Assert(t, qt.IsNil(os.WriteFile(victim, []byte("keep"), 0o600)))
+	past = time.Now().Add(-2 * time.Hour)
+	qt.Assert(t, qt.IsNil(os.Chtimes(victim, past, past)))
+	link := filepath.Join(t.TempDir(), ".s")
+	qt.Assert(t, qt.IsNil(os.Symlink(victim, link)))
+	qt.Check(t, qt.IsTrue(due(link, time.Hour)))
+	data, err := os.ReadFile(victim) //nolint:gosec // the test's own file
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(string(data), "keep"))
 }
 
 // A pruner that opened a lock file another pruner then unlinked must not
