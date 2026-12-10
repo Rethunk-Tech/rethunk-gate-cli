@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -182,4 +183,32 @@ func TestDirtyPassIsNeitherWrittenNorReused(t *testing.T) {
 		qt.Check(t, qt.IsFalse(strings.Contains(stdout, "reused the pass")), qt.Commentf("stdout = %q", stdout))
 		qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), before+1), qt.Commentf("stderr = %q", stderr))
 	})
+}
+
+// --json and --list say when a bare run would reuse a pass.
+func TestListingReportsAReusablePass(t *testing.T) {
+	t.Parallel()
+	root, other, _ := reuseRepo(t)
+	head := gitIn(t, root, "rev-parse", "HEAD")
+	stdout, _, _ := runGateTest(t, "-C", root, "--json")
+	qt.Check(t, qt.Not(qt.StringContains(stdout, `"reuse"`)))
+
+	_, stderr, code := runGateTest(t, "-C", other)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	from := stored.Canonical(other)
+
+	stdout, _, _ = runGateTest(t, "-C", root, "--json")
+	var got struct {
+		Reuse struct {
+			Head string `json:"head"`
+			From string `json:"from"`
+		} `json:"reuse"`
+	}
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)), qt.Commentf("stdout = %q", stdout))
+	qt.Check(t, qt.Equals(got.Reuse.Head, head))
+	qt.Check(t, qt.Equals(got.Reuse.From, from))
+	stdout, _, _ = runGateTest(t, "-C", root, "--list")
+	qt.Check(t, qt.StringContains(stdout, "a bare run would reuse the pass from "+from+"\n"))
+	_, err := loadRecord(testEnv(t), stored.Canonical(root))
+	qt.Check(t, qt.IsNotNil(err), qt.Commentf("the listing wrote a record"))
 }

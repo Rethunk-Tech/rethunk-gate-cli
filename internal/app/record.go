@@ -268,14 +268,26 @@ func runRecord(ctx context.Context, dir string, asJSON bool, stdout, stderr io.W
 // unchangedAge is how long a fresh pass still stands in for a new run.
 const unchangedAge = 10 * time.Minute
 
-// skipUnchanged reports a stored pass that is still true of this tree, so a
-// bare gate does not run again: this root's own, else a clean pass of the
-// same HEAD from another worktree of the repository, which then becomes this
-// root's record. false means the caller must run.
-func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Writer) bool {
+// passReuse is a stored pass a bare run would answer from.
+type passReuse struct {
+	rec record
+	// from is the root whose pass it is: this root's own, or another worktree's.
+	from string
+	// borrowed marks another worktree's pass, which a run adopts as this
+	// root's record; an own pass is already one.
+	borrowed bool
+	// exact and status are this tree's, for the adopted record.
+	exact, status string
+}
+
+// findReuse decides whether a bare run here would answer from a stored pass: this
+// root's own, else a clean pass of the same HEAD from another worktree of the
+// repository. persist lets a carried own record be written back; a listing
+// passes false and so writes nothing.
+func findReuse(ctx context.Context, root string, opts options, persist bool) (passReuse, bool) {
 	opts = opts.withEnv(ctx)
 	if root == "" || opts.force || opts.e2e || opts.ndjson || opts.forceCache || opts.partial {
-		return false
+		return passReuse{}, false
 	}
 	canon := stored.Canonical(root)
 	var state stored.State
@@ -286,34 +298,49 @@ func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Wri
 	})
 	if rec, err := loadRecord(opts.environ(), root); err == nil && rec.Root == canon && standsIn(rec, opts.gates) {
 		read()
-		carryRecord(ctx, opts.environ(), &rec, state, true)
+		carryRecord(ctx, opts.environ(), &rec, state, persist)
 		if fresh, _ := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state); fresh && rec.Fingerprint == exact {
-			if !opts.quiet {
-				fmt.Fprintf(stdout, "gate: ok (unchanged since %s)\n", rec.Finished.Local().Format("15:04:05"))
-			}
-			return true
+			return passReuse{rec: rec, from: canon}, true
 		}
 	}
 	path, ok := repoPassPath(ctx, root)
 	if !ok {
-		return false
+		return passReuse{}, false
 	}
 	rec, err := readRecordAt(path)
 	if err != nil || rec.Root == canon || !standsIn(rec, opts.gates) {
-		return false
+		return passReuse{}, false
 	}
 	read()
 	if !state.OK || state.Dirty || rec.Head != state.Head || rec.Schema != recordSchema || rec.Dirty || rec.Partial || rec.Exit != 0 ||
 		rec.PortableFingerprint == "" || rec.PortableFingerprint != portable {
+		return passReuse{}, false
+	}
+	return passReuse{rec: rec, from: rec.Root, borrowed: true, exact: exact, status: state.Status}, true
+}
+
+// skipUnchanged reports a stored pass that is still true of this tree, so a
+// bare gate does not run again; a borrowed pass becomes this root's record.
+// false means the caller must run.
+func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Writer) bool {
+	opts = opts.withEnv(ctx)
+	r, ok := findReuse(ctx, root, opts, true)
+	if !ok {
 		return false
 	}
-	from := rec.Root
-	rec.Root, rec.Status, rec.Fingerprint = canon, state.Status, exact
+	if !r.borrowed {
+		if !opts.quiet {
+			fmt.Fprintf(stdout, "gate: ok (unchanged since %s)\n", r.rec.Finished.Local().Format("15:04:05"))
+		}
+		return true
+	}
+	rec := r.rec
+	rec.Root, rec.Status, rec.Fingerprint = stored.Canonical(root), r.status, r.exact
 	if writeRecord(opts.environ(), rec) != nil {
 		return false
 	}
 	if !opts.quiet {
-		fmt.Fprintf(stdout, "gate: reused the pass from %s for %s\n", from, rec.Head[:min(7, len(rec.Head))])
+		fmt.Fprintf(stdout, "gate: reused the pass from %s for %s\n", r.from, rec.Head[:min(7, len(rec.Head))])
 	}
 	return true
 }

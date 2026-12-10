@@ -70,6 +70,12 @@ sharing a `group` run serially; groups run concurrently (`--jobs`,
 `--fail-fast`: [serial](#serial)). `--json` is global:
 `gate doctor --json` is the same document as `gate --json doctor`.
 
+A bare `--list` or `--json` also says when a bare run would answer from a
+stored pass instead of running: `--list` prints `a bare run would reuse the
+pass from <root>`, and `--json` adds a top-level
+`"reuse": {"head": "<sha>", "from": "<root whose pass it reuses>"}`, absent
+otherwise. It is the decision the run makes, read without writing anything.
+
 A scalar with nothing to say is omitted (a wrapped command has no `root` /
 `name` / `source`; `workspace` only when it differs from `root`). Collections
 are always `[]`, never `null`.

@@ -635,6 +635,7 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 		return InvalidUsage
 	}
 
+	st.listReuse(ctx, project, command, roles)
 	if code, done := writeRequestedListing(stdout, stderr, project, configured, *opts); done {
 		return code
 	}
@@ -671,6 +672,20 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	st.setBudget(project, configured, roles)
 	st.fullSet(ctx, dir, len(roles) > 0)
 	return runGates(ctx, *opts, stdout, stderr)
+}
+
+// listReuse tells a bare listing which stored pass a run would answer from.
+func (st *runState) listReuse(ctx context.Context, project detect.Project, command, roles []string) {
+	opts := &st.opts
+	if (!opts.jsonList && !opts.list) || len(command) > 0 || len(roles) > 0 || opts.failed {
+		return
+	}
+	// The gates a run would judge, as dropE2E leaves them after the listing.
+	ropts := *opts
+	ropts.gates = slices.DeleteFunc(slices.Clone(opts.gates), func(g gateSpec) bool { return (g.e2e && opts.skipE2E) || (g.fuzz && opts.skipFuzz) })
+	if r, ok := findReuse(ctx, project.Root, ropts, false); ok {
+		opts.reuse = &r
+	}
 }
 
 // lockAndSkip takes the workspace lock when lock is set, then answers from

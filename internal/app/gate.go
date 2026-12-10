@@ -203,6 +203,10 @@ type options struct {
 	isolate bool
 	gates   []gateSpec
 
+	// reuse is the stored pass a bare run would answer from, set only for a
+	// listing so it can say so; see findReuse.
+	reuse *passReuse
+
 	// e2e asks for the e2e gates a default run skips. skipE2E is the
 	// resolved answer -- a gate named with `run` is never skipped -- and
 	// skippedE2E counts what it left out, for the summary line.

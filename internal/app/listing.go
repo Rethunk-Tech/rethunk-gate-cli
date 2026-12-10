@@ -41,6 +41,16 @@ type listing struct {
 
 	// Warnings are tools CI runs that no gate does.
 	Warnings []string `json:"warnings"`
+
+	// Reuse is present only when a bare run would answer from a stored pass
+	// instead of running: Head is the commit it stands for, From the root
+	// whose pass it is.
+	Reuse *listedReuse `json:"reuse,omitempty"`
+}
+
+type listedReuse struct {
+	Head string `json:"head"`
+	From string `json:"from"`
 }
 
 // listedGate is one gate as it will actually run.
@@ -117,6 +127,9 @@ func writeListingJSON(w io.Writer, project detect.Project, files []string, opts 
 		Config:   array(files),
 		Notes:    array(project.Notes),
 		Warnings: array(project.Warnings),
+	}
+	if opts.reuse != nil {
+		out.Reuse = &listedReuse{Head: opts.reuse.rec.Head, From: opts.reuse.from}
 	}
 	// Same rule the text listing follows: a workspace equal to the root is
 	// the root said twice, and reporting it would invite a consumer to treat
@@ -196,6 +209,9 @@ func writeListing(w io.Writer, project detect.Project, files []string, opts opti
 		fmt.Fprint(w, "; fuzz skipped by default (gate --fuzz runs it)")
 	}
 	fmt.Fprintln(w)
+	if opts.reuse != nil {
+		fmt.Fprintf(w, "a bare run would reuse the pass from %s\n", opts.reuse.from)
+	}
 
 	for _, group := range groups {
 		for n, i := range group {
