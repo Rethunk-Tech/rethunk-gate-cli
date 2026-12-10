@@ -277,7 +277,11 @@ func workspaceScripts(root string) string {
 				return filepath.SkipDir
 			}
 			rel, _ := filepath.Rel(root, p)
-			if workspaceMatch(globs, filepath.ToSlash(rel)) {
+			rel = filepath.ToSlash(rel)
+			if !workspaceReachable(globs, rel) {
+				return filepath.SkipDir
+			}
+			if workspaceMatch(globs, rel) {
 				files = append(files, filepath.Join(p, "package.json"))
 			}
 			return nil
@@ -309,6 +313,31 @@ func workspaceMatch(globs []string, dir string) bool {
 		}
 	}
 	return in
+}
+
+// workspaceReachable reports whether dir or a directory below it could match a
+// positive glob, so the walk never descends a tree no workspace names.
+func workspaceReachable(globs []string, dir string) bool {
+	for _, g := range globs {
+		if !strings.HasPrefix(g, "!") && globPrefix(strings.Split(strings.TrimPrefix(strings.Trim(g, "/"), "./"), "/"), strings.Split(dir, "/")) {
+			return true
+		}
+	}
+	return false
+}
+
+// globPrefix reports whether parts can begin a path that pat matches.
+func globPrefix(pat, parts []string) bool {
+	switch {
+	case len(parts) == 0:
+		return true
+	case len(pat) == 0:
+		return false
+	case pat[0] == "**":
+		return true
+	}
+	ok, _ := path.Match(pat[0], parts[0])
+	return ok && globPrefix(pat[1:], parts[1:])
 }
 
 // globSegments matches path segments against pattern segments, `**` standing
