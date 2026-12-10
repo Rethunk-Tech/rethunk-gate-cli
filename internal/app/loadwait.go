@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
@@ -43,7 +44,7 @@ func loadCeiling(e env.Env, configured float64, cpus int) float64 {
 // loadBound is the longest a run waits: GATE_MAX_LOAD_WAIT, else the
 // configured max-load-wait, else loadWaitBound.
 func loadBound(e env.Env, configured time.Duration) time.Duration {
-	if d, err := time.ParseDuration(e.Getenv(loadBoundEnv)); err == nil && d > 0 {
+	if d, err := config.ParseTimeout(e.Getenv(loadBoundEnv)); err == nil && d > 0 {
 		return d
 	}
 	if configured > 0 {

@@ -18,6 +18,11 @@ import (
 // The last entry for a key wins, as it does for a child.
 type Env []string
 
+// ActiveRootsVar names the project roots gate is already running gates for;
+// config refuses it as a gate's setting, detect skips it in CI files, and the
+// runner appends it last.
+const ActiveRootsVar = "GATE_ACTIVE_ROOTS"
+
 type ctxKey struct{}
 
 // With returns ctx carrying e. Tests use it to give a run its own environment.

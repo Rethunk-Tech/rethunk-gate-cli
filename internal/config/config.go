@@ -223,12 +223,6 @@ type FileGate struct {
 	Isolate      *bool             `toml:"isolate"`
 }
 
-// reservedEnv names variables a gate must not set. The runner appends a
-// gate's env after its own, so a setting here would displace gate's own
-// mechanism rather than the command's environment -- and displacing
-// GATE_ACTIVE_ROOTS re-opens the detection loop that guard exists to close.
-const reservedEnv = "GATE_ACTIVE_ROOTS"
-
 // ParseTimeout reads a timeout wherever one is written -- the --timeout flag
 // and a gate's own `timeout` key both come through here, so `5m`, `90s` and a
 // disabling `0` mean the same thing in either place.
@@ -580,7 +574,7 @@ func mergeGate(name string, merged Gate, g FileGate, path string) (Gate, []strin
 // mergeEnv copies the usable variables into dst and returns the refused ones.
 func mergeEnv(gate string, dst, src map[string]string) (unusable []string) {
 	for k, v := range src {
-		if k == "" || strings.ContainsAny(k, "=\x00\n") || k == reservedEnv {
+		if k == "" || strings.ContainsAny(k, "=\x00\n") || k == env.ActiveRootsVar {
 			unusable = append(unusable, fmt.Sprintf("gates.%s.env has an unusable variable name %q", gate, k))
 			continue
 		}

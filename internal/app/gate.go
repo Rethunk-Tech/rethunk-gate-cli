@@ -28,7 +28,7 @@ import (
 // so a project gate that itself runs gate is caught instead of looping.
 // Newline-separated: it cannot appear in a Windows path and is far rarer than
 // the list separator in a POSIX one. See AGENTS.md, Recursion.
-const activeRootsVar = "GATE_ACTIVE_ROOTS"
+const activeRootsVar = env.ActiveRootsVar
 
 // activeRunVar carries "<pid> <log path>" of the gate that set it, so the
 // refusal can name what to wait on. The path is last: it may hold spaces.

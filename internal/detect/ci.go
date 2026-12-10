@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // ciStep is one workflow step whose whole command is `<runner> run <script>`.
@@ -582,7 +584,7 @@ func listItems(lines []string, i, end int) [][2]int {
 func mapping(lines []string, i int) map[string]string {
 	m := map[string]string{}
 	for key, j := range children(lines, i) {
-		if key == "GATE_ACTIVE_ROOTS" {
+		if key == env.ActiveRootsVar {
 			continue
 		}
 		_, value, _ := strings.Cut(lines[j], ":")
