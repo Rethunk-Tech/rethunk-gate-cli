@@ -719,9 +719,10 @@ One run at a time per repository: the lock is keyed on its common git dir, so
 every worktree of one repo shares it (outside git, the directory). A bare run,
 `gate run <role>` and `gate quick` take an exclusive flock under the user cache
 dir (`gate/locks/`, keyed by a hash of the path). A second run waits, then
-prints one line to stderr:
+prints a line to stderr when the wait starts and another once it has the lock:
 
 ```text
+gate: waiting for another gate in /src/repo (pid 4242)
 gate: waited 41s for another gate in /src/repo (pid 4242)
 ```
 

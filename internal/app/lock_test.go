@@ -132,6 +132,7 @@ func TestFullRunsInTwoWorktreesTakeTurns(t *testing.T) {
 
 	qt.Check(t, qt.Equals(firstCode, Success))
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.Matches(stderr, `(?s).*gate: waiting for another gate in `+regexp.QuoteMeta(lockRepo(lockKey(testCtx(t), root, "")))+` \(pid `+strconv.Itoa(os.Getpid())+`\)\n.*`))
 	qt.Check(t, qt.Matches(stderr, `(?s).*gate: waited \d+s for another gate in `+regexp.QuoteMeta(lockRepo(lockKey(testCtx(t), root, "")))+` \(pid `+strconv.Itoa(os.Getpid())+`\)\n.*`))
 	data, err := os.ReadFile(events) //nolint:gosec // the test's own file
 	qt.Assert(t, qt.IsNil(err))

@@ -126,6 +126,7 @@ open:
 			}
 			if waitStart.IsZero() {
 				waitStart, holder = time.Now(), holderNote(f)
+				fmt.Fprintf(stderr, "gate: waiting for another gate in %s%s\n", lockRepo(own), holder)
 				onLockWait()
 			}
 			select {
