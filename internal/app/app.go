@@ -629,7 +629,7 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 		st.applyLimits(wrapped)
 	}
 
-	st.prepareGates(&project, roles)
+	st.prepareGates(ctx, &project, roles)
 	if err := checkNeedsOrder(opts.gates, opts.serial); err != nil {
 		fmt.Fprintf(stderr, "gate: %v\n", err)
 		return InvalidUsage
@@ -697,7 +697,7 @@ func (st *runState) lockAndSkip(ctx context.Context, dir string, project detect.
 
 // prepareGates settles each gate's timeout and cache behaviour, and finds the
 // CI gaps the gates leave.
-func (st *runState) prepareGates(project *detect.Project, roles []string) {
+func (st *runState) prepareGates(ctx context.Context, project *detect.Project, roles []string) {
 	opts := &st.opts
 	if opts.root == "" {
 		opts.root = project.Root
@@ -738,7 +738,7 @@ func (st *runState) prepareGates(project *detect.Project, roles []string) {
 		for i, g := range opts.gates {
 			texts[i] = g.display + "\n" + detect.GateCommandText(project.Root, g.dir, g.argv, g.source)
 		}
-		project.Warnings = detect.CIGaps(project.Root, texts)
+		project.Warnings = detect.CIGaps(ctx, project.Root, texts)
 	}
 }
 

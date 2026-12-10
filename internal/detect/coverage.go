@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -85,9 +86,9 @@ var shellSeparators = regexp.MustCompile(`&&|\|\||;|\|`)
 
 // ciSteps reads the `run:` steps of every workflow under root, textually, like
 // every other manifest read here, and returns the known tools they invoke.
-func ciInvocations(root string) []ciInvocation {
+func ciInvocations(ctx context.Context, root string) []ciInvocation {
 	var steps []ciInvocation
-	eachCIRunLine(root, func(file string, number int, line string) {
+	eachCIRunLine(ctx, root, func(file string, number int, line string) {
 		steps = append(steps, invocationsIn(line, file, number)...)
 	})
 	return steps
@@ -96,7 +97,7 @@ func ciInvocations(root string) []ciInvocation {
 // eachCIRunLine calls visit with every line of shell a workflow's `run:` step
 // holds, and where it sits. A block scalar yields its body lines; a one-line
 // step yields its command.
-func eachCIRunLine(root string, visit func(file string, number int, line string)) {
+func eachCIRunLine(ctx context.Context, root string, visit func(file string, number int, line string)) {
 	files := WorkflowFiles(root)
 	for _, file := range files {
 		rel, _ := filepath.Rel(root, file)
@@ -117,7 +118,7 @@ func eachCIRunLine(root string, visit func(file string, number int, line string)
 			}
 			keyIndent := len(m[1])
 			body := stripComment(strings.TrimSpace(m[2]))
-			dead := stepNeverRuns(root, lines, i)
+			dead := stepNeverRuns(ctx, root, lines, i)
 			visit := visit
 			if dead {
 				visit = func(string, int, string) {}
@@ -200,8 +201,8 @@ func GateCommandText(root, dir string, argv []string, source string) string {
 // the gate can read is credited, and one it cannot read (a turbo task, where
 // the workspace packages' scripts are the readable part) is credited through
 // those scripts. A tool nothing mentions is the finding.
-func CIGaps(root string, gateTexts []string) []string {
-	steps := ciInvocations(root)
+func CIGaps(ctx context.Context, root string, gateTexts []string) []string {
+	steps := ciInvocations(ctx, root)
 	if len(steps) == 0 {
 		return nil
 	}

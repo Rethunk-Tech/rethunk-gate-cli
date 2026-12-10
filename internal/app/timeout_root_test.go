@@ -44,7 +44,7 @@ func TestPrepareGatesDerivesTimeoutFromProjectRoot(t *testing.T) {
 		opts:    options{env: testEnv(t), gates: []gateSpec{g}},
 	}
 	project := detect.Project{Root: root}
-	st.prepareGates(&project, nil)
+	st.prepareGates(t.Context(), &project, nil)
 
 	got := st.opts.gates[0]
 	if !got.derivedTimeout || got.timeout == defaultTimeout {

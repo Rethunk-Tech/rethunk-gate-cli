@@ -244,14 +244,14 @@ func embedsGenerated(root string) bool {
 // names only a wrapper -- `make ci`, `bun run ci` -- runs whatever the target
 // or script holds, so that text is read too. A project without workflows has
 // nothing to contradict.
-func ciRunsToolchain(root, chain string) bool {
+func ciRunsToolchain(ctx context.Context, root, chain string) bool {
 	files := WorkflowFiles(root)
 	if len(files) == 0 || !slices.ContainsFunc(ciTools, func(t ciTool) bool { return t.toolchain == chain }) {
 		return true
 	}
 	pkg, _ := ReadPackageJSON(filepath.Join(root, "package.json"))
 	found := false
-	eachCIRunLine(root, func(_ string, _ int, line string) {
+	eachCIRunLine(ctx, root, func(_ string, _ int, line string) {
 		found = found || ciRunsChain(root, pkg, line, chain, 0)
 	})
 	return found

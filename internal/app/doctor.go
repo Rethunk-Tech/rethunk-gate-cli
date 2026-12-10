@@ -80,7 +80,7 @@ func listingWarnings(ctx context.Context, proj detect.Project, cfg config.Config
 	for i, g := range st.opts.gates {
 		texts[i] = g.display + "\n" + detect.GateCommandText(proj.Root, g.dir, g.argv, g.source)
 	}
-	return detect.CIGaps(proj.Root, texts)
+	return detect.CIGaps(ctx, proj.Root, texts)
 }
 
 // runDoctor prints what could be improved here and changes nothing.

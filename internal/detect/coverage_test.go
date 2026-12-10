@@ -12,7 +12,7 @@ func gaps(t *testing.T, workflow string, gates ...string) []string {
 	t.Helper()
 	root := t.TempDir()
 	testutil.Write(t, root, ".github/workflows/ci.yml", workflow)
-	return CIGaps(root, gates)
+	return CIGaps(t.Context(), root, gates)
 }
 
 // The rok-firmware shape: CI runs pytest and ruff in host/, and the only gate
@@ -69,7 +69,7 @@ func TestCIGapsCreditsTheScriptAGateRuns(t *testing.T) {
 	testutil.Write(t, root, ".github/workflows/ci.yml", "      - run: go test -race ./...\n")
 	testutil.Write(t, root, "scripts/cov.sh", "#!/bin/sh\ngo test -race ./... -cover >\"$tmp\" 2>&1 || exit 1\n")
 	text := GateCommandText(root, "", []string{"sh", "-c", "bash scripts/cov.sh"}, ".gate.toml")
-	qt.Check(t, qt.HasLen(CIGaps(root, []string{text}), 0))
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, []string{text}), 0))
 }
 
 // The global-ai-alliance shape: osv-scanner and govulncheck run in CI only.
@@ -149,8 +149,8 @@ func TestCIGapsCreditsTurboThroughPackageScripts(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ".github/workflows/ci.yml", "      - run: bun run knip\n")
 	testutil.Write(t, root, "package.json", `{"scripts":{"lint":"biome check . && knip"}}`)
-	qt.Check(t, qt.HasLen(CIGaps(root, []string{"turbo run lint"}), 0))
-	qt.Check(t, qt.IsTrue(strings.Contains(strings.Join(CIGaps(root, []string{"bun run lint"}), ""), "knip")))
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, []string{"turbo run lint"}), 0))
+	qt.Check(t, qt.IsTrue(strings.Contains(strings.Join(CIGaps(t.Context(), root, []string{"bun run lint"}), ""), "knip")))
 }
 
 // A make gate is credited with the tools its recipes run, from the Makefile in
@@ -161,7 +161,7 @@ func TestGateCommandTextReadsMakeRecipesInTheGatesDirectory(t *testing.T) {
 	testutil.Write(t, root, ".github/workflows/ci.yml", "      - run: go test -race ./...\n")
 	testutil.Write(t, root, "svc/Makefile", "test:\n\tgo test -race ./...\n")
 	text := GateCommandText(root, "svc", []string{"sh", "-c", "make build && make test"}, "")
-	qt.Check(t, qt.HasLen(CIGaps(root, []string{text}), 0))
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, []string{text}), 0))
 }
 
 const guardedTest = "jobs:\n  build:\n    steps:\n      - run: dotnet test -c Release\n        if: hashFiles('.template.config/template.json') == '' && hashFiles('tests/*/*.csproj') != ''\n"
@@ -172,10 +172,10 @@ func TestCIGapsSkipsAStepWhoseHashFilesGuardMatchesNothing(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, ".github/workflows/build.yml", guardedTest)
-	qt.Check(t, qt.HasLen(CIGaps(root, []string{"actionlint"}), 0))
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, []string{"actionlint"}), 0))
 
 	testutil.Write(t, root, "tests/Foo/Foo.csproj", "<Project/>")
-	got := CIGaps(root, []string{"actionlint"})
+	got := CIGaps(t.Context(), root, []string{"actionlint"})
 	qt.Assert(t, qt.HasLen(got, 1))
 	qt.Check(t, qt.StringContains(got[0], "no gate runs dotnet test"))
 }
@@ -185,23 +185,33 @@ func TestCIGapsHashFilesGuardOnALaterKeyAndOtherConditions(t *testing.T) {
 	root := t.TempDir()
 	later := "jobs:\n  b:\n    steps:\n      - name: t\n        if: ${{ hashFiles('tests/**/*.csproj') != '' }}\n        run: dotnet test\n"
 	testutil.Write(t, root, ".github/workflows/build.yml", later)
-	qt.Check(t, qt.HasLen(CIGaps(root, nil), 0))
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, nil), 0))
 
 	other := strings.Replace(later, "hashFiles('tests/**/*.csproj') != ''", "github.event_name == 'push'", 1)
 	testutil.Write(t, root, ".github/workflows/build.yml", other)
-	qt.Check(t, qt.HasLen(CIGaps(root, nil), 1))
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, nil), 1))
 
 	// `**` spans zero or many directories, so either file keeps the step.
 	for _, file := range []string{"tests/x.csproj", "tests/a/b.csproj"} {
 		hit := t.TempDir()
 		testutil.Write(t, hit, ".github/workflows/build.yml", later)
 		testutil.Write(t, hit, file, "<Project/>")
-		qt.Check(t, qt.HasLen(CIGaps(hit, nil), 1), qt.Commentf("%s did not match the guard", file))
+		qt.Check(t, qt.HasLen(CIGaps(t.Context(), hit, nil), 1), qt.Commentf("%s did not match the guard", file))
 	}
 
 	// A negated pattern is not decided, so the step stays.
 	negated := t.TempDir()
 	testutil.Write(t, negated, ".github/workflows/build.yml",
 		strings.Replace(later, "hashFiles('tests/**/*.csproj')", "hashFiles('**/*.csproj', '!tests/**')", 1))
-	qt.Check(t, qt.HasLen(CIGaps(negated, nil), 1))
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), negated, nil), 1))
+}
+
+// CI checks out only tracked files, so an installed dependency's file must not
+// make a hashFiles guard true.
+func TestCIGapsHashFilesGuardIgnoresVendoredFiles(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, ".github/workflows/build.yml", guardedTest)
+	testutil.Write(t, root, "node_modules/dep/tests/Foo/Foo.csproj", "<Project/>")
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, []string{"actionlint"}), 0))
 }

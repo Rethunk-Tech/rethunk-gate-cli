@@ -1,10 +1,12 @@
 package detect
 
 import (
+	"context"
 	"io/fs"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -17,7 +19,7 @@ var (
 // stepNeverRuns reports whether the step holding the `run:` at lines[i] is
 // guarded by an `if:` made only of hashFiles(...) comparisons against ” that
 // the repository at root proves false. Anything else is not decided here.
-func stepNeverRuns(root string, lines []string, i int) bool {
+func stepNeverRuns(ctx context.Context, root string, lines []string, i int) bool {
 	isItem := func(j int) bool { return strings.HasPrefix(strings.TrimSpace(lines[j]), "- ") }
 	// The step's keys sit one level in from its `- ` marker.
 	keys := indent(lines[i])
@@ -36,7 +38,7 @@ func stepNeverRuns(root string, lines []string, i int) bool {
 			break
 		}
 		if m := ifKey.FindStringSubmatch(strings.TrimSpace(lines[j])); m != nil && (j == start || indent(lines[j]) == keys) {
-			return hashFilesGuardFalse(root, stripComment(strings.TrimSpace(m[1])))
+			return hashFilesGuardFalse(ctx, root, stripComment(strings.TrimSpace(m[1])))
 		}
 	}
 	return false
@@ -44,7 +46,7 @@ func stepNeverRuns(root string, lines []string, i int) bool {
 
 // hashFilesGuardFalse evaluates cond when every `&&` term is a hashFiles
 // comparison with ” and reports whether the whole condition is false.
-func hashFilesGuardFalse(root, cond string) bool {
+func hashFilesGuardFalse(ctx context.Context, root, cond string) bool {
 	cond = unquote(cond)
 	if rest, ok := strings.CutPrefix(cond, "${{"); ok {
 		cond, ok = strings.CutSuffix(strings.TrimSpace(rest), "}}")
@@ -65,38 +67,44 @@ func hashFilesGuardFalse(root, cond string) bool {
 			}
 			globs = append(globs, q[1])
 		}
-		if matchesAnyFile(root, globs) == (m[2] == "==") {
+		if matchesAnyFile(ctx, root, globs) == (m[2] == "==") {
 			falsy = true
 		}
 	}
 	return falsy
 }
 
-// matchesAnyFile reports whether any file under root matches a pattern, with
-// hashFiles' rules: slash-separated, relative to the workspace, `*` and `?`
-// within one segment, `**` across directories.
-func matchesAnyFile(root string, globs []string) bool {
-	found := false
+// matchesAnyFile reports whether any file the checkout CI sees matches a
+// pattern, with hashFiles' rules: slash-separated, relative to the workspace,
+// `*` and `?` within one segment, `**` across directories. That checkout is
+// what git tracks plus what it would track; where git cannot answer, a walk
+// that skips vendored and generated trees stands in.
+func matchesAnyFile(ctx context.Context, root string, globs []string) bool {
+	files, ok := gitFiles(ctx, root)
+	if !ok {
+		files = walkFiles(root)
+	}
+	return slices.ContainsFunc(files, func(rel string) bool {
+		return slices.ContainsFunc(globs, func(g string) bool {
+			return globMatch(strings.Split(strings.TrimPrefix(g, "./"), "/"), strings.Split(rel, "/"))
+		})
+	})
+}
+
+func walkFiles(root string) []string {
+	var found []string
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if found {
-			return fs.SkipAll
-		}
 		if err != nil {
 			return fs.SkipDir
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" {
+			if p != root && scriptDirsSkipped[d.Name()] {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
-		rel = filepath.ToSlash(rel)
-		for _, g := range globs {
-			if globMatch(strings.Split(strings.TrimPrefix(g, "./"), "/"), strings.Split(rel, "/")) {
-				found = true
-			}
-		}
+		found = append(found, filepath.ToSlash(rel))
 		return nil
 	})
 	return found

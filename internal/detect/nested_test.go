@@ -240,7 +240,7 @@ func TestCIRunsToolchainReadsRunCommands(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			testutil.Write(t, root, ".github/workflows/ci.yml", c.run)
-			qt.Check(t, qt.Equals(ciRunsToolchain(root, c.chain), c.want))
+			qt.Check(t, qt.Equals(ciRunsToolchain(t.Context(), root, c.chain), c.want))
 		})
 	}
 }
@@ -264,7 +264,7 @@ func TestCIRunsToolchainFollowsAWrapper(t *testing.T) {
 				testutil.Write(t, root, "package.json", `{"scripts":{"ci":"go test ./..."}}`)
 			}
 			testutil.Write(t, root, ".github/workflows/ci.yml", c.run)
-			qt.Check(t, qt.IsTrue(ciRunsToolchain(root, "go")))
+			qt.Check(t, qt.IsTrue(ciRunsToolchain(t.Context(), root, "go")))
 		})
 	}
 }

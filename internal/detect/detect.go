@@ -229,7 +229,7 @@ func detectOne(ctx context.Context, dir string) (Project, error) {
 		}
 	}
 	for _, chain := range c.shadowOrder {
-		if !ciRunsToolchain(proj.Root, chain) {
+		if !ciRunsToolchain(ctx, proj.Root, chain) {
 			proj.Notes = append(proj.Notes, chain+" gates share roles with another toolchain here, but CI never runs "+chain+"; not run")
 			continue
 		}
