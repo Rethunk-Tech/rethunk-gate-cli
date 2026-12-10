@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -125,7 +126,7 @@ func TestWorktreePassIsReusedByMainAfterAFastForward(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	slow := map[string]int64{}
 	for _, g := range readRecord(t, root).Gates {
-		slow[g.Display] = 10 * 60 * 1000
+		slow[cmp.Or(g.Name, g.Display)] = 10 * 60 * 1000
 	}
 	for range minTimeoutSamples {
 		qt.Assert(t, qt.IsNil(stored.AppendDurations(testEnv(t), root, slow)))

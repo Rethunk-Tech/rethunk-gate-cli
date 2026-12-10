@@ -718,7 +718,7 @@ func (st *runState) prepareGates(project *detect.Project, roles []string) {
 			if g.hasTimeout {
 				continue
 			}
-			if d := deriveTimeout(history[g.short()], load, cpus); d != defaultTimeout {
+			if d := deriveTimeout(history[g.durationKey()], load, cpus); d != defaultTimeout {
 				g.timeout, g.derivedTimeout = d, true
 			}
 		}

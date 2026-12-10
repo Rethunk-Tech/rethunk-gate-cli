@@ -14,6 +14,15 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
+// One role's rotating display must stay one history series.
+func TestDurationKeyIsTheRoleNotTheRotatingDisplay(t *testing.T) {
+	t.Parallel()
+	a := gateSpec{role: "fuzz", argv: []string{"go", "test"}, display: "go test -fuzz (1/5 targets, rotating)"}
+	b := gateSpec{role: "fuzz", argv: []string{"go", "test"}, display: "go test -fuzz (2/5 targets, rotating)"}
+	qt.Check(t, qt.Equals(a.durationKey(), b.durationKey()))
+	qt.Check(t, qt.Equals((gateSpec{argv: []string{"sleep", "1"}, display: "sleep 1"}).durationKey(), "sleep 1"))
+}
+
 func TestPrepareGatesDerivesTimeoutFromProjectRoot(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
@@ -22,12 +31,12 @@ func TestPrepareGatesDerivesTimeoutFromProjectRoot(t *testing.T) {
 
 	g := gateSpec{argv: []string{"sleep", "62"}, display: "sleep 62"}
 	for range 20 {
-		if err := stored.AppendDurations(testEnv(t), root, map[string]int64{g.short(): 50000}); err != nil {
+		if err := stored.AppendDurations(testEnv(t), root, map[string]int64{g.durationKey(): 50000}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := stored.LoadDurations(testEnv(t), root)[g.short()]; len(got) < 5 {
-		t.Fatalf("duration seed did not load for %q: %v", g.short(), got)
+	if got := stored.LoadDurations(testEnv(t), root)[g.durationKey()]; len(got) < 5 {
+		t.Fatalf("duration seed did not load for %q: %v", g.durationKey(), got)
 	}
 
 	st := &runState{
@@ -61,8 +70,8 @@ func TestSaveRecordKeepsCachedPassesOutOfTheDurationHistory(t *testing.T) {
 	saveRecord(testCtx(t), io.Discard, options{root: root}, results, stored.State{OK: true, Head: "h"}, "fp", "", time.Now(), time.Second, 0, Success)
 
 	history := stored.LoadDurations(testEnv(t), root)
-	qt.Check(t, qt.HasLen(history[cold.short()], 1))
-	qt.Check(t, qt.HasLen(history[hit.short()], 0), qt.Commentf("a cached pass entered the history"))
+	qt.Check(t, qt.HasLen(history[cold.durationKey()], 1))
+	qt.Check(t, qt.HasLen(history[hit.durationKey()], 0), qt.Commentf("a cached pass entered the history"))
 }
 
 // An unreadable tree writes no record, and the run's pass gives no hint why

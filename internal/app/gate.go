@@ -741,7 +741,7 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 	passed := map[string]int64{}
 	for _, res := range results {
 		if res.outcome() == outcomeRan && res.code == Success && res.cache.label() == "" {
-			passed[res.spec.short()] = res.elapsed.Milliseconds()
+			passed[res.spec.durationKey()] = res.elapsed.Milliseconds()
 		}
 	}
 	if err := stored.AppendDurations(opts.environ(), opts.root, passed); err != nil {

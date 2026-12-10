@@ -20,6 +20,16 @@ const (
 	maxLoadScale = 4.0
 )
 
+// durationKey names the history series a gate's durations belong to. The
+// role is stable where the display is not (a rotating fuzz subset, a count in
+// parentheses); a command the caller named has only its display.
+func (s gateSpec) durationKey() string {
+	if s.role != "" {
+		return s.role
+	}
+	return s.short()
+}
+
 // deriveTimeout is the default limit for a gate with no explicit one: its p95
 // passing duration times timeoutMargin, never below defaultTimeout, stretched
 // by loadavg/cpus when the machine is oversubscribed.
