@@ -1000,8 +1000,8 @@ func commitAll(t *testing.T, root, msg string) {
 	gitIn(t, root, "commit", "--quiet", "-m", msg)
 }
 
-// Every way a second run must not replay the first. A stricter --timeout is a
-// different run: a pass stored under the default says nothing about what a 1s
+// Every way a second run must not replay the first. A different --timeout is a
+// different run: a pass stored under the default says nothing about what another
 // limit would have done. NDJSON consumers need their lines, not the
 // "unchanged" text line. --force-cache is not a row: it sets TURBO_FORCE in
 // every gate's env, so the fingerprint already differs.
@@ -1014,7 +1014,7 @@ func TestUnchangedTreeReruns(t *testing.T) {
 		word   string
 		hits   int
 	}{
-		{name: "timeout differs", second: []string{"--timeout", "1s"}, word: "ran", hits: 2},
+		{name: "timeout differs", second: []string{"--timeout", "10m"}, word: "ran", hits: 2},
 		{name: "edited", mutate: func(t *testing.T, root string) { testutil.Write(t, root, "dirty", "x") }, word: "ran", hits: 2},
 		{name: "head moves", mutate: func(t *testing.T, root string) {
 			testutil.Write(t, root, "Makefile", "help:\n\t@echo moved\n")
