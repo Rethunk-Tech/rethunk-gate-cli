@@ -562,7 +562,7 @@ var manifestToolchains = map[string]string{
 func manifestSpecs(root string) []gateSpec {
 	var specs []gateSpec
 	for manifest, tool := range manifestToolchains {
-		if _, err := os.Stat(filepath.Join(root, manifest)); root != "" && err == nil {
+		if root != "" && detect.Exists(filepath.Join(root, manifest)) {
 			specs = append(specs, gateSpec{argv: []string{tool}})
 		}
 	}

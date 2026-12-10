@@ -736,7 +736,7 @@ func applyBunAudit(f doctor.Finding, dryRun bool) (Result, error) {
 	path := filepath.Join(filepath.Dir(f.Path), config.ProjectFile)
 	bunAuditRun := bunAuditCommand()
 	return editFile(f, path, dryRun, true, gateTOMLEdit(func(body string) (string, string) {
-		if _, err := os.Stat(detect.AuditBunScript); err != nil {
+		if !detect.Exists(detect.AuditBunScript) {
 			return "", "the audit-bun script is not at " + detect.AuditBunScript
 		}
 		if g, ok := decodedVuln(body); ok {
