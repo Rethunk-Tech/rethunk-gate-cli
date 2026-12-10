@@ -40,7 +40,7 @@ func deriveTimeout(samplesMs []int64, load float64, cpus int) time.Duration {
 		p95 := time.Duration(sorted[int(math.Ceil(0.95*float64(len(sorted))))-1]) * time.Millisecond
 		limit = max(limit, p95*timeoutMargin)
 	}
-	if cpus > 0 && load > float64(cpus) {
+	if overloaded(load, cpus) {
 		limit = time.Duration(float64(limit) * min(load/float64(cpus), maxLoadScale))
 	}
 	return limit.Round(time.Second)
