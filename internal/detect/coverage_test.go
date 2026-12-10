@@ -59,6 +59,9 @@ func TestCIGapsNamesGoVetAndRaceTests(t *testing.T) {
 	qt.Assert(t, qt.HasLen(got, 1))
 	qt.Check(t, qt.StringContains(got[0], "go test -race"))
 
+	// -race on another command does not race-check go test.
+	qt.Check(t, qt.HasLen(gaps(t, workflow, "go build ./...", "golangci-lint run ./...", "go test ./... && echo -race"), 1))
+
 	qt.Check(t, qt.HasLen(gaps(t, workflow, "go build ./... && go vet ./... && go test -race ./..."), 0))
 }
 
@@ -151,6 +154,11 @@ func TestCIGapsCreditsTurboThroughPackageScripts(t *testing.T) {
 	testutil.Write(t, root, "package.json", `{"scripts":{"lint":"biome check . && knip"}}`)
 	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, []string{"turbo run lint"}), 0))
 	qt.Check(t, qt.IsTrue(strings.Contains(strings.Join(CIGaps(t.Context(), root, []string{"bun run lint"}), ""), "knip")))
+
+	// A vendored manifest is not a workspace package.
+	testutil.Write(t, root, "package.json", `{"scripts":{}}`)
+	testutil.Write(t, root, "vendor/dep/package.json", `{"scripts":{"lint":"knip"}}`)
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, []string{"turbo run lint"}), 1))
 }
 
 // A make gate is credited with the tools its recipes run, from the Makefile in

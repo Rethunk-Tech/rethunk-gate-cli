@@ -243,7 +243,7 @@ func gateCovers(step ciInvocation, text string) bool {
 		if tool.name != step.tool {
 			continue
 		}
-		if step.race && (!tool.re.MatchString(text) || !raceFlag.MatchString(text)) {
+		if step.race && !runsRaced(tool.re, text) {
 			return false
 		}
 		if tool.re.MatchString(text) {
@@ -265,7 +265,7 @@ func workspaceScripts(root string) string {
 	for _, pattern := range []string{"package.json", "*/package.json", "*/*/package.json"} {
 		files, _ := filepath.Glob(filepath.Join(root, pattern))
 		for _, f := range files {
-			if strings.Contains(f, "node_modules") {
+			if rel, _ := filepath.Rel(root, f); slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(part string) bool { return scriptDirsSkipped[part] }) {
 				continue
 			}
 			if data, err := readSmall(f); err == nil {
@@ -275,4 +275,18 @@ func workspaceScripts(root string) string {
 		}
 	}
 	return b.String()
+}
+
+// runsRaced reports whether one command in text matches tool and carries
+// -race: the flag on an unrelated command does not make a plain `go test`
+// race-checked.
+func runsRaced(tool *regexp.Regexp, text string) bool {
+	for line := range strings.SplitSeq(text, "\n") {
+		for _, command := range shellSeparators.Split(line, -1) {
+			if tool.MatchString(command) && raceFlag.MatchString(command) {
+				return true
+			}
+		}
+	}
+	return false
 }
