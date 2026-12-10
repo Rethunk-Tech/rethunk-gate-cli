@@ -4066,3 +4066,8 @@ func TestInstallDeadlineDuringThePipeWaitKeepsItsFailure(t *testing.T) {
 	qt.Check(t, qt.Equals(code, Code(7)), qt.Commentf("stderr = %q", stderr.String()))
 	qt.Check(t, qt.Not(qt.StringContains(stderr.String(), "killed on timeout")))
 }
+
+func TestNewPartialFileLivesInRunDir(t *testing.T) {
+	dir := t.TempDir()
+	qt.Check(t, qt.Equals(filepath.Dir(newPartialFile(dir)), dir))
+}
