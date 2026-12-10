@@ -252,7 +252,7 @@ silent — this cannot tell "fresh" from "unknown marker".
 `-B`; `-count=1` on `go test`; `-B` on a Makefile target. A `run` string is
 not parsed; the env vars reach a nested tool.
 
-Without the flag every gate still gets `-count=1` appended to `GOFLAGS`,
+Without the flag every gate still gets `-count=1` appended to `GOFLAGS` (the value `go env GOFLAGS` reports when the environment has none),
 unless that value already names a `-count`: gate's pass record skips an
 unchanged tree, and Go's test-result cache costs more on a miss (hashing every
 file a test opened) than it saves.

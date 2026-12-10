@@ -1383,7 +1383,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	for k, v := range spec.env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	cmd.Env = skipGoTestCache(cmd.Env)
+	cmd.Env = skipGoTestCache(ctx, cmd.Env)
 	runEntry := activeRunVar + "=" + strconv.Itoa(os.Getpid()) + " " + res.logPath
 	cmd.Env = append(cmd.Env, activeRootsVar+"="+activeRootsValue(opts.environ(), spec.root, spec.dir), runEntry)
 	if ns := pidNamespace(); ns != "" {

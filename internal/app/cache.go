@@ -3,12 +3,15 @@ package app
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
@@ -199,17 +202,45 @@ func (s *cacheScanner) verdict() cacheVerdict {
 // effective GOFLAGS (the last one in childEnv, as os/exec keeps) is left alone.
 // It is applied at exec, not to the gate spec, so listings and the pass
 // fingerprint show only what the project set.
-func skipGoTestCache(childEnv []string) []string {
-	flags := ""
+func skipGoTestCache(ctx context.Context, childEnv []string) []string {
+	flags, set := "", false
 	for _, kv := range childEnv {
 		if v, ok := strings.CutPrefix(kv, "GOFLAGS="); ok {
-			flags = v
+			flags, set = v, true
 		}
+	}
+	if !set {
+		flags = goEnvFlags(ctx, childEnv)
 	}
 	if strings.Contains(flags, "-count") {
 		return childEnv
 	}
 	return append(childEnv, "GOFLAGS="+strings.TrimSpace(flags+" -count=1"))
+}
+
+// goEnvFlagsCache memoises goEnvFlags per PATH and Go config location.
+var goEnvFlagsCache sync.Map
+
+// goEnvFlags is what `go env GOFLAGS` reports under childEnv. The environment
+// wins over the go env file, so injecting GOFLAGS=-count=1 alone would drop a
+// stored value (tags, -mod); extending what go reports keeps it. Empty when go
+// is not on PATH or the read fails.
+func goEnvFlags(ctx context.Context, childEnv []string) string {
+	e := env.Env(childEnv)
+	key := strings.Join([]string{e.Getenv("PATH"), e.Getenv("GOENV"), e.Getenv("HOME"), e.Getenv("XDG_CONFIG_HOME")}, "\x00")
+	if v, ok := goEnvFlagsCache.Load(key); ok {
+		return v.(string) //nolint:forcetypeassert // only strings are stored
+	}
+	flags := ""
+	if _, err := e.LookPath("go"); err == nil {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if out, err := e.Command(ctx, "go", "env", "GOFLAGS").Output(); err == nil {
+			flags = strings.TrimSpace(string(out))
+		}
+	}
+	goEnvFlagsCache.Store(key, flags)
+	return flags
 }
 
 // applyForceCache rewrites spec so the fleet's three cache-bearing tools

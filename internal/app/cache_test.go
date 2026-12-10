@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
 // feed writes lines through a cacheScanner the way runOne's MultiWriter
@@ -106,12 +108,18 @@ func TestCacheScannerCapsAnOversizedLineLikeLineTrackerDoes(t *testing.T) {
 
 func TestSkipGoTestCacheAddsCountOneAndKeepsAnExplicitCount(t *testing.T) {
 	t.Parallel()
-	qt.Assert(t, qt.DeepEquals(skipGoTestCache([]string{"A=1"}), []string{"A=1", "GOFLAGS=-count=1"}))
+	qt.Assert(t, qt.DeepEquals(skipGoTestCache(testCtx(t), []string{"A=1"}), []string{"A=1", "GOFLAGS=-count=1"}))
 	// The gate's own GOFLAGS, appended after the process one, is the one extended.
-	got := skipGoTestCache([]string{"GOFLAGS=-mod=mod", "GOFLAGS=-race"})
+	got := skipGoTestCache(testCtx(t), []string{"GOFLAGS=-mod=mod", "GOFLAGS=-race"})
 	qt.Assert(t, qt.Equals(got[len(got)-1], "GOFLAGS=-race -count=1"))
 	explicit := []string{"GOFLAGS=-count=3"}
-	qt.Assert(t, qt.DeepEquals(skipGoTestCache(explicit), explicit))
+	qt.Assert(t, qt.DeepEquals(skipGoTestCache(testCtx(t), explicit), explicit))
+
+	// With no GOFLAGS in the environment, the value go itself reports is kept.
+	bin := t.TempDir()
+	testutil.WriteScript(t, bin, "go", "#!/bin/sh\necho -tags=integration\n")
+	got = skipGoTestCache(testCtx(t), []string{"PATH=" + bin})
+	qt.Assert(t, qt.Equals(got[len(got)-1], "GOFLAGS=-tags=integration -count=1"))
 }
 
 func TestApplyForceCacheSetsTurboForceUnconditionally(t *testing.T) {
