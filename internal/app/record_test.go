@@ -1267,12 +1267,12 @@ func TestGateTablesThatNameNoGateAreAcceptedWhereTheyAreMeantToBe(t *testing.T) 
 	}
 }
 
-<<<<<<< HEAD
 // gatesFingerprint is the exact hash gateFingerprints returns.
 func gatesFingerprint(ctx context.Context, opts options) string {
 	exact, _ := gateFingerprints(ctx, opts)
 	return exact
-=======
+}
+
 // gate record reads: after a commit of the gated tree it reports the carried
 // record as fresh but leaves the stored file untouched.
 func TestRecordCommandDoesNotRewriteTheRecord(t *testing.T) {
@@ -1301,5 +1301,4 @@ func TestRecordCommandDoesNotRewriteTheRecord(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.DeepEquals(after, before))
 	qt.Check(t, qt.IsTrue(infoAfter.ModTime().Equal(infoBefore.ModTime())))
->>>>>>> 6e05e49 (fix(record): gate record no longer rewrites the record it reads)
 }
