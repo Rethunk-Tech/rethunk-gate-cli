@@ -22,6 +22,13 @@ Notable changes to `gate`. The format follows
 - Named passes (`gate run NAME...`, `--failed`) over one tree merge into one result record, which turns full once every gate a bare run would run is in it, and a record of a tree carries to a clean commit of that same tree. The record gains optional `tree` and `holes` fields; schema stays 3.
 - A nested project's vulnerability scan is its own `<dir>-vuln` gate beside the chained build, lint and test, so a caller can run it with network access and the rest without.
 - `detect.exclude` of a directory also drops its `<dir>-vuln` gate, and the "CI runs X/" note appears only for a directory a workflow names.
+- A gate waiting on another gate's workspace lock says so on stderr instead of sitting silent.
+- `--force-cache` extends `go env GOFLAGS` with `-count=1` instead of replacing it, and the default time budget is 45s.
+- The temp sweep removes only gate's own `gr-<pid>-<digits>` directories; stamp and log files are never opened through a symlink; a relative `TMPDIR` or `GATE_TMPDIR` becomes absolute; scratch falls back to `/var/tmp`, never `/tmp`. Logs stay in `/var/tmp/gate`, or `gate-<uid>` when another user owns that directory.
+- `max-load` rejects NaN and Inf. Result records of deleted roots are capped at 500 per directory.
+- A log that gate opened is finished (trailer written, file closed) even when the output pipe cannot be made.
+- The status hash covers a changed file's executable bit and a `.env` symlinked from above its directory; a record carry never overwrites one a newer run saved; a tree's ID is computed without writing to the repository's object store.
+- Detection bounds the size of project files it reads, skips vendored scripts, survives unreadable directories, runs yarn scripts as `yarn run`, treats `npm-shrinkwrap.json` as npm, roots .NET at its solution, judges `hashFiles` guards against the files CI checks out, and credits turbo and `-race` CI coverage only for workspace packages and the `go test` command itself.
 
 ## [0.11.0] - 2026-12-05
 
