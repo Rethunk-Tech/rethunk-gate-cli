@@ -445,6 +445,8 @@ func TestLoadWaitSettings(t *testing.T) {
 		{file: "max-load = 32\nmax-load-wait = \"30m\"\n", load: 32, wait: 30 * time.Minute},
 		{file: "max-load = 12.5\n", load: 12.5},
 		{file: "max-load = 0\n", refusal: "max-load wants a load average above 0"},
+		{file: "max-load = nan\n", refusal: "max-load wants a load average above 0"},
+		{file: "max-load = inf\n", refusal: "max-load wants a load average above 0"},
 		{file: "max-load-wait = \"0\"\n", refusal: "max-load-wait wants a duration above 0"},
 		{file: "max-load-wait = \"soon\"\n", refusal: "max-load-wait wants a duration"},
 	} {

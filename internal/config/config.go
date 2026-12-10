@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	pathpkg "path"
 	"path/filepath"
@@ -432,7 +433,7 @@ func (c *Config) merge(path string, data []byte) error {
 // refused.
 func (c *Config) mergeLoadWait(f File) (unusable []string) {
 	if f.MaxLoad != nil {
-		if *f.MaxLoad <= 0 {
+		if *f.MaxLoad <= 0 || math.IsNaN(*f.MaxLoad) || math.IsInf(*f.MaxLoad, 0) {
 			unusable = append(unusable, fmt.Sprintf("max-load wants a load average above 0, got %g", *f.MaxLoad))
 		} else {
 			c.MaxLoad = *f.MaxLoad
