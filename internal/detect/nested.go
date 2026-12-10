@@ -79,7 +79,11 @@ func cargoExcludes(root string) []string {
 	if err != nil {
 		return nil
 	}
-	m := cargoExcludeRE.FindSubmatch(data)
+	table := cargoWorkspaceRE.FindSubmatch(data)
+	if table == nil {
+		return nil
+	}
+	m := cargoExcludeRE.FindSubmatch(table[1])
 	if m == nil {
 		return nil
 	}
@@ -94,8 +98,11 @@ func cargoExcludes(root string) []string {
 }
 
 var (
-	cargoExcludeRE = regexp.MustCompile(`(?ms)^\s*\[workspace\].*?^\s*exclude\s*=\s*\[(.*?)\]`)
-	cargoQuotedRE  = regexp.MustCompile(`["']([^"']+)["']`)
+	// The [workspace] table ends at the next table header, so a [package]
+	// exclude below it is not the workspace's.
+	cargoWorkspaceRE = regexp.MustCompile(`(?ms)^\s*\[workspace\]\s*$(.*?)(?:^\s*\[|\z)`)
+	cargoExcludeRE   = regexp.MustCompile(`(?ms)^\s*exclude\s*=\s*\[(.*?)\]`)
+	cargoQuotedRE    = regexp.MustCompile(`["']([^"']+)["']`)
 )
 
 func discoverNested(ctx context.Context, root string) []string {

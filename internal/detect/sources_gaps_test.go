@@ -89,6 +89,15 @@ func TestNpmShrinkwrapIsAnNpmLockfile(t *testing.T) {
 	qt.Check(t, qt.Equals(locateProject(dir).Workspace, dir))
 }
 
+func TestCargoExcludesIgnoresAPackageExclude(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.Write(t, dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/m\"]\nexclude = [\"old\"]\n\n[package]\nname = \"x\"\nexclude = [\"docs\"]\n")
+	qt.Check(t, qt.DeepEquals(cargoExcludes(dir), []string{"old"}))
+	testutil.Write(t, dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/m\"]\n\n[package]\nexclude = [\"docs\"]\n")
+	qt.Check(t, qt.HasLen(cargoExcludes(dir), 0))
+}
+
 func TestToolKey(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
