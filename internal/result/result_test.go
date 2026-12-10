@@ -24,24 +24,19 @@ import (
 // there changes the gate's result, so it must move the hash too.
 func TestReadTreeHashesTheWholeWorktreeForAProjectBelowTheTop(t *testing.T) {
 	t.Parallel()
-	repo := t.TempDir()
-	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "svc/keep", "a\n")
-	testutilWrite(t, repo, "shared/lib", "a\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	repo, _ := committedFixture(t, map[string]string{"svc/keep": "a\n", "shared/lib": "a\n"})
 	root := filepath.Join(repo, "svc")
-	testutilWrite(t, repo, "svc/inside", "x\n")
+	testutil.Write(t, repo, "svc/inside", "x\n")
 
 	state := ReadTree(t.Context(), root)
 	qt.Assert(t, qt.IsTrue(state.OK), qt.Commentf("a root below the top left the tree unreadable"))
 	qt.Check(t, qt.IsTrue(state.Dirty))
 
-	testutilWrite(t, repo, "svc/inside", "y\n")
+	testutil.Write(t, repo, "svc/inside", "y\n")
 	inside := ReadTree(t.Context(), root)
 	qt.Check(t, qt.Not(qt.Equals(inside.Status, state.Status)), qt.Commentf("content inside the project did not move the hash"))
 
-	testutilWrite(t, repo, "shared/lib", "b\n")
+	testutil.Write(t, repo, "shared/lib", "b\n")
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), root).Status, inside.Status)), qt.Commentf("a tracked file outside the project did not move the hash"))
 }
 
@@ -50,12 +45,7 @@ func TestReadTreeHashesTheWholeWorktreeForAProjectBelowTheTop(t *testing.T) {
 // each one executes.
 func TestReadTreeRunsNothingTheRepositoryConfigured(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	git := gitFixture(t, root)
-	testutilWrite(t, root, ".gitattributes", "*.dat filter=evil diff=evil\n")
-	testutilWrite(t, root, "a.dat", "a\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	root, git := committedFixture(t, map[string]string{".gitattributes": "*.dat filter=evil diff=evil\n", "a.dat": "a\n"})
 	marker := filepath.Join(t.TempDir(), "ran")
 	git("config", "filter.evil.clean", "touch -- "+marker+"; cat")
 	git("config", "filter.evil.smudge", "cat")
@@ -63,7 +53,7 @@ func TestReadTreeRunsNothingTheRepositoryConfigured(t *testing.T) {
 	hook := filepath.Join(t.TempDir(), "fsmonitor")
 	hook = testutil.WriteScript(t, filepath.Dir(hook), filepath.Base(hook), "#!/bin/sh\ntouch -- "+marker+"\n")
 	git("config", "core.fsmonitor", hook)
-	testutilWrite(t, root, "a.dat", "b\n")
+	testutil.Write(t, root, "a.dat", "b\n")
 
 	state := ReadTree(t.Context(), root)
 	qt.Assert(t, qt.IsTrue(state.OK))
@@ -77,12 +67,7 @@ func TestReadTreeRunsNothingTheRepositoryConfigured(t *testing.T) {
 // and skipUnchanged would replay a stale pass.
 func TestReadTreeHashesSkipWorktreeAndAssumeUnchanged(t *testing.T) {
 	t.Parallel()
-	repo := t.TempDir()
-	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "skip", "a\n")
-	testutilWrite(t, repo, "assume", "a\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	repo, git := committedFixture(t, map[string]string{"skip": "a\n", "assume": "a\n"})
 	git("update-index", "--skip-worktree", "skip")
 	git("update-index", "--assume-unchanged", "assume")
 
@@ -90,13 +75,13 @@ func TestReadTreeHashesSkipWorktreeAndAssumeUnchanged(t *testing.T) {
 	qt.Assert(t, qt.IsTrue(clean.OK))
 	qt.Check(t, qt.IsFalse(clean.Dirty))
 
-	testutilWrite(t, repo, "skip", "b\n")
+	testutil.Write(t, repo, "skip", "b\n")
 	skipped := ReadTree(t.Context(), repo)
 	qt.Check(t, qt.Not(qt.Equals(skipped.Status, clean.Status)), qt.Commentf("a skip-worktree edit did not move the hash"))
 	qt.Check(t, qt.IsTrue(skipped.Dirty), qt.Commentf("a skip-worktree edit left dirty false"))
 
-	testutilWrite(t, repo, "skip", "a\n")
-	testutilWrite(t, repo, "assume", "b\n")
+	testutil.Write(t, repo, "skip", "a\n")
+	testutil.Write(t, repo, "assume", "b\n")
 	assumed := ReadTree(t.Context(), repo)
 	qt.Check(t, qt.Not(qt.Equals(assumed.Status, clean.Status)), qt.Commentf("an assume-unchanged edit did not move the hash"))
 	qt.Check(t, qt.IsTrue(assumed.Dirty), qt.Commentf("an assume-unchanged edit left dirty false"))
@@ -109,14 +94,14 @@ func TestReadTreeFlaggedSymlinkAndGitlink(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "f", "a\n")
+	testutil.Write(t, repo, "f", "a\n")
 	qt.Assert(t, qt.IsNil(os.Symlink("f", filepath.Join(repo, "link"))))
 	git("add", ".")
 	git("commit", "--quiet", "-m", "first")
 	subDir := filepath.Join(repo, "sub")
 	qt.Assert(t, qt.IsNil(os.Mkdir(subDir, 0o750)))
 	sub := gitFixture(t, subDir)
-	testutilWrite(t, subDir, "x", "a\n")
+	testutil.Write(t, subDir, "x", "a\n")
 	sub("add", ".")
 	sub("commit", "--quiet", "-m", "first")
 	git("update-index", "--add", "--cacheinfo", "160000,"+sub("rev-parse", "HEAD")+",sub")
@@ -135,7 +120,7 @@ func TestReadTreeFlaggedSymlinkAndGitlink(t *testing.T) {
 	qt.Assert(t, qt.IsNil(os.Symlink("f", link)))
 	qt.Assert(t, qt.IsFalse(ReadTree(t.Context(), repo).Dirty))
 
-	testutilWrite(t, subDir, "x", "b\n")
+	testutil.Write(t, subDir, "x", "b\n")
 	qt.Check(t, qt.IsTrue(ReadTree(t.Context(), repo).Dirty), qt.Commentf("an edited flagged submodule read clean"))
 	sub("commit", "--quiet", "-am", "second")
 	qt.Check(t, qt.IsTrue(ReadTree(t.Context(), repo).Dirty), qt.Commentf("a moved flagged submodule read clean"))
@@ -145,11 +130,7 @@ func TestReadTreeFlaggedSymlinkAndGitlink(t *testing.T) {
 // not read as a repository of its own.
 func TestReadTreeFlaggedGitlinkWithEmptyDir(t *testing.T) {
 	t.Parallel()
-	repo := t.TempDir()
-	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "f", "a\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	repo, git := committedFixture(t, map[string]string{"f": "a\n"})
 	git("update-index", "--add", "--cacheinfo", "160000,"+git("rev-parse", "HEAD")+",sub")
 	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(repo, "sub"), 0o750)))
 	git("update-index", "--assume-unchanged", "sub")
@@ -166,11 +147,7 @@ func TestReadTreeFlaggedGitlinkWithEmptyDir(t *testing.T) {
 // git resolves it to the parent.
 func TestReadTreeFlaggedGitlinkWithEmptyGitDir(t *testing.T) {
 	t.Parallel()
-	repo := t.TempDir()
-	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "f", "a\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	repo, git := committedFixture(t, map[string]string{"f": "a\n"})
 	git("update-index", "--add", "--cacheinfo", "160000,"+git("rev-parse", "HEAD")+",sub")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Join(repo, "sub", ".git"), 0o750)))
 	git("update-index", "--assume-unchanged", "sub")
@@ -187,19 +164,14 @@ func TestReadTreeFlaggedGitlinkWithEmptyGitDir(t *testing.T) {
 // the tree is still readable, and a flagged file that is present still counts.
 func TestReadTreeReadsASparseCheckout(t *testing.T) {
 	t.Parallel()
-	repo := t.TempDir()
-	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "in/f", "a\n")
-	testutilWrite(t, repo, "out/g", "a\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	repo, git := committedFixture(t, map[string]string{"in/f": "a\n", "out/g": "a\n"})
 	git("sparse-checkout", "set", "--no-cone", "/in/")
 
 	clean := ReadTree(t.Context(), repo)
 	qt.Assert(t, qt.IsTrue(clean.OK))
 	qt.Check(t, qt.IsFalse(clean.Dirty))
 
-	testutilWrite(t, repo, "in/f", "b\n")
+	testutil.Write(t, repo, "in/f", "b\n")
 	qt.Check(t, qt.IsTrue(ReadTree(t.Context(), repo).Dirty))
 }
 
@@ -236,12 +208,7 @@ func gitFixture(t *testing.T, dir string) func(args ...string) string {
 // must not write the untracked files into the repository's object database.
 func TestTreeIDDirtyWritesNoObjects(t *testing.T) {
 	t.Parallel()
-	repo := t.TempDir()
-	git := gitFixture(t, repo)
-	testutil.Write(t, repo, ".gitattributes", "*.dat filter=x\n")
-	testutil.Write(t, repo, "a", "a\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	repo, git := committedFixture(t, map[string]string{".gitattributes": "*.dat filter=x\n", "a": "a\n"})
 	git("config", "filter.x.clean", "cat")
 	git("config", "filter.x.required", "true")
 	testutil.Write(t, repo, "secret.dat", "secret\n")
@@ -260,11 +227,7 @@ func TestReadTreeHashesTheExecutableBitOfAnUntrackedFile(t *testing.T) {
 		t.Skip("no executable bit")
 	}
 	t.Parallel()
-	repo := t.TempDir()
-	git := gitFixture(t, repo)
-	testutil.Write(t, repo, "a", "a\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	repo, _ := committedFixture(t, map[string]string{"a": "a\n"})
 	testutil.Write(t, repo, "run.sh", "#!/bin/sh\n")
 	before := ReadTree(t.Context(), repo)
 	qt.Assert(t, qt.IsTrue(before.OK))
@@ -272,15 +235,17 @@ func TestReadTreeHashesTheExecutableBitOfAnUntrackedFile(t *testing.T) {
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, before.Status)))
 }
 
-func testutilWrite(t *testing.T, dir, name, body string) {
+// committedFixture is a new repository whose first commit holds files.
+func committedFixture(t *testing.T, files map[string]string) (string, func(args ...string) string) {
 	t.Helper()
-	path := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		t.Fatal(err)
+	repo := t.TempDir()
+	git := gitFixture(t, repo)
+	for name, body := range files {
+		testutil.Write(t, repo, name, body)
 	}
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	git("add", ".")
+	git("commit", "--quiet", "-m", "first")
+	return repo, git
 }
 
 func TestReadTreeDoesNotRunGITExternalDiff(t *testing.T) {
@@ -341,13 +306,9 @@ func TestHashChangedRejectsEscapingPaths(t *testing.T) {
 // One hash-object call for the whole list: a build directory that is not
 // gitignored must not cost a git spawn per fifty files.
 func TestReadTreeHashesEveryUntrackedFileInOneCall(t *testing.T) {
-	repo := t.TempDir()
-	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "keep", "a\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	repo, _ := committedFixture(t, map[string]string{"keep": "a\n"})
 	for i := range 200 {
-		testutilWrite(t, repo, filepath.Join("build", strconv.Itoa(i)), "x\n")
+		testutil.Write(t, repo, filepath.Join("build", strconv.Itoa(i)), "x\n")
 	}
 	counts := gitShim(t, "--stdin-paths")
 
@@ -364,10 +325,10 @@ func TestReadTreeDoesNotBufferFileContent(t *testing.T) {
 	repo := t.TempDir()
 	git := gitFixture(t, repo)
 	big := bytes.Repeat([]byte("x"), 16<<20)
-	testutilWrite(t, repo, "artifact", string(big))
+	testutil.Write(t, repo, "artifact", string(big))
 	git("add", ".")
 	git("commit", "--quiet", "-m", "first")
-	testutilWrite(t, repo, "artifact", string(big)+"y")
+	testutil.Write(t, repo, "artifact", string(big)+"y")
 
 	var before, after runtime.MemStats
 	runtime.GC()
@@ -552,7 +513,7 @@ func TestReadTreeFollowsADirtySubmodule(t *testing.T) {
 	t.Parallel()
 	sub := t.TempDir()
 	subGit := gitFixture(t, sub)
-	testutilWrite(t, sub, "f", "a\n")
+	testutil.Write(t, sub, "f", "a\n")
 	subGit("add", "f")
 	subGit("commit", "--quiet", "-m", "sub")
 	repo := t.TempDir()
@@ -562,16 +523,16 @@ func TestReadTreeFollowsADirtySubmodule(t *testing.T) {
 	git("add", ".gitmodules")
 	git("commit", "--quiet", "-m", "first")
 
-	testutilWrite(t, repo, "sub/f", "b\n")
+	testutil.Write(t, repo, "sub/f", "b\n")
 	dirty := ReadTree(t.Context(), repo)
 	qt.Assert(t, qt.IsTrue(dirty.OK), qt.Commentf("a dirty submodule left the tree unreadable"))
 	qt.Check(t, qt.IsTrue(dirty.Dirty))
 
-	testutilWrite(t, repo, "sub/f", "c\n")
+	testutil.Write(t, repo, "sub/f", "c\n")
 	again := ReadTree(t.Context(), repo)
 	qt.Check(t, qt.Not(qt.Equals(again.Status, dirty.Status)), qt.Commentf("an edit inside the submodule did not move the hash"))
 
-	testutilWrite(t, repo, "sub/new", "u\n")
+	testutil.Write(t, repo, "sub/new", "u\n")
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, again.Status)), qt.Commentf("an untracked file inside the submodule did not move the hash"))
 }
 
@@ -582,7 +543,7 @@ func TestReadTreeSeesAStagedSubmoduleBumpAndRefusesAnUnreadableOne(t *testing.T)
 	t.Parallel()
 	sub := t.TempDir()
 	subGit := gitFixture(t, sub)
-	testutilWrite(t, sub, "f", "a\n")
+	testutil.Write(t, sub, "f", "a\n")
 	subGit("add", "f")
 	subGit("commit", "--quiet", "-m", "sub")
 	repo := t.TempDir()
@@ -594,14 +555,14 @@ func TestReadTreeSeesAStagedSubmoduleBumpAndRefusesAnUnreadableOne(t *testing.T)
 	qt.Assert(t, qt.IsTrue(clean.OK))
 
 	inner := gitFixture(t, filepath.Join(repo, "sub"))
-	testutilWrite(t, repo, "sub/f", "b\n")
+	testutil.Write(t, repo, "sub/f", "b\n")
 	inner("commit", "--quiet", "-a", "-m", "bump")
 	git("add", "sub")
 	staged := ReadTree(t.Context(), repo)
 	qt.Check(t, qt.Not(qt.Equals(staged.Status, clean.Status)), qt.Commentf("a staged submodule bump left the hash alone"))
 
 	// A submodule the outer read cannot hash makes the whole tree unreadable.
-	testutilWrite(t, repo, "sub/secret", "x\n")
+	testutil.Write(t, repo, "sub/secret", "x\n")
 	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(repo, "sub", "secret"), 0)))
 	qt.Check(t, qt.IsTrue(ReadTree(t.Context(), repo).Unreadable), qt.Commentf("an unreadable submodule hashed as empty"))
 }
@@ -686,7 +647,7 @@ func TestReadTreeUnreadableWhenGitQueryFails(t *testing.T) {
 		{fail: "diff-files"},
 		{fail: "--others"},
 		{fail: "--stdin-paths", prep: func(t *testing.T, repo string, _ func(...string) string) {
-			testutilWrite(t, repo, "f", "b\n")
+			testutil.Write(t, repo, "f", "b\n")
 		}},
 		{fail: "-v"},
 		{fail: "-s", prep: func(_ *testing.T, _ string, git func(...string) string) {
@@ -696,7 +657,7 @@ func TestReadTreeUnreadableWhenGitQueryFails(t *testing.T) {
 		t.Run(tc.fail, func(t *testing.T) {
 			repo := t.TempDir()
 			git := gitFixture(t, repo)
-			testutilWrite(t, repo, "f", "a\n")
+			testutil.Write(t, repo, "f", "a\n")
 			git("add", ".")
 			git("commit", "--quiet", "-m", "first")
 			if tc.prep != nil {
@@ -737,7 +698,7 @@ func TestStagedIDsSkipsMalformedRecords(t *testing.T) {
 func TestHashIndexFlagsUnreadableWhenGitFails(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	testutilWrite(t, root, "skip", "x\n")
+	testutil.Write(t, root, "skip", "x\n")
 	verbose := []byte("S skip\x00")
 	_, ok := hashIndexFlags(root, verbose, func([]byte, ...string) ([]byte, bool) {
 		return nil, false
@@ -774,11 +735,7 @@ func TestHashChangedReportsGitFailure(t *testing.T) {
 // An untracked nested repository lists as a directory and a dangling symlink
 // cannot be opened; neither may make the whole tree unreadable.
 func TestReadTreeSurvivesNestedReposAndDanglingSymlinks(t *testing.T) {
-	dir := t.TempDir()
-	git := gitFixture(t, dir)
-	testutilWrite(t, dir, "data.txt", "x\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	dir, _ := committedFixture(t, map[string]string{"data.txt": "x\n"})
 	nested := filepath.Join(dir, "nest")
 	if err := os.Mkdir(nested, 0o700); err != nil {
 		t.Fatal(err)
@@ -808,19 +765,19 @@ func TestReadTreeFollowsAnUntrackedNestedRepo(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "f", "a\n")
+	testutil.Write(t, repo, "f", "a\n")
 	git("add", "f")
 	git("commit", "--quiet", "-m", "first")
 	lib := filepath.Join(repo, "lib")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(lib, 0o750)))
 	libGit := gitFixture(t, lib)
-	testutilWrite(t, lib, "in.txt", "a\n")
+	testutil.Write(t, lib, "in.txt", "a\n")
 	libGit("add", "in.txt")
 	libGit("commit", "--quiet", "-m", "lib")
 
 	before := ReadTree(t.Context(), repo)
 	qt.Assert(t, qt.IsTrue(before.OK))
-	testutilWrite(t, lib, "in.txt", "b\n")
+	testutil.Write(t, lib, "in.txt", "b\n")
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, before.Status)), qt.Commentf("an edit inside the nested repo did not move the hash"))
 }
 
@@ -828,8 +785,8 @@ func TestReadTreeIgnoresAStatOnlyChange(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "f", "a\n")
-	testutilWrite(t, repo, "x.sh", "a\n")
+	testutil.Write(t, repo, "f", "a\n")
+	testutil.Write(t, repo, "x.sh", "a\n")
 	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(repo, "x.sh"), 0o755))) //nolint:gosec // an executable file is the case under test
 	git("add", "f", "x.sh")
 	git("commit", "--quiet", "-m", "first")
@@ -843,7 +800,7 @@ func TestReadTreeIgnoresAStatOnlyChange(t *testing.T) {
 	qt.Check(t, qt.Equals(touched.Status, clean.Status))
 	qt.Check(t, qt.IsFalse(touched.Dirty))
 
-	testutilWrite(t, repo, "f", "b\n")
+	testutil.Write(t, repo, "f", "b\n")
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, clean.Status)))
 }
 
@@ -861,7 +818,7 @@ func TestReadTreeCountsAChmodWithUnchangedBytes(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "f", "a\n")
+	testutil.Write(t, repo, "f", "a\n")
 	git("add", "f")
 	git("commit", "--quiet", "-m", "first")
 	clean := ReadTree(t.Context(), repo)
@@ -875,20 +832,20 @@ func TestReadTreeFollowsAnUntrackedNestedRepoWithNoCommit(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "f", "a\n")
+	testutil.Write(t, repo, "f", "a\n")
 	git("add", "f")
 	git("commit", "--quiet", "-m", "first")
 	lib := filepath.Join(repo, "lib")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(lib, 0o750)))
 	gitFixture(t, lib)
-	testutilWrite(t, lib, "in.txt", "a\n")
+	testutil.Write(t, lib, "in.txt", "a\n")
 
 	before := ReadTree(t.Context(), repo)
 	qt.Assert(t, qt.IsTrue(before.OK))
-	testutilWrite(t, lib, "in.txt", "b\n")
+	testutil.Write(t, lib, "in.txt", "b\n")
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, before.Status)), qt.Commentf("an edit inside a nested repo with no commit did not move the hash"))
 
-	testutilWrite(t, lib, "secret", "x\n")
+	testutil.Write(t, lib, "secret", "x\n")
 	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(lib, "secret"), 0)))
 	qt.Check(t, qt.IsTrue(ReadTree(t.Context(), repo).Unreadable), qt.Commentf("a nested repo with an unreadable file hashed as empty"))
 }
@@ -899,15 +856,15 @@ func TestReadTreeHashesAFileNamedWithALeadingQuote(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "f", "a\n")
+	testutil.Write(t, repo, "f", "a\n")
 	git("add", "f")
 	git("commit", "--quiet", "-m", "first")
-	testutilWrite(t, repo, `"a"`, "one\n")
-	testutilWrite(t, repo, "a", "other\n")
+	testutil.Write(t, repo, `"a"`, "one\n")
+	testutil.Write(t, repo, "a", "other\n")
 
 	before := ReadTree(t.Context(), repo)
 	qt.Assert(t, qt.IsTrue(before.OK))
-	testutilWrite(t, repo, `"a"`, "two\n")
+	testutil.Write(t, repo, `"a"`, "two\n")
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, before.Status)), qt.Commentf("an edit to a file named \"a\" did not move the hash"))
 }
 
@@ -915,17 +872,17 @@ func TestReadTreeSeesAnEmptyIntentToAddFile(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
 	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "f", "a\n")
+	testutil.Write(t, repo, "f", "a\n")
 	git("add", "f")
 	git("commit", "--quiet", "-m", "first")
 	clean := ReadTree(t.Context(), repo)
-	testutilWrite(t, repo, "n", "")
+	testutil.Write(t, repo, "n", "")
 	git("add", "-N", "n")
 
 	empty := ReadTree(t.Context(), repo)
 	qt.Check(t, qt.IsTrue(empty.Dirty))
 	qt.Check(t, qt.Not(qt.Equals(empty.Status, clean.Status)))
-	testutilWrite(t, repo, "n", "x\n")
+	testutil.Write(t, repo, "n", "x\n")
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, empty.Status)))
 }
 
@@ -933,11 +890,7 @@ func TestReadTreeSeesAnEmptyIntentToAddFile(t *testing.T) {
 // submodule: reading it as one would recurse.
 func TestReadTreeFlaggedGitlinkSymlinkToTop(t *testing.T) {
 	t.Parallel()
-	repo := t.TempDir()
-	git := gitFixture(t, repo)
-	testutilWrite(t, repo, "f", "a\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	repo, git := committedFixture(t, map[string]string{"f": "a\n"})
 	git("update-index", "--add", "--cacheinfo", "160000,"+git("rev-parse", "HEAD")+",sub")
 	qt.Assert(t, qt.IsNil(os.Symlink(".", filepath.Join(repo, "sub"))))
 	git("update-index", "--assume-unchanged", "sub")

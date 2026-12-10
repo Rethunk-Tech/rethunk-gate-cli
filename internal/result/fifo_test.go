@@ -12,11 +12,7 @@ import (
 )
 
 func TestReadTreeSkipsFIFO(t *testing.T) {
-	dir := t.TempDir()
-	git := gitFixture(t, dir)
-	testutilWrite(t, dir, "data.txt", "x\n")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	dir, _ := committedFixture(t, map[string]string{"data.txt": "x\n"})
 	if err := os.Remove(filepath.Join(dir, "data.txt")); err != nil {
 		t.Fatal(err)
 	}
