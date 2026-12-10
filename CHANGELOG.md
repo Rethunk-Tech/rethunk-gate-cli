@@ -17,6 +17,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- Workspace globs (`packages/**`, `!` exclusions) match nested packages and honour exclusions when a turbo gate is credited with the CI tools its packages run.
 - A bare `gate` after committing a tree whose named passes merged into a full record reuses that pass; the merged record is fingerprinted over the full gate set.
 - `gate doctor` reads workflow triggers, quoted `on` keys, job indentation, quoted and commented action refs, and `run-*: "false"` inputs the way detection does, and no longer warns `go-test-no-race` for a workflow that only runs `gate` or flags `blacklist` as `black`. `gate fix` writes through a temp file and acts only on the jobs and steps doctor judged. The allowed-actions check skips `uses:` text in block scalars, reads `{uses: X}` flow mappings, and survives a line over 64 KiB.
 - Logs in gate's log directory are kept one day (was seven) and at most 2000, the oldest beyond that going unless written to within the hour, so the directory no longer grows to tens of thousands of files.
