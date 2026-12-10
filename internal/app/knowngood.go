@@ -20,6 +20,10 @@ const sharedActionsRepo = "Rethunk-Tech/gh-actions"
 
 var releaseTag = regexp.MustCompile(`^v\d+\.\d+$`)
 
+// resolveKnownGoodLive is off in a test binary, which must not reach gh or the
+// real state directory.
+var resolveKnownGoodLive = !testing.Testing()
+
 // resolveKnownGood points doctor and fix at the newest shared-actions tag
 // worth pinning to, and the commit it names. The target is the newest tag
 // repo-ops has proven, or the newest vX.Y tag when it records none. The
@@ -27,7 +31,7 @@ var releaseTag = regexp.MustCompile(`^v\d+\.\d+$`)
 // failure leaves doctor on the newest tag the repository already pins, with no
 // SHA, which fix refuses to pin with.
 func resolveKnownGood(ctx context.Context, dir string) {
-	if testing.Testing() {
+	if !resolveKnownGoodLive {
 		return
 	}
 	state, err := stored.StateDir(env.From(ctx))
