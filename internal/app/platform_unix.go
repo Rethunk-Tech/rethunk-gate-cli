@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
-// logDir is where gate keeps its own logs. It honours TMPDIR and otherwise
+// logDir is where gate keeps its own logs, one directory per user so a second
+// user of the same base does not meet the first one's 0700 directory. It honours TMPDIR and otherwise
 // writes to /var/tmp rather than /tmp: /tmp is a tmpfs on the machines this
 // runs on, and a verbose build log is exactly the kind of large, disposable
 // file that does not belong in RAM.
@@ -20,7 +22,7 @@ import (
 // os.TempDir is deliberately not used here. On unix it returns /tmp, which is
 // the one location this rule exists to avoid.
 func logDir(e env.Env) string {
-	return filepath.Join(logBase(e), "gate")
+	return filepath.Join(logBase(e), "gate-"+strconv.Itoa(os.Getuid()))
 }
 
 // logBase is TMPDIR, else /var/tmp. While TMPDIR is still the directory an
@@ -34,7 +36,7 @@ func logBase(e env.Env) string {
 		return base
 	}
 	if tmp != "" {
-		return tmp
+		return absPath(tmp)
 	}
 	return "/var/tmp"
 }
@@ -53,9 +55,18 @@ func pinLogBase(e env.Env, dir string) []string {
 // build stays warm. GATE_TMPDIR chooses another base.
 func childTempDir(e env.Env) string {
 	if dir := e.Getenv("GATE_TMPDIR"); dir != "" {
-		return dir
+		return absPath(dir)
 	}
 	return "/var/tmp"
+}
+
+// absPath makes a base absolute: children run in the project directory, so a
+// relative one handed to them would name a different place.
+func absPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
 }
 
 // pidAlive reports whether pid names a process that still exists. EPERM means

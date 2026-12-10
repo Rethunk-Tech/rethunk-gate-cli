@@ -861,7 +861,7 @@ func TestResolvedPathIsShortenedOnTheVerdictLineOnly(t *testing.T) {
 	qt.Check(t, qt.StringContains(listOut, bin), qt.Commentf("--list dropped the resolved path: %q", listOut))
 
 	// The log is named for the command, and its trailer keeps the full path.
-	entries, err := os.ReadDir(filepath.Join(logs, "gate"))
+	entries, err := os.ReadDir(logDir(testEnv(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -871,7 +871,7 @@ func TestResolvedPathIsShortenedOnTheVerdictLineOnly(t *testing.T) {
 			continue
 		}
 		found = true
-		if body, err := os.ReadFile(filepath.Clean(filepath.Join(logs, "gate", e.Name()))); err != nil {
+		if body, err := os.ReadFile(filepath.Clean(filepath.Join(logDir(testEnv(t)), e.Name()))); err != nil {
 			t.Fatal(err)
 		} else if !strings.Contains(string(body), bin) {
 			t.Errorf("log trailer dropped the resolved path: %q", body)
@@ -1476,11 +1476,13 @@ func TestLogsArePrivate(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	setenv(t, "TMPDIR", dir)
+	// Another user's directory at the shared name does not stop this one.
+	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(dir, "gate"), 0o750)))
 
 	stdout, stderr, code := runGateTest(t, "echo", "secret-ish")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
 
-	gateDir := filepath.Join(dir, "gate")
+	gateDir := logDir(testEnv(t))
 	info, err := os.Stat(gateDir)
 	if err != nil {
 		t.Fatal(err)
@@ -1506,7 +1508,7 @@ func TestExistingLooseLogDirectoryIsTightened(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	setenv(t, "TMPDIR", dir)
-	gateDir := filepath.Join(dir, "gate")
+	gateDir := logDir(testEnv(t))
 	qt.Assert(t, qt.IsNil(os.MkdirAll(gateDir, 0o750)))
 
 	_, stderr, code := runGateTest(t, "true")
@@ -2390,7 +2392,7 @@ func TestDefaultLogDirRefusesASymlink(t *testing.T) {
 	tmp := t.TempDir()
 	victim := t.TempDir()
 	setenv(t, "TMPDIR", tmp)
-	qt.Assert(t, qt.IsNil(os.Symlink(victim, filepath.Join(tmp, "gate"))))
+	qt.Assert(t, qt.IsNil(os.Symlink(victim, logDir(testEnv(t)))))
 	keep := filepath.Join(victim, "keep.log")
 	qt.Assert(t, qt.IsNil(os.WriteFile(keep, []byte("x"), 0o600)))
 	aged := time.Now().Add(-pruneAge - time.Hour)

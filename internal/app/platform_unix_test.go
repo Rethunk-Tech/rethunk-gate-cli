@@ -4,7 +4,9 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -41,6 +43,11 @@ func TestChildTempDirHonoursGateTmpdir(t *testing.T) {
 	if got := childTempDir(testEnv(t)); got != "/var/tmp" {
 		t.Fatalf("childTempDir = %q, want /var/tmp", got)
 	}
+	// Children run elsewhere, so a relative base must reach them absolute.
+	setenv(t, "GATE_TMPDIR", "rel")
+	if got := childTempDir(testEnv(t)); !filepath.IsAbs(got) {
+		t.Fatalf("childTempDir = %q, want an absolute path", got)
+	}
 }
 
 // A nested gate's log directory must not follow the TMPDIR the outer gate
@@ -54,13 +61,13 @@ func TestLogDirPrefersTheRealBaseOverAPinnedTmpdir(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		setenv(t, k, v)
 	}
-	if got := logDir(testEnv(t)); got != "/caller/gate" {
-		t.Fatalf("nested logDir = %q, want /caller/gate", got)
+	if got := logDir(testEnv(t)); got != "/caller/gate-"+strconv.Itoa(os.Getuid()) {
+		t.Fatalf("nested logDir = %q, want /caller/gate-<uid>", got)
 	}
 	// A child that sets its own TMPDIR gets it, not the outer base.
 	setenv(t, "TMPDIR", "/own")
-	if got := logDir(testEnv(t)); got != "/own/gate" {
-		t.Fatalf("logDir under an own TMPDIR = %q, want /own/gate", got)
+	if got := logDir(testEnv(t)); got != "/own/gate-"+strconv.Itoa(os.Getuid()) {
+		t.Fatalf("logDir under an own TMPDIR = %q, want /own/gate-<uid>", got)
 	}
 }
 
