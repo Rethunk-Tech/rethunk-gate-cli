@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,15 +80,16 @@ func Apply(f doctor.Finding, dryRun bool) (Result, error) {
 	case "bun-no-audit":
 		return applyBunAudit(f, dryRun)
 	case "ci-govulncheck-off":
-		return applyWorkflow(f, dryRun, enableWorkflowInput("gh-actions/setup-go", "run-govulncheck"))
+		return applyWorkflow(f, dryRun, enableWorkflowInput(f.Path, "gh-actions/setup-go", "run-govulncheck"))
 	case "ci-python-audit-off":
-		return applyWorkflow(f, dryRun, enableWorkflowInput("gh-actions/setup-python", "run-audit"))
+		return applyWorkflow(f, dryRun, enableWorkflowInput(f.Path, "gh-actions/setup-python", "run-audit"))
 	case "ci-clippy-off":
-		return applyWorkflow(f, dryRun, enableWorkflowInput("gh-actions/setup-rust", "run-clippy"))
+		return applyWorkflow(f, dryRun, enableWorkflowInput(f.Path, "gh-actions/setup-rust", "run-clippy"))
 	case "ci-bun-audit-off":
-		return applyWorkflow(f, dryRun, enableWorkflowInput("gh-actions/setup-bun", "run-audit"))
+		return applyWorkflow(f, dryRun, enableWorkflowInput(f.Path, "gh-actions/setup-bun", "run-audit"))
 	case "corepack-with-setup-bun":
-		return applyWorkflow(f, dryRun, dropCorepack)
+		root := filepath.Dir(filepath.Dir(filepath.Dir(f.Path)))
+		return applyWorkflow(f, dryRun, func(body string) (string, string) { return dropCorepack(body, root) })
 	case "dependabot-npm-in-bun":
 		return applyWorkflow(f, dryRun, dependabotToBun(filepath.Dir(filepath.Dir(f.Path))))
 	case "npx-in-bun-workspace":
@@ -179,16 +181,41 @@ func writeFile(path, body string) (err error) {
 		}
 	}()
 	name := filepath.Base(path)
+	mode := os.FileMode(0o644)
 	info, err := root.Lstat(name)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return root.WriteFile(name, []byte(body), 0o644)
 	case err != nil:
 		return err
 	case info.Mode()&os.ModeSymlink != 0:
 		return fmt.Errorf("refusing to write through a symlink")
+	default:
+		mode = info.Mode().Perm()
 	}
-	return root.WriteFile(name, []byte(body), info.Mode().Perm())
+	// The body lands in a sibling file first, so a failed write (quota, ENOSPC)
+	// never leaves the original truncated.
+	tmp := fmt.Sprintf(".%s.gate-%d.tmp", name, os.Getpid())
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(body)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = root.Chmod(tmp, mode)
+	}
+	if err == nil {
+		err = root.Rename(tmp, name)
+	}
+	if err != nil {
+		_ = root.Remove(tmp)
+	}
+	return err
 }
 
 // --- next-build-typecheck-race ---
@@ -352,14 +379,26 @@ func replaceNpxInScripts(path, body string) (string, string) {
 	return next, ""
 }
 
-func enableWorkflowInput(action, input string) func(string) (string, string) {
+func enableWorkflowInput(path, action, input string) func(string) (string, string) {
+	root := filepath.Dir(filepath.Dir(filepath.Dir(path)))
 	return func(body string) (string, string) {
 		lines := splitLines(body)
-		var uses []int
+		var uses, withProject []int
 		for i, line := range lines {
-			if doctor.UsesLine(line, action) {
-				uses = append(uses, i)
+			if !doctor.UsesLine(line, action) {
+				continue
 			}
+			uses = append(uses, i)
+			if doctor.StepHasProject(lines, i, []string{root}, doctor.SetupMarkers(action)) {
+				withProject = append(withProject, i)
+			}
+		}
+		// A step where the action has no project would fail on the input, so it
+		// is left alone. The finding's own project root can lie outside the
+		// repository root, in which case no step proves a project and every
+		// use stays a candidate.
+		if len(withProject) > 0 {
+			uses = withProject
 		}
 		if len(uses) == 0 {
 			return body, action + " step not found"
@@ -415,21 +454,14 @@ func addWorkflowInput(lines []string, usesAt int, input string) ([]string, []str
 			if stepHasInput(lines, j+1, usesIndent, input) {
 				return lines, nil, true
 			}
+			if out, next, ok := flipInBlock(lines, j+1, end, usesIndent, input); ok {
+				return out, []string{next}, true
+			}
 			// A key goes in at the column the existing children use, so a file
 			// indented by four stays valid; no child to copy means a fresh
 			// block, whose own indent is ours to choose.
-			childIndent := usesIndent + 2
-			for k := j + 1; k < end; k++ {
-				if t := strings.TrimSpace(lines[k]); t != "" && !strings.HasPrefix(t, "#") {
-					if indentOf(lines[k]) <= usesIndent {
-						break
-					}
-					childIndent = indentOf(lines[k])
-					break
-				}
-			}
-			key := strings.Repeat(" ", childIndent) + quoted
-			return insertLines(lines, j+1, key), []string{key}, true
+			key := strings.Repeat(" ", childIndent(lines, j+1, end, usesIndent)) + quoted
+			return slices.Insert(slices.Clone(lines), j+1, key), []string{key}, true
 		}
 		if next, changed, ok := spliceFlowWith(lines[j], input); ok {
 			if !changed {
@@ -443,7 +475,7 @@ func addWorkflowInput(lines []string, usesAt int, input string) ([]string, []str
 	}
 	with := strings.Repeat(" ", usesIndent) + "with:"
 	key := strings.Repeat(" ", usesIndent+2) + quoted
-	return insertLines(lines, usesAt+1, with, key), []string{with, key}, true
+	return slices.Insert(slices.Clone(lines), usesAt+1, with, key), []string{with, key}, true
 }
 
 // spliceFlowWith inserts input into a single-line flow mapping:
@@ -481,8 +513,11 @@ func spliceFlowWith(line, input string) (string, bool, bool) {
 		return "", false, false
 	}
 	quoted := input + `: "true"`
-	if strings.Contains(inner, input) {
+	if doctor.InputEnabled(inner, input) {
 		return line, false, true
+	}
+	if next, ok := flipInputTrue(line, input); ok {
+		return next, true, true
 	}
 	head := line[:strings.Index(line, "{")+1]
 	if strings.TrimSpace(inner) == "" {
@@ -492,32 +527,72 @@ func spliceFlowWith(line, input string) (string, bool, bool) {
 }
 
 func stepHasInput(lines []string, start, usesIndent int, input string) bool {
-	for i := start; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "" {
-			continue
-		}
-		if indentOf(lines[i]) <= usesIndent {
-			return false
-		}
-		if strings.Contains(lines[i], input) {
-			return true
-		}
+	end := start
+	for end < len(lines) && (strings.TrimSpace(lines[end]) == "" || indentOf(lines[end]) > usesIndent) {
+		end++
 	}
-	return false
+	return doctor.InputEnabled(strings.Join(lines[start:end], "\n"), input)
 }
 
-func dropCorepack(body string) (string, string) {
-	lines := splitLines(body)
-	var drop [][2]int
-	for i, line := range lines {
-		if !isCorepackEnable(line) {
+// childIndent is the column of the first child under a step's with:, or the
+// default two columns in when there is none to copy.
+func childIndent(lines []string, from, end, usesIndent int) int {
+	for k := from; k < end; k++ {
+		if t := strings.TrimSpace(lines[k]); t != "" && !strings.HasPrefix(t, "#") {
+			if indentOf(lines[k]) <= usesIndent {
+				break
+			}
+			return indentOf(lines[k])
+		}
+	}
+	return usesIndent + 2
+}
+
+// flipInBlock flips the first non-comment line in lines[from:end] that sets
+// input, returning the edited copy and the new line.
+func flipInBlock(lines []string, from, end, usesIndent int, input string) ([]string, string, bool) {
+	for k := from; k < end && indentOf(lines[k]) > usesIndent; k++ {
+		if detect.IsCommentLine(lines[k]) {
 			continue
 		}
-		start, end, ok := doctor.YAMLStep(lines, i)
-		if !ok {
-			return body, "corepack enable is not a step that can be dropped"
+		if next, ok := flipInputTrue(lines[k], input); ok {
+			out := slices.Clone(lines)
+			out[k] = next
+			return out, next, true
 		}
-		drop = append(drop, [2]int{start, end})
+	}
+	return nil, "", false
+}
+
+// flipInputTrue sets an input that is present but not true to "true", at the
+// line that carries it, so a second key never lands beside it.
+func flipInputTrue(line, input string) (string, bool) {
+	re := regexp.MustCompile(`(\b` + regexp.QuoteMeta(input) + `:\s*)["']?[^\s"',}#]*["']?`)
+	if !re.MatchString(line) {
+		return line, false
+	}
+	return re.ReplaceAllString(line, `${1}"true"`), true
+}
+
+// dropCorepack removes the corepack enable step from the jobs doctor flags,
+// so a pnpm or yarn job in the same file keeps its shim.
+func dropCorepack(body string, roots ...string) (string, string) {
+	lines := splitLines(body)
+	var drop [][2]int
+	for _, job := range doctor.JobRanges(lines) {
+		if !doctor.CorepackFightsBunJob(strings.Join(lines[job[0]:job[1]], "\n"), roots...) {
+			continue
+		}
+		for i := job[0]; i < job[1]; i++ {
+			if !isCorepackEnable(lines[i]) {
+				continue
+			}
+			start, end, ok := doctor.YAMLStep(lines, i)
+			if !ok {
+				return body, "corepack enable is not a step that can be dropped"
+			}
+			drop = append(drop, [2]int{start, end})
+		}
 	}
 	if len(drop) == 0 {
 		return body, "corepack enable step not found"
@@ -547,21 +622,11 @@ func isCorepackEnable(line string) bool {
 	if !ok || strings.TrimSpace(key) != "run" {
 		return false
 	}
-	val = strings.TrimSpace(val)
-	val = strings.Trim(val, `"'`)
-	return val == "corepack enable"
+	return detect.YAMLScalar(strings.TrimSpace(val)) == "corepack enable"
 }
 
 func indentOf(line string) int {
 	return len(line) - len(strings.TrimLeft(line, " "))
-}
-
-func insertLines(lines []string, at int, extra ...string) []string {
-	out := make([]string, 0, len(lines)+len(extra))
-	out = append(out, lines[:at]...)
-	out = append(out, extra...)
-	out = append(out, lines[at:]...)
-	return out
 }
 
 func pinSharedAction(f doctor.Finding) func(string) (string, string) {
@@ -623,13 +688,19 @@ func tagFromFix(fix string) string {
 // comment, which is how the fleet pins and what canon verifies.
 func rewriteRef(line, oldRef, sha, tag string) (string, bool) {
 	needle := "@" + oldRef
-	at := strings.LastIndex(line, needle)
+	at := strings.Index(line, needle)
 	if at < 0 {
 		return line, false
 	}
 	end := at + len(needle)
 	if end < len(line) && !refBoundary(line[end]) {
 		return line, false
+	}
+	// A quoted ref closes before the comment goes in.
+	closing := ""
+	if end < len(line) && (line[end] == '"' || line[end] == '\'') {
+		closing = line[end : end+1]
+		end++
 	}
 	rest := line[end:]
 	trimmed := strings.TrimLeft(rest, " \t")
@@ -640,11 +711,11 @@ func rewriteRef(line, oldRef, sha, tag string) (string, bool) {
 			rest = ""
 		}
 	}
-	return line[:at] + "@" + sha + " # " + tag + rest, true
+	return line[:at] + "@" + sha + closing + " # " + tag + rest, true
 }
 
 func refBoundary(c byte) bool {
-	return c == ' ' || c == '\t' || c == '#'
+	return c == ' ' || c == '\t' || c == '#' || c == '"' || c == '\''
 }
 
 // dependabotToBun rewrites only the ecosystem lines doctor flagged, so an npm

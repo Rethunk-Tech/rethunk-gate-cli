@@ -2,6 +2,7 @@ package fix
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,9 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
+
+// govulncheckFix is the remedy text the applier is handed for ci-govulncheck-off.
+const govulncheckFix = `set run-govulncheck: "true" on the setup-go step`
 
 func isolatePath(t *testing.T) {
 	t.Helper()
@@ -80,14 +84,12 @@ func TestApplyClearsTheNamedDoctorCheck(t *testing.T) {
 					`{"dependencies":{"next":"15.0.0"},"scripts":{"build":"true","typecheck":"true"}}`)
 			},
 			after: func(t *testing.T, dir string) {
-				body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".gate.toml")))
-				qt.Assert(t, qt.IsNil(err))
-				qt.Check(t, qt.StringContains(string(body), "[gates.build]"))
-				qt.Check(t, qt.StringContains(string(body), "[gates.typecheck]"))
-				qt.Check(t, qt.Equals(strings.Count(string(body), "serial = true"), 2))
-				pkg, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "package.json")))
-				qt.Assert(t, qt.IsNil(err))
-				qt.Check(t, qt.StringContains(string(pkg), `"next":`))
+				body := testutil.Read(t, filepath.Join(dir, ".gate.toml"))
+				qt.Check(t, qt.StringContains(body, "[gates.build]"))
+				qt.Check(t, qt.StringContains(body, "[gates.typecheck]"))
+				qt.Check(t, qt.Equals(strings.Count(body, "serial = true"), 2))
+				pkg := testutil.Read(t, filepath.Join(dir, "package.json"))
+				qt.Check(t, qt.StringContains(pkg, `"next":`))
 			},
 		},
 		{
@@ -98,38 +100,34 @@ func TestApplyClearsTheNamedDoctorCheck(t *testing.T) {
 					"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.14\n")
 			},
 			after: func(t *testing.T, dir string) {
-				body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
-				qt.Assert(t, qt.IsNil(err))
-				qt.Check(t, qt.StringContains(string(body), `run-govulncheck: "true"`))
+				body := testutil.Read(t, filepath.Join(dir, ".github/workflows/ci.yml"))
+				qt.Check(t, qt.StringContains(body, `run-govulncheck: "true"`))
 			},
 		},
 		{
 			check: "corepack-with-setup-bun",
 			plant: testutil.BunWorkflow,
 			after: func(t *testing.T, dir string) {
-				body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
-				qt.Assert(t, qt.IsNil(err))
-				qt.Check(t, qt.Not(qt.StringContains(string(body), "corepack enable")))
+				body := testutil.Read(t, filepath.Join(dir, ".github/workflows/ci.yml"))
+				qt.Check(t, qt.Not(qt.StringContains(body, "corepack enable")))
 			},
 		},
 		{
 			check: "npx-in-bun-workspace",
 			plant: testutil.BunWorkflow,
 			after: func(t *testing.T, dir string) {
-				body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
-				qt.Assert(t, qt.IsNil(err))
-				qt.Check(t, qt.StringContains(string(body), "bunx tsc"))
-				qt.Check(t, qt.Not(qt.StringContains(string(body), "npx ")))
+				body := testutil.Read(t, filepath.Join(dir, ".github/workflows/ci.yml"))
+				qt.Check(t, qt.StringContains(body, "bunx tsc"))
+				qt.Check(t, qt.Not(qt.StringContains(body, "npx ")))
 			},
 		},
 		{
 			check: "actions-floating-ref",
 			plant: testutil.BunWorkflow,
 			after: func(t *testing.T, dir string) {
-				body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
-				qt.Assert(t, qt.IsNil(err))
-				qt.Check(t, qt.StringContains(string(body), "gh-actions/setup-bun@"+testSHA+" # "+testKnownGood))
-				qt.Check(t, qt.Not(qt.StringContains(string(body), "@main")))
+				body := testutil.Read(t, filepath.Join(dir, ".github/workflows/ci.yml"))
+				qt.Check(t, qt.StringContains(body, "gh-actions/setup-bun@"+testSHA+" # "+testKnownGood))
+				qt.Check(t, qt.Not(qt.StringContains(body, "@main")))
 			},
 		},
 		{
@@ -145,10 +143,9 @@ func TestApplyClearsTheNamedDoctorCheck(t *testing.T) {
 				}, "\n")+"\n")
 			},
 			after: func(t *testing.T, dir string) {
-				body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
-				qt.Assert(t, qt.IsNil(err))
-				qt.Check(t, qt.StringContains(string(body), "gh-actions/setup-bun@"+testSHA+" # "+testKnownGood))
-				qt.Check(t, qt.StringContains(string(body), "actions/checkout@v4"))
+				body := testutil.Read(t, filepath.Join(dir, ".github/workflows/ci.yml"))
+				qt.Check(t, qt.StringContains(body, "gh-actions/setup-bun@"+testSHA+" # "+testKnownGood))
+				qt.Check(t, qt.StringContains(body, "actions/checkout@v4"))
 			},
 		},
 		{
@@ -157,10 +154,9 @@ func TestApplyClearsTheNamedDoctorCheck(t *testing.T) {
 				testutil.Write(t, dir, "bun.lock", "")
 			},
 			after: func(t *testing.T, dir string) {
-				body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".gate.toml")))
-				qt.Assert(t, qt.IsNil(err))
-				qt.Check(t, qt.StringContains(string(body), "[gates.vuln]\nrun = \"bun "))
-				qt.Check(t, qt.StringContains(string(body), detect.AuditBunScript))
+				body := testutil.Read(t, filepath.Join(dir, ".gate.toml"))
+				qt.Check(t, qt.StringContains(body, "[gates.vuln]\nrun = \"bun "))
+				qt.Check(t, qt.StringContains(body, detect.AuditBunScript))
 			},
 		},
 	} {
@@ -208,11 +204,10 @@ func TestApplySplicesRunAuditOnTheNamedActionOnly(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("reason = %q", r.Reason))
 
-	body, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(body), "setup-python@v1.16\n        with:\n          run-audit: \"true\""),
+	body := testutil.Read(t, path)
+	qt.Check(t, qt.StringContains(body, "setup-python@v1.16\n        with:\n          run-audit: \"true\""),
 		qt.Commentf("body = %q", body))
-	qt.Check(t, qt.Not(qt.StringContains(string(body), "setup-bun@v1.16\n        with:")),
+	qt.Check(t, qt.Not(qt.StringContains(body, "setup-bun@v1.16\n        with:")),
 		qt.Commentf("bun step gained run-audit: %q", body))
 }
 
@@ -253,14 +248,13 @@ func TestFlowStyleWithGetsTheKey(t *testing.T) {
 	r, err := Apply(doctor.Finding{
 		Check: "ci-govulncheck-off",
 		Path:  path,
-		Fix:   `set run-govulncheck: "true" on the setup-go step`,
+		Fix:   govulncheckFix,
 	}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("reason = %q", r.Reason))
 
-	body, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(body), `with: { cache: true, run-govulncheck: "true" }`),
+	body := testutil.Read(t, path)
+	qt.Check(t, qt.StringContains(body, `with: { cache: true, run-govulncheck: "true" }`),
 		qt.Commentf("body = %q", body))
 
 	// And the second run is a skip, not a second key: the finding is already
@@ -268,7 +262,7 @@ func TestFlowStyleWithGetsTheKey(t *testing.T) {
 	r, err = Apply(doctor.Finding{
 		Check: "ci-govulncheck-off",
 		Path:  path,
-		Fix:   `set run-govulncheck: "true" on the setup-go step`,
+		Fix:   govulncheckFix,
 	}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(r.Outcome, Skipped))
@@ -282,14 +276,39 @@ func TestFlowStyleWithGetsTheKey(t *testing.T) {
 	r, err = Apply(doctor.Finding{
 		Check: "ci-govulncheck-off",
 		Path:  emptyPath,
-		Fix:   `set run-govulncheck: "true" on the setup-go step`,
+		Fix:   govulncheckFix,
 	}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("reason = %q", r.Reason))
-	emptyBody, err := os.ReadFile(filepath.Clean(emptyPath))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(emptyBody), `with: {run-govulncheck: "true"}`),
+	emptyBody := testutil.Read(t, emptyPath)
+	qt.Check(t, qt.StringContains(emptyBody, `with: {run-govulncheck: "true"}`),
 		qt.Commentf("body = %q", emptyBody))
+}
+
+func TestWorkflowAppliersStayWithinWhatDoctorJudged(t *testing.T) {
+	t.Parallel()
+	out, reason := dropCorepack("jobs:\n  a:\n    steps:\n      - uses: x/setup-bun@v1\n      - run: corepack enable\n  b:\n    steps:\n      - uses: x/setup-node@v1\n      - run: corepack enable\n      - run: pnpm install\n")
+	qt.Assert(t, qt.Equals(reason, ""))
+	qt.Check(t, qt.Equals(strings.Count(out, "corepack enable"), 1))
+	qt.Check(t, qt.StringContains(out, "pnpm install"))
+
+	// Only the step whose project exists gets the input, and a false is flipped.
+	root := t.TempDir()
+	testutil.Write(t, root, "go.mod", "module demo\n")
+	path := filepath.Join(root, ".github", "workflows", "ci.yml")
+	step := "      - uses: Rethunk-Tech/gh-actions/setup-go@v1.14\n"
+	testutil.Write(t, root, ".github/workflows/ci.yml",
+		"jobs:\n  a:\n    steps:\n"+step+"        with:\n          run-govulncheck: \"false\"\n  b:\n    steps:\n"+step+"        working-directory: web\n")
+	r, err := Apply(doctor.Finding{Check: "ci-govulncheck-off", Path: path, Fix: govulncheckFix}, false)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(r.Outcome, Applied))
+	body := testutil.Read(t, path)
+	qt.Check(t, qt.Equals(strings.Count(body, "run-govulncheck"), 1), qt.Commentf("body = %q", body))
+	qt.Check(t, qt.StringContains(body, `run-govulncheck: "true"`))
+
+	line, ok := rewriteRef(`uses: "Rethunk-Tech/gh-actions/setup-go@v1" # see @v1`, "v1", "abc", "v1.2")
+	qt.Check(t, qt.IsTrue(ok))
+	qt.Check(t, qt.Equals(line, `uses: "Rethunk-Tech/gh-actions/setup-go@abc" # v1.2 # see @v1`))
 }
 
 func TestApplyRefusesToWriteThroughASymlink(t *testing.T) {
@@ -304,14 +323,13 @@ func TestApplyRefusesToWriteThroughASymlink(t *testing.T) {
 	_, err := Apply(doctor.Finding{
 		Check: "ci-govulncheck-off",
 		Path:  link,
-		Fix:   `set run-govulncheck: "true" on the setup-go step`,
+		Fix:   govulncheckFix,
 	}, false)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.StringContains(err.Error(), "symlink"))
 
-	got, err := os.ReadFile(filepath.Clean(target))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(string(got), body))
+	got := testutil.Read(t, target)
+	qt.Check(t, qt.Equals(got, body))
 }
 
 // What the splice cannot prove stays a skip: quoted braces a naive search
@@ -334,21 +352,19 @@ func TestUnprovableFlowStyleWithIsSkipped(t *testing.T) {
 			path := filepath.Join(dir, "ci.yml")
 			testutil.Write(t, dir, "ci.yml",
 				"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.14\n        "+tc.with+"\n")
-			before, err := os.ReadFile(filepath.Clean(path))
-			qt.Assert(t, qt.IsNil(err))
+			before := testutil.Read(t, path)
 
 			r, err := Apply(doctor.Finding{
 				Check: "ci-govulncheck-off",
 				Path:  path,
-				Fix:   `set run-govulncheck: "true" on the setup-go step`,
+				Fix:   govulncheckFix,
 			}, false)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Check(t, qt.Equals(r.Outcome, Skipped))
 			qt.Check(t, qt.Not(qt.Equals(r.Reason, "")))
 
-			after, err := os.ReadFile(filepath.Clean(path))
-			qt.Assert(t, qt.IsNil(err))
-			qt.Check(t, qt.Equals(string(after), string(before)))
+			after := testutil.Read(t, path)
+			qt.Check(t, qt.Equals(after, before))
 		})
 	}
 }
@@ -362,9 +378,8 @@ func TestExistingGateTomlKeepsUnrelatedKeys(t *testing.T) {
 
 	applyNamed(t, dir, "next-build-typecheck-race", false)
 
-	body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".gate.toml")))
-	qt.Assert(t, qt.IsNil(err))
-	got := string(body)
+	body := testutil.Read(t, filepath.Join(dir, ".gate.toml"))
+	got := body
 	qt.Check(t, qt.StringContains(got, "# keep"))
 	qt.Check(t, qt.StringContains(got, "[gates.test]"))
 	qt.Check(t, qt.StringContains(got, `timeout = "5m"`))
@@ -389,11 +404,10 @@ func TestShaPinDropsTheStaleHint(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(r.Outcome, Applied))
 
-	body, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(body), "@"+testSHA+" # "+testKnownGood))
-	qt.Check(t, qt.Not(qt.StringContains(string(body), sha)))
-	qt.Check(t, qt.Not(qt.StringContains(string(body), "v1.7")))
+	body := testutil.Read(t, path)
+	qt.Check(t, qt.StringContains(body, "@"+testSHA+" # "+testKnownGood))
+	qt.Check(t, qt.Not(qt.StringContains(body, sha)))
+	qt.Check(t, qt.Not(qt.StringContains(body, "v1.7")))
 }
 
 func TestGovulncheckJoinsAnExistingWithBlock(t *testing.T) {
@@ -412,15 +426,14 @@ func TestGovulncheckJoinsAnExistingWithBlock(t *testing.T) {
 	r, err := Apply(doctor.Finding{
 		Check: "ci-govulncheck-off",
 		Path:  path,
-		Fix:   `set run-govulncheck: "true" on the setup-go step`,
+		Fix:   govulncheckFix,
 	}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(r.Outcome, Applied))
 
-	body, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(body), "cache: true"))
-	qt.Check(t, qt.StringContains(string(body), `run-govulncheck: "true"`))
+	body := testutil.Read(t, path)
+	qt.Check(t, qt.StringContains(body, "cache: true"))
+	qt.Check(t, qt.StringContains(body, `run-govulncheck: "true"`))
 }
 
 // The serial applier decodes .gate.toml strictly, so a file using keys the
@@ -436,9 +449,8 @@ func TestSerialApplierKeepsNewConfigKeys(t *testing.T) {
 
 	applyNamed(t, dir, "next-build-typecheck-race", false)
 
-	body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".gate.toml")))
-	qt.Assert(t, qt.IsNil(err))
-	got := string(body)
+	body := testutil.Read(t, filepath.Join(dir, ".gate.toml"))
+	got := body
 	qt.Check(t, qt.StringContains(got, "serial = true"))
 	qt.Check(t, qt.StringContains(got, `timeout = "5m"`))
 	qt.Check(t, qt.StringContains(got, "allow-failure = true"))
@@ -459,16 +471,14 @@ func TestPackageScriptsNpxClearsThroughDoctor(t *testing.T) {
 	path := filepath.Join(dir, "package.json")
 
 	applyNamed(t, dir, "npx-in-bun-workspace", true)
-	dry, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(dry), "npx tsc"))
+	dry := testutil.Read(t, path)
+	qt.Check(t, qt.StringContains(dry, "npx tsc"))
 
 	applyNamed(t, dir, "npx-in-bun-workspace", false)
-	body, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(body), "bunx tsc"))
-	qt.Check(t, qt.Not(qt.StringContains(string(body), "npx ")))
-	qt.Check(t, qt.IsNil(json.Unmarshal(body, &struct {
+	body := testutil.Read(t, path)
+	qt.Check(t, qt.StringContains(body, "bunx tsc"))
+	qt.Check(t, qt.Not(qt.StringContains(body, "npx ")))
+	qt.Check(t, qt.IsNil(json.Unmarshal([]byte(body), &struct {
 		Scripts map[string]string `json:"scripts"`
 	}{})), qt.Commentf("the splice broke the JSON: %q", body))
 
@@ -489,9 +499,8 @@ func TestPackageScriptsNpxLeavesDescriptionProse(t *testing.T) {
 	path := filepath.Join(dir, "package.json")
 
 	applyNamed(t, dir, "npx-in-bun-workspace", false)
-	body, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	got := string(body)
+	body := testutil.Read(t, path)
+	got := body
 	qt.Check(t, qt.StringContains(got, `"description":"run it with npx foo"`))
 	qt.Check(t, qt.StringContains(got, "bunx tsc"))
 	qt.Check(t, qt.Not(qt.StringContains(got, `"typecheck":"npx `)))
@@ -511,9 +520,8 @@ func TestDependabotNpmInBunClearsThroughDoctor(t *testing.T) {
 	path := filepath.Join(dir, ".github", "dependabot.yml")
 
 	applyNamed(t, dir, "dependabot-npm-in-bun", false)
-	body, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	got := string(body)
+	body := testutil.Read(t, path)
+	got := body
 	qt.Check(t, qt.StringContains(got, "package-ecosystem: \"bun\"\n    directory: \"/\""))
 	qt.Check(t, qt.StringContains(got, "package-ecosystem: npm\n    directories:\n      - /legacy"))
 	qt.Check(t, qt.StringContains(got, "npm-dependencies:"))
@@ -537,27 +545,25 @@ func TestAllAppliesEachFindingThenStopsOnWriteError(t *testing.T) {
 	}, "\n")+"\n")
 
 	out, err := All([]doctor.Finding{
-		{Check: "ci-govulncheck-off", Path: good, Fix: `set run-govulncheck: "true" on the setup-go step`},
+		{Check: "ci-govulncheck-off", Path: good, Fix: govulncheckFix},
 		{Check: "ci-python-audit-off", Path: good, Fix: `set run-audit: "true" on the setup-python step`},
 	}, true)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(len(out), 2))
 	qt.Check(t, qt.Equals(out[0].Outcome, DryRun))
 	qt.Check(t, qt.Equals(out[1].Outcome, DryRun))
-	before, err := os.ReadFile(filepath.Clean(good))
-	qt.Assert(t, qt.IsNil(err))
+	before := testutil.Read(t, good)
 
 	out, err = All([]doctor.Finding{
-		{Check: "ci-govulncheck-off", Path: good, Fix: `set run-govulncheck: "true" on the setup-go step`},
+		{Check: "ci-govulncheck-off", Path: good, Fix: govulncheckFix},
 		{Check: "ci-python-audit-off", Path: good, Fix: `set run-audit: "true" on the setup-python step`},
 	}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(len(out), 2))
 	qt.Check(t, qt.Equals(out[0].Outcome, Applied))
 	qt.Check(t, qt.Equals(out[1].Outcome, Applied))
-	written, err := os.ReadFile(filepath.Clean(good))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Not(qt.Equals(string(written), string(before))))
+	written := testutil.Read(t, good)
+	qt.Check(t, qt.Not(qt.Equals(written, before)))
 
 	target := filepath.Join(t.TempDir(), "ci.yml")
 	qt.Assert(t, qt.IsNil(os.WriteFile(target, []byte(
@@ -565,11 +571,10 @@ func TestAllAppliesEachFindingThenStopsOnWriteError(t *testing.T) {
 	), 0o600)))
 	link := filepath.Join(dir, "link.yml")
 	qt.Assert(t, qt.IsNil(os.Symlink(target, link)))
-	applied, err := os.ReadFile(filepath.Clean(good))
-	qt.Assert(t, qt.IsNil(err))
+	applied := testutil.Read(t, good)
 
 	out, err = All([]doctor.Finding{
-		{Check: "ci-govulncheck-off", Path: good, Fix: `set run-govulncheck: "true" on the setup-go step`},
+		{Check: "ci-govulncheck-off", Path: good, Fix: govulncheckFix},
 		{Check: "ci-python-audit-off", Path: link, Fix: `set run-audit: "true" on the setup-python step`},
 		{Check: "ci-python-audit-off", Path: good, Fix: `set run-audit: "true" on the setup-python step`},
 	}, false)
@@ -577,9 +582,8 @@ func TestAllAppliesEachFindingThenStopsOnWriteError(t *testing.T) {
 	qt.Check(t, qt.StringContains(err.Error(), "symlink"))
 	qt.Assert(t, qt.Equals(len(out), 1))
 	qt.Check(t, qt.Equals(out[0].Outcome, Skipped))
-	after, err := os.ReadFile(filepath.Clean(good))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(string(after), string(applied)))
+	after := testutil.Read(t, good)
+	qt.Check(t, qt.Equals(after, applied))
 }
 
 func TestApplySkipsUnprovableWorkflowEdits(t *testing.T) {
@@ -639,7 +643,7 @@ func TestApplySkipsUnprovableWorkflowEdits(t *testing.T) {
 		},
 		{
 			name: "corepack not a list step", check: "corepack-with-setup-bun",
-			body: "run: corepack enable\n",
+			body: "uses: x/setup-bun@v1\nrun: corepack enable\n",
 			want: "corepack enable is not a step that can be dropped",
 		},
 		{
@@ -774,9 +778,8 @@ func TestApplyEnablesClippyAndBunAudit(t *testing.T) {
 			r, err := Apply(doctor.Finding{Check: tc.check, Path: path}, false)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("reason = %q", r.Reason))
-			body, err := os.ReadFile(filepath.Clean(path))
-			qt.Assert(t, qt.IsNil(err))
-			qt.Check(t, qt.StringContains(string(body), tc.needle), qt.Commentf("body = %q", body))
+			body := testutil.Read(t, path)
+			qt.Check(t, qt.StringContains(body, tc.needle), qt.Commentf("body = %q", body))
 		})
 	}
 }
@@ -804,6 +807,7 @@ func TestDropCorepackWalksToTheDash(t *testing.T) {
 				"jobs:",
 				"  a:",
 				"    steps:",
+				"      - uses: x/setup-bun@v1",
 				"      -",
 				"        run: corepack enable",
 				"    env:",
@@ -819,9 +823,8 @@ func TestDropCorepackWalksToTheDash(t *testing.T) {
 			r, err := Apply(doctor.Finding{Check: "corepack-with-setup-bun", Path: path}, false)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("reason = %q", r.Reason))
-			body, err := os.ReadFile(filepath.Clean(path))
-			qt.Assert(t, qt.IsNil(err))
-			qt.Check(t, qt.Not(qt.StringContains(string(body), "corepack enable")), qt.Commentf("body = %q", body))
+			body := testutil.Read(t, path)
+			qt.Check(t, qt.Not(qt.StringContains(body, "corepack enable")), qt.Commentf("body = %q", body))
 		})
 	}
 }
@@ -843,10 +846,9 @@ func TestPinKeepsACommentThatIsNotOnlyTheOldTag(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(r.Outcome, Applied))
 
-	body, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(body), "@"+testSHA+" # "+testKnownGood+" # v1.7 keep"))
-	qt.Check(t, qt.Not(qt.StringContains(string(body), sha)))
+	body := testutil.Read(t, path)
+	qt.Check(t, qt.StringContains(body, "@"+testSHA+" # "+testKnownGood+" # v1.7 keep"))
+	qt.Check(t, qt.Not(qt.StringContains(body, sha)))
 }
 
 func TestApplyPreservesExistingMode(t *testing.T) {
@@ -859,13 +861,36 @@ func TestApplyPreservesExistingMode(t *testing.T) {
 	r, err := Apply(doctor.Finding{
 		Check: "ci-govulncheck-off",
 		Path:  path,
-		Fix:   `set run-govulncheck: "true" on the setup-go step`,
+		Fix:   govulncheckFix,
 	}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(r.Outcome, Applied))
 	info, err := os.Stat(path)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(info.Mode().Perm(), os.FileMode(0o600)))
+	entries, err := os.ReadDir(dir)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.HasLen(entries, 1))
+}
+
+// The body goes through a sibling file, so a failure to create it leaves the
+// original whole.
+func TestApplyFailureLeavesTheOriginalIntact(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ci.yml")
+	body := "jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.14\n"
+	qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte(body), 0o600)))
+	// Squat on the sibling name so creating it fails mid-write.
+	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(dir, fmt.Sprintf(".ci.yml.gate-%d.tmp", os.Getpid())), 0o700)))
+	_, err := Apply(doctor.Finding{
+		Check: "ci-govulncheck-off",
+		Path:  path,
+		Fix:   govulncheckFix,
+	}, false)
+	qt.Assert(t, qt.IsNotNil(err))
+	got := testutil.Read(t, path)
+	qt.Check(t, qt.Equals(got, body))
 }
 
 // Offline the tag's commit is unknown, and a bare tag would turn canon red, so
@@ -874,8 +899,7 @@ func TestPinSkipsWhenTheCommitIsUnresolved(t *testing.T) {
 	dir := t.TempDir()
 	testutil.BunWorkflow(t, dir)
 	path := filepath.Join(dir, ".github/workflows/ci.yml")
-	before, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
+	before := testutil.Read(t, path)
 	doctor.SetKnownGood(testKnownGood, "")
 	t.Cleanup(func() { doctor.SetKnownGood(testKnownGood, testSHA) })
 
@@ -885,9 +909,8 @@ func TestPinSkipsWhenTheCommitIsUnresolved(t *testing.T) {
 	}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(r.Outcome, Skipped))
-	got, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(string(got), string(before)))
+	got := testutil.Read(t, path)
+	qt.Check(t, qt.Equals(got, before))
 }
 
 func TestBunAuditSkipsADifferentVulnCommand(t *testing.T) {
@@ -916,10 +939,9 @@ func TestSerialKeyStaysInItsOwnTable(t *testing.T) {
 
 	applyNamed(t, dir, "next-build-typecheck-race", false)
 
-	body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".gate.toml")))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(body), "[gates.build]\nserial = true\ntimeout"))
-	qt.Check(t, qt.StringContains(string(body), "[gates.lint]\nserial = false"))
+	body := testutil.Read(t, filepath.Join(dir, ".gate.toml"))
+	qt.Check(t, qt.StringContains(body, "[gates.build]\nserial = true\ntimeout"))
+	qt.Check(t, qt.StringContains(body, "[gates.lint]\nserial = false"))
 }
 
 func TestEnableInputWalksEachMatchingStepOnItsOwn(t *testing.T) {
@@ -940,13 +962,12 @@ func TestEnableInputWalksEachMatchingStepOnItsOwn(t *testing.T) {
 		r, err := Apply(doctor.Finding{
 			Check: "ci-govulncheck-off",
 			Path:  path,
-			Fix:   `set run-govulncheck: "true" on the setup-go step`,
+			Fix:   govulncheckFix,
 		}, false)
 		qt.Assert(t, qt.IsNil(err), qt.Commentf(name))
 		qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("%s: %s", name, r.Reason))
-		body, err := os.ReadFile(filepath.Clean(path))
-		qt.Assert(t, qt.IsNil(err))
-		qt.Check(t, qt.Equals(string(body), "jobs:\n  a:\n    steps:\n"+c.want), qt.Commentf(name))
+		body := testutil.Read(t, path)
+		qt.Check(t, qt.Equals(body, "jobs:\n  a:\n    steps:\n"+c.want), qt.Commentf(name))
 	}
 }
 
@@ -969,10 +990,9 @@ func TestPinLeavesAnotherActionAtTheSameRef(t *testing.T) {
 	}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(r.Outcome, Applied))
-	body, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(body), other))
-	qt.Check(t, qt.StringContains(string(body), "setup-go@"+testSHA))
+	body := testutil.Read(t, path)
+	qt.Check(t, qt.StringContains(body, other))
+	qt.Check(t, qt.StringContains(body, "setup-go@"+testSHA))
 }
 
 func TestSetSerialRefusesUnparseableToml(t *testing.T) {
@@ -1009,13 +1029,14 @@ func TestDropCorepackKeepsTheNextStepIntact(t *testing.T) {
 		"jobs:",
 		"  a:",
 		"    steps:",
+		"      - uses: x/setup-bun@v1",
 		"      - run: corepack enable",
 		"      - run: echo next",
 		"        shell: bash",
 	}, "\n")
 	out, reason := dropCorepack(body)
 	qt.Assert(t, qt.Equals(reason, ""))
-	qt.Check(t, qt.Equals(out, "jobs:\n  a:\n    steps:\n      - run: echo next\n        shell: bash"))
+	qt.Check(t, qt.Equals(out, "jobs:\n  a:\n    steps:\n      - uses: x/setup-bun@v1\n      - run: echo next\n        shell: bash"))
 }
 
 func TestPinFindsTheUsesLineAfterLeadingLines(t *testing.T) {
@@ -1039,9 +1060,8 @@ func TestBunAuditAppendsToAnExistingGateToml(t *testing.T) {
 	r, err := applyBunAudit(doctor.Finding{Check: "bun-no-audit", Path: filepath.Join(dir, "ci.yml")}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("reason = %q", r.Reason))
-	body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".gate.toml")))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(string(body), existing+bunAuditGate()))
+	body := testutil.Read(t, filepath.Join(dir, ".gate.toml"))
+	qt.Check(t, qt.Equals(body, existing+bunAuditGate()))
 }
 
 // The rewrite names the npx command only: pnpx stays pnpx and a workflow
@@ -1057,14 +1077,12 @@ func TestNpxRewriteLeavesPnpxAndComments(t *testing.T) {
 	// One finding per file, applied one at a time.
 	applyNamed(t, dir, "npx-in-bun-workspace", false)
 	applyNamed(t, dir, "npx-in-bun-workspace", false)
-	pkg, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "package.json")))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(pkg), "pnpx prisma generate"))
-	qt.Check(t, qt.StringContains(string(pkg), "bunx tsc"))
-	got, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
-	qt.Assert(t, qt.IsNil(err))
+	pkg := testutil.Read(t, filepath.Join(dir, "package.json"))
+	qt.Check(t, qt.StringContains(pkg, "pnpx prisma generate"))
+	qt.Check(t, qt.StringContains(pkg, "bunx tsc"))
+	got := testutil.Read(t, filepath.Join(dir, ".github/workflows/ci.yml"))
 	want := strings.Replace(wf, "run: npx tsc", "run: bunx tsc", 1)
-	qt.Check(t, qt.Equals(string(got), want))
+	qt.Check(t, qt.Equals(got, want))
 }
 
 // `with:` is found anywhere in the step and the new key takes the column of
@@ -1088,13 +1106,12 @@ func TestGovulncheckFixKeepsTheStepsOwnShape(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "ci.yml")
 		testutil.Write(t, dir, "ci.yml", tc.body)
-		r, err := Apply(doctor.Finding{Check: "ci-govulncheck-off", Path: path, Fix: `set run-govulncheck: "true" on the setup-go step`}, false)
+		r, err := Apply(doctor.Finding{Check: "ci-govulncheck-off", Path: path, Fix: govulncheckFix}, false)
 		qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", tc.name))
 		qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("%s: reason = %q", tc.name, r.Reason))
-		body, err := os.ReadFile(filepath.Clean(path))
-		qt.Assert(t, qt.IsNil(err))
-		qt.Check(t, qt.StringContains(string(body), tc.want), qt.Commentf("%s: body = %q", tc.name, body))
-		qt.Check(t, qt.Equals(strings.Count(string(body), "with:"), 1), qt.Commentf("%s: body = %q", tc.name, body))
+		body := testutil.Read(t, path)
+		qt.Check(t, qt.StringContains(body, tc.want), qt.Commentf("%s: body = %q", tc.name, body))
+		qt.Check(t, qt.Equals(strings.Count(body, "with:"), 1), qt.Commentf("%s: body = %q", tc.name, body))
 	}
 }
 
@@ -1135,14 +1152,13 @@ func TestCommentedSetupStepIsNotTheStepToEdit(t *testing.T) {
 	r, err := Apply(doctor.Finding{
 		Check: "ci-govulncheck-off",
 		Path:  path,
-		Fix:   `set run-govulncheck: "true" on the setup-go step`,
+		Fix:   govulncheckFix,
 	}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.Equals(r.Outcome, Applied))
 
-	body, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(string(body), strings.Join([]string{
+	body := testutil.Read(t, path)
+	qt.Check(t, qt.Equals(body, strings.Join([]string{
 		"jobs:",
 		"  a:",
 		"    steps:",
@@ -1181,14 +1197,13 @@ func TestExistingWithBlockIsFoundPastAColumnZeroCommentOrABlockScalarDash(t *tes
 			r, err := Apply(doctor.Finding{
 				Check: "ci-govulncheck-off",
 				Path:  path,
-				Fix:   `set run-govulncheck: "true" on the setup-go step`,
+				Fix:   govulncheckFix,
 			}, false)
 			qt.Assert(t, qt.IsNil(err))
 			qt.Assert(t, qt.Equals(r.Outcome, Applied))
-			body, err := os.ReadFile(filepath.Clean(path))
-			qt.Assert(t, qt.IsNil(err))
-			qt.Check(t, qt.Equals(strings.Count(string(body), "with:"), 1))
-			qt.Check(t, qt.StringContains(string(body), `run-govulncheck: "true"`))
+			body := testutil.Read(t, path)
+			qt.Check(t, qt.Equals(strings.Count(body, "with:"), 1))
+			qt.Check(t, qt.StringContains(body, `run-govulncheck: "true"`))
 		})
 	}
 }
