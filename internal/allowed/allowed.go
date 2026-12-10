@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/doctor"
 )
 
 // Settings is what the two settings endpoints return, merged.
@@ -47,6 +48,12 @@ func (f Finding) String() string {
 }
 
 var usesLine = regexp.MustCompile(`^\s*(?:-\s+)?uses:\s*['"]?([^\s'"#]+)`)
+
+// flowUses matches `{uses: X}` mappings written on one line.
+var flowUses = regexp.MustCompile(`[{,]\s*uses:\s*['"]?([^\s'",}#]+)`)
+
+// blockScalarKey ends in a `|` or `>` header, whose deeper lines are text.
+var blockScalarKey = regexp.MustCompile(`:\s*[|>][+-]?\d*\s*(#.*)?$`)
 
 // Collect lists every `uses:` in the repository's workflows and in the local
 // composite actions they call, transitively. Paths in the result are relative
@@ -93,8 +100,25 @@ func scan(root, path string) ([]Use, error) {
 	}
 	var uses []Use
 	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 4<<20)
+	blockIndent := -1 // indent of the key whose block scalar we are inside
 	for n := 1; sc.Scan(); n++ {
-		if m := usesLine.FindStringSubmatch(sc.Text()); m != nil {
+		line := sc.Text()
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if blockIndent >= 0 {
+			if strings.TrimSpace(line) == "" || indent > blockIndent {
+				continue
+			}
+			blockIndent = -1
+		}
+		if blockScalarKey.MatchString(line) {
+			blockIndent = indent
+		}
+		m := usesLine.FindStringSubmatch(line)
+		if m == nil {
+			m = flowUses.FindStringSubmatch(line)
+		}
+		if m != nil {
 			uses = append(uses, Use{Ref: m[1], File: filepath.ToSlash(rel), Line: n})
 		}
 	}
@@ -116,7 +140,7 @@ func Check(uses []Use, s Settings, repoOwner string) []Finding {
 		}
 		switch s.AllowedActions {
 		case "local_only":
-			if repoOwner != "" && strings.EqualFold(strings.SplitN(u.Ref, "/", 2)[0], repoOwner) {
+			if repoOwner != "" && strings.EqualFold(ownerOf(u.Ref), repoOwner) {
 				continue
 			}
 			out = append(out, Finding{u, true, "only local actions are allowed"})
@@ -129,9 +153,16 @@ func Check(uses []Use, s Settings, repoOwner string) []Finding {
 	return out
 }
 
-var fullSHA = regexp.MustCompile(`@[0-9a-fA-F]{40}$`)
+func ownerOf(ref string) string {
+	owner, _, _ := strings.Cut(ref, "/")
+	return owner
+}
 
-func shaPinned(ref string) bool { return fullSHA.MatchString(ref) }
+func shaPinned(ref string) bool {
+	_, pin, ok := strings.Cut(ref, "@")
+	// GitHub accepts only the full 40-character sha under sha_pinning_required.
+	return ok && len(pin) == 40 && doctor.IsSHA(strings.ToLower(pin))
+}
 
 var workflowRef = regexp.MustCompile(`^[^/@]+/[^/@]+/\.github/workflows/[^@]+\.ya?ml@`)
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/go-quicktest/qt"
@@ -26,6 +27,10 @@ func TestCollectFollowsLocalCompositeActions(t *testing.T) {
       - uses: actions/checkout@abc # v4
       - uses: "./.github/actions/mine"
       - uses: ./.github/actions/mine
+      - run: |
+          uses: fake/thing@v1
+      - {uses: flow/style@v1}
+      - run: echo `+strings.Repeat("x", 70000)+`
 `)
 	write(t, root, ".github/actions/mine/action.yml", "runs:\n  steps:\n    - uses: EndBug/label-sync@v2\n")
 	uses, err := Collect(root)
@@ -36,7 +41,7 @@ func TestCollectFollowsLocalCompositeActions(t *testing.T) {
 	}
 	qt.Check(t, qt.DeepEquals(refs, []string{
 		"org/repo/.github/workflows/x.yml@v1", "actions/checkout@abc",
-		"./.github/actions/mine", "./.github/actions/mine", "EndBug/label-sync@v2",
+		"./.github/actions/mine", "./.github/actions/mine", "flow/style@v1", "EndBug/label-sync@v2",
 	}))
 }
 
