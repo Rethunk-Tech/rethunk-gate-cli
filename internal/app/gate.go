@@ -1802,4 +1802,4 @@ var slugSeparator = regexp.MustCompile("[^a-zA-Z0-9]+")
 
 // slugBudget bounds the name so the sequence number CreateTemp appends stays
 // visible, and so a directory of logs lists in one column.
-const slugBudget = 40
+const slugBudget = 48

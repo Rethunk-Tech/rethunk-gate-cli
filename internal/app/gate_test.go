@@ -661,7 +661,9 @@ func TestSlug(t *testing.T) {
 		{"multibyte mid-argument", []string{"go", "test", "./日本/..."}, "go-test"},
 		// Capped before the trim, so a command long enough to be cut mid-word
 		// does not end in a dash.
-		{"long command is capped", []string{"npx", "@biomejs/biome", "check", "--write", "--unsafe", "src/app"}, "npx-biomejs-biome-check-write-unsafe-src"},
+		{"long command is capped", []string{"npx", "@biomejs/biome", "check", "--write", "--unsafe", "src/app", "--max-diagnostics=200"}, "npx-biomejs-biome-check-write-unsafe-src-app-max"},
+		// This repository's windows gate must keep its vet half in the name.
+		{"windows gate keeps vet", []string{"sh", "-c", "GOOS=windows go build ./... && GOOS=windows go vet ./..."}, "sh-c-GOOS-windows-go-build-GOOS-windows-go-vet"},
 		{"no command at all", nil, "gate"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
