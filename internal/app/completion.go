@@ -139,7 +139,7 @@ _gate() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    if [[ "$prev" == "-C" || "$prev" == "--log" ]]; then
+    if [[ "$prev" == "-C" || "$prev" == "--log" || "$prev" == "--result" ]]; then
         COMPREPLY=( $(compgen -f -- "$cur") )
         return 0
     fi
@@ -164,7 +164,7 @@ _gate() {
     local cur prev
     cur="${words[CURRENT]}"
     prev="${words[CURRENT-1]}"
-    if [[ "$prev" == "-C" || "$prev" == "--log" ]]; then
+    if [[ "$prev" == "-C" || "$prev" == "--log" || "$prev" == "--result" ]]; then
         _files
         return
     fi
@@ -197,7 +197,7 @@ func fishCompletion(cmds, flags []string) string {
 		default:
 			continue
 		}
-		if flag == "-C" || flag == "--log" {
+		if flag == "-C" || flag == "--log" || flag == "--result" {
 			b.WriteString(" -r")
 		}
 		b.WriteByte('\n')

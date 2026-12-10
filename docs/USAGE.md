@@ -882,3 +882,31 @@ with the codes below**. These apply only when `gate` could not run it.
 | 130 | Interrupted; generally 128+the signal that reached `gate` |
 
 Any other value is the command's own status.
+
+## `--result FILE`
+
+Writes one JSON object about this invocation only, atomically, to FILE (a
+relative path resolves against `-C`). Unlike the result record, it is never an
+older run's. Written on every exit path once the flag is parsed: a usage or
+config error, a refused origin, an interrupted lock wait, a failed install, a
+reused pass, a failed run and a passing one. A write failure is a stderr line
+and never changes the exit status.
+
+```json
+{"schema":1,"code":1,"root":"/path","head":"<sha>","tree":"<tree id>",
+ "error":"<message>","gates":[{"name":"lint","status":"failed","code":2,"log":"/var/tmp/gate/lint-1.log"}]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `code` | gate's exit status for this invocation (always present) |
+| `root`, `head`, `tree` | project root and the commit and git tree id the run stood on; absent when none was known (a bad `-C`, a non-git tree) |
+| `error` | gate's own message, only when it stopped before any gate ran |
+| `gates` | always a list, in declaration order; empty when no gate ran |
+
+Each gate has `name` (absent for a named command), `status` (`passed`,
+`failed`, `skipped`, `cancelled` or `reused`), `code` (absent for a skipped
+gate) and `log`. `failed` covers a failing command, a timeout, a missing
+program and an interrupt. A reused pass lists the stored pass's gates, each
+`reused`, with the reused commit's `head` and `tree`. A signal that ends gate
+makes the process exit 128+signal while `code` stays gate's own 130.

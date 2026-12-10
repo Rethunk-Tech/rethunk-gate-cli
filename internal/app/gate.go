@@ -207,6 +207,9 @@ type options struct {
 	// listing so it can say so; see findReuse.
 	reuse *passReuse
 
+	// outcome collects what this invocation did for --result.
+	outcome *runOutcome
+
 	// e2e asks for the e2e gates a default run skips. skipE2E is the
 	// resolved answer -- a gate named with `run` is never skipped -- and
 	// skippedE2E counts what it left out, for the summary line.
@@ -664,6 +667,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 			}
 		}
 	}
+	opts.outcome.recordRun(start.tree, results)
 	opts.partialWhy = readPartialWhy(opts.partialFile)
 	code := report(results, opts, stdout, stderr)
 	if userStop && stopped {

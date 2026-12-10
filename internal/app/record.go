@@ -329,6 +329,7 @@ func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Wri
 		return false
 	}
 	if !r.borrowed {
+		opts.outcome.markReused(r)
 		if !opts.quiet {
 			fmt.Fprintf(stdout, "gate: ok (unchanged since %s)\n", r.rec.Finished.Local().Format("15:04:05"))
 		}
@@ -339,6 +340,7 @@ func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Wri
 	if writeRecord(opts.environ(), rec) != nil {
 		return false
 	}
+	opts.outcome.markReused(r)
 	if !opts.quiet {
 		fmt.Fprintf(stdout, "gate: reused the pass from %s for %s\n", r.from, rec.Head[:min(7, len(rec.Head))])
 	}

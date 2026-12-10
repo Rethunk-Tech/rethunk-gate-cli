@@ -127,6 +127,9 @@ Flags:
   --tail N      trailing lines to quote on failure (default 40)
   --log PATH    write this one file instead of the default location
                 (refused when several gates run; set TMPDIR for those)
+  --result FILE write one JSON object about this invocation to FILE, on every
+                exit path: code, root, head, tree, error, each gate's status
+                (docs/USAGE.md)
   -q, --quiet   print nothing when the gates pass
   --version     print the version, the built-in defaults and any flags given, then exit
   -h, --help    show this help and exit
@@ -221,6 +224,8 @@ type runState struct {
 	noStream    bool
 	isolate     bool
 	noIsolate   bool
+	resultPath  string // --result FILE
+	dir         string // -C, for a relative --result
 }
 
 // durationFlag adapts a duration setter to flag.Func.
@@ -263,6 +268,7 @@ func (st *runState) defineFlags(flags *flag.FlagSet) {
 	// verb exists to keep from happening.
 	flags.BoolVar(&st.refuseFix, "fix", false, "")
 	flags.StringVar(&opts.logPath, "log", "", "")
+	flags.StringVar(&st.resultPath, "result", "", "")
 	// Func rather than IntVar and DurationVar, so a refusal names what the
 	// flag takes. "invalid value for -timeout" is a worse message on the one
 	// path a caller only reaches by getting something wrong.
@@ -549,12 +555,21 @@ func (st *runState) splitRun(args []string, explicit bool, stdout, stderr io.Wri
 
 // Run parses gate's own arguments and runs the gates that follow them.
 func Run(ctx context.Context, version string, args []string, stdout, stderr io.Writer) Code {
-	st := runState{opts: options{env: env.From(ctx), tail: defaultTail, memory: defaultMemory}, timeout: defaultTimeout, budget: defaultBudget}
+	st := &runState{opts: options{env: env.From(ctx), tail: defaultTail, memory: defaultMemory, outcome: &runOutcome{}}, timeout: defaultTimeout, budget: defaultBudget}
+	// stderr is copied so --result can carry the message of a run that
+	// stopped before any gate; the copy changes nothing the caller sees.
+	var captured bytes.Buffer
+	code := st.run(ctx, version, args, stdout, io.MultiWriter(stderr, &captured))
+	st.writeResult(ctx, code, captured.String(), stderr)
+	return code
+}
 
+func (st *runState) run(ctx context.Context, version string, args []string, stdout, stderr io.Writer) Code {
 	dir, args, ok := parseChdir(args, stderr)
 	if !ok {
 		return InvalidUsage
 	}
+	st.dir = dir
 	argv := args
 	if !enterable(dir, stderr) {
 		return Fatal
