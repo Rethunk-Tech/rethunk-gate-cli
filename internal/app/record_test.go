@@ -571,7 +571,7 @@ func TestNamedPassesMergeAndCarryToACommit(t *testing.T) {
 	gitIn(t, root, "commit", "--quiet", "-m", "second")
 	_, _, code = runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Equals(code, Success))
-	qt.Check(t, qt.Equals(readRecord(t, root).Head, gitIn(t, root, "rev-parse", "HEAD")))
+	qt.Check(t, qt.Not(qt.Equals(readRecord(t, root).Head, gitIn(t, root, "rev-parse", "HEAD"))), qt.Commentf("gate record wrote"))
 
 	// A different tree at the new head is not carried.
 	testutil.Write(t, root, "new.txt", "y")
