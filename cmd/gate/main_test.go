@@ -47,7 +47,8 @@ func TestSIGTERMEndsGateWith143AndALogTrailer(t *testing.T) {
 
 	started := filepath.Join(dir, "started")
 	logPath := filepath.Join(dir, "gate.log")
-	cmd := exec.CommandContext(t.Context(), bin, "--log", logPath, "sh", "-c", "touch "+started+"; sleep 30") //nolint:gosec // binary built above from this package
+	resultPath := filepath.Join(dir, "result.json")
+	cmd := exec.CommandContext(t.Context(), bin, "--log", logPath, "--result", resultPath, "sh", "-c", "touch "+started+"; sleep 30") //nolint:gosec // binary built above from this package
 	qt.Assert(t, qt.IsNil(cmd.Start()))
 
 	deadline := time.Now().Add(10 * time.Second)
@@ -70,6 +71,10 @@ func TestSIGTERMEndsGateWith143AndALogTrailer(t *testing.T) {
 	data, err := os.ReadFile(filepath.Clean(logPath))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.StringContains(strings.TrimSpace(string(data)), "interrupted"))
+
+	res, err := os.ReadFile(filepath.Clean(resultPath))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.StringContains(string(res), `"code":143`))
 }
 
 // A child that ignores the first Ctrl-C must not make gate unkillable: after

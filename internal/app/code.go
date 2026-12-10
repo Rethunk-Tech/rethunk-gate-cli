@@ -1,5 +1,9 @@
 package app
 
+import (
+	"strconv"
+)
+
 // Code is a process exit status.
 //
 // gate is a wrapper, so the wrapped command's status passes through byte for
@@ -41,3 +45,9 @@ const (
 // it. A signalled command has no exit status of its own, so 128+signal is the
 // only value that carries which signal killed it.
 func Signaled(signal int) Code { return Code(128 + signal) }
+
+// SignalCause is the context cause a caller sets when a signal ends the run;
+// Run then reports Signaled(int(cause)) everywhere, the --result file included.
+type SignalCause int
+
+func (s SignalCause) Error() string { return "signal " + strconv.Itoa(int(s)) }

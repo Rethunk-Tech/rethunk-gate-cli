@@ -560,6 +560,11 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	// stopped before any gate; the copy changes nothing the caller sees.
 	var captured bytes.Buffer
 	code := st.run(ctx, version, args, stdout, io.MultiWriter(stderr, &captured))
+	// The signal that reached gate (the context's cause), not the one gate
+	// sent the child: the latter would name gate's own mechanism.
+	if sig, ok := errors.AsType[SignalCause](context.Cause(ctx)); ok {
+		code = Signaled(int(sig))
+	}
 	st.writeResult(ctx, code, captured.String(), stderr)
 	return code
 }

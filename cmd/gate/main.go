@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"sync/atomic"
 	"syscall"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/app"
@@ -32,8 +31,8 @@ func main() {
 // child through the machinery the timeout already uses, so the child dies and
 // its log gets its trailer.
 func run(args []string, stdout, stderr io.Writer, signals chan os.Signal) app.Code {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
 
 	// Before anything writes to stdout, so a reader that closes early is a
 	// dropped display line rather than a dead gate.
@@ -43,16 +42,18 @@ func run(args []string, stdout, stderr io.Writer, signals chan os.Signal) app.Co
 	// signals the foreground process group, which is gate's -- every child is
 	// deliberately in its own group so a timeout can kill the whole tree, and
 	// that is exactly what puts the child out of the terminal's reach.
-	var received atomic.Int32
 	go func() {
 		s, ok := <-signals
 		if !ok {
 			return
 		}
+		// The cause carries the signal into app.Run, which reports 128+signal
+		// in the --result file as well as in its return value.
 		if num, ok := s.(syscall.Signal); ok {
-			received.Store(int32(num)) //nolint:gosec // only SIGHUP, SIGINT and SIGTERM (1, 2, 15) are registered with signal.Notify above
+			cancel(app.SignalCause(num))
+		} else {
+			cancel(nil)
 		}
-		cancel()
 		// Hand the signal back to the operating system, so a second Ctrl-C
 		// ends gate even if a child is ignoring the first. A handler that
 		// swallowed every signal would turn a wedged gate into an unkillable
@@ -60,11 +61,5 @@ func run(args []string, stdout, stderr io.Writer, signals chan os.Signal) app.Co
 		signal.Stop(signals)
 	}()
 
-	code := app.Run(ctx, version, args, stdout, stderr)
-	// The signal that reached gate, not the one gate sent the child --
-	// reporting the latter would name gate's own mechanism as the cause.
-	if num := received.Load(); num != 0 {
-		code = app.Signaled(int(num))
-	}
-	return code
+	return app.Run(ctx, version, args, stdout, stderr)
 }
