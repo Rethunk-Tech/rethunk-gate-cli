@@ -111,7 +111,7 @@ func writeModeArgv(argv []string) []string {
 			out = insertAfter(out, []string{"check", "format", "ci"}, "--write")
 		}
 	case argvHas(out, "ruff") && slices.Contains(out, "check"):
-		out = replaceToken(out, "check", "format")
+		out[slices.Index(out, "check")] = "format"
 	case argvHas(out, "ruff") && slices.Contains(out, "format"):
 		out = slices.DeleteFunc(out, func(s string) bool { return s == "--check" || s == "--diff" })
 	case argvHas(out, "dotnet") && slices.Contains(out, "format"):
@@ -240,17 +240,6 @@ func insertAfter(argv, markers []string, flag string) []string {
 		return slices.Insert(argv, 1, flag)
 	}
 	return append(argv, flag)
-}
-
-func replaceToken(argv []string, from, to string) []string {
-	out := slices.Clone(argv)
-	for i, a := range out {
-		if a == from {
-			out[i] = to
-			return out
-		}
-	}
-	return out
 }
 
 func replacePathArgs(argv, files []string) []string {
