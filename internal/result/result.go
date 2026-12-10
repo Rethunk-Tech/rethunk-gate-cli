@@ -76,6 +76,10 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 	if !ok {
 		return ""
 	}
+	objects, ok := git(nil, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+	if !ok {
+		return ""
+	}
 	dir, err := os.MkdirTemp("", "gate-tree-*")
 	if err != nil {
 		return ""
@@ -88,13 +92,23 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 		}
 	}
 	add := []string{"-c", "core.autocrlf=false"}
-	drivers, _ := git(nil, "config", "--name-only", "--get-regexp", `^filter\..*\.(clean|process)$`)
+	drivers, _ := git(nil, "config", "--name-only", "--get-regexp", `^filter\..*\.(clean|process|required)$`)
 	for name := range strings.SplitSeq(drivers, "\n") {
-		if name != "" {
+		switch {
+		case strings.HasSuffix(name, ".required"):
+			add = append(add, "-c", name+"=false")
+		case name != "":
 			add = append(add, "-c", name+"=")
 		}
 	}
-	withIndex := []string{"GIT_INDEX_FILE=" + tmp}
+	// Writes land in a throwaway object directory that reads fall through
+	// from to the real one, so no untracked file enters the repository's
+	// database.
+	withIndex := []string{
+		"GIT_INDEX_FILE=" + tmp,
+		"GIT_OBJECT_DIRECTORY=" + filepath.Join(dir, "objects"),
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + objects,
+	}
 	if _, ok := git(withIndex, append(add, "add", "-A", "--", ":/")...); !ok {
 		return ""
 	}

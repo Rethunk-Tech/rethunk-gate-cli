@@ -232,6 +232,29 @@ func gitFixture(t *testing.T, dir string) func(args ...string) string {
 	return run
 }
 
+// A dirty tree's id must be readable through a required filter driver and
+// must not write the untracked files into the repository's object database.
+func TestTreeIDDirtyWritesNoObjects(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	git := gitFixture(t, repo)
+	testutil.Write(t, repo, ".gitattributes", "*.dat filter=x\n")
+	testutil.Write(t, repo, "a", "a\n")
+	git("add", ".")
+	git("commit", "--quiet", "-m", "first")
+	git("config", "filter.x.clean", "cat")
+	git("config", "filter.x.required", "true")
+	testutil.Write(t, repo, "secret.dat", "secret\n")
+	before := git("count-objects", "-v")
+
+	clean := TreeID(t.Context(), repo, false)
+	dirty := TreeID(t.Context(), repo, true)
+	qt.Assert(t, qt.Not(qt.Equals(dirty, "")))
+	qt.Check(t, qt.Not(qt.Equals(dirty, clean)))
+	qt.Check(t, qt.Equals(git("count-objects", "-v"), before))
+	qt.Check(t, qt.Equals(TreeID(t.Context(), repo, true), dirty))
+}
+
 func testutilWrite(t *testing.T, dir, name, body string) {
 	t.Helper()
 	path := filepath.Join(dir, name)
