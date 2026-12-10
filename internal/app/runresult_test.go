@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-quicktest/qt"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
@@ -80,4 +81,72 @@ func TestResultFileOnAReusedPass(t *testing.T) {
 	for _, g := range got.Gates {
 		qt.Check(t, qt.Equals(g.Status, "reused"))
 	}
+}
+
+// A run that stops before any gate says why in the file, with the code the
+// run exited with.
+func TestResultFileOnRefusalAndInstallFailure(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		setup func(t *testing.T) string
+		code  Code
+		error string
+	}{
+		"trust refusal": {
+			setup: func(t *testing.T) string { return foreignCloneIsolated(t, "https://github.com/someone/else.git") },
+			code:  InvalidUsage,
+			error: "--trust",
+		},
+		"install failure": {
+			setup: func(t *testing.T) string {
+				fakeBun(t, 7)
+				root := t.TempDir()
+				testutil.Write(t, root, "bun.lock", "")
+				testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
+				return root
+			},
+			code:  Code(7),
+			error: "FAIL install: bun install --frozen-lockfile (exit 7)",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, code := runWithResult(t, tc.setup(t))
+			qt.Check(t, qt.Equals(code, tc.code))
+			qt.Check(t, qt.StringContains(got.Error, tc.error))
+			qt.Check(t, qt.HasLen(got.Gates, 0))
+		})
+	}
+}
+
+// The memory-cap re-exec replaces the process: the parent writes nothing, the
+// re-exec'd child writes the file once. The stub returns instead of
+// replacing, so the same process plays the child.
+func TestResultFileIsWrittenByTheReExecdChildOnly(t *testing.T) {
+	bin := t.TempDir()
+	testutil.WriteScript(t, bin, "systemd-run", "#!/bin/sh\n")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	stubUnit(t, false)
+	origWrap, origAvail, origCapped, origExec := applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace
+	t.Cleanup(func() {
+		applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace = origWrap, origAvail, origCapped, origExec
+	})
+	applyMemoryWrap, systemdAvailable, cgroupLimit = true, func(env.Env) bool { return true }, func() (uint64, bool) { return 0, false }
+	path := filepath.Join(t.TempDir(), "result.json")
+	execs, existedAtExec := 0, true
+	execReplace = func(string, []string, []string) error {
+		execs++
+		_, err := os.Stat(path)
+		existedAtExec = err == nil
+		return nil
+	}
+	_, _, code := runGateTest(t, "-C", t.TempDir(), "--result", path, "--log", tempLog(t), "true")
+	qt.Assert(t, qt.Equals(code, Success))
+	qt.Check(t, qt.Equals(execs, 1))
+	qt.Check(t, qt.IsFalse(existedAtExec), qt.Commentf("the parent wrote the file before the exec"))
+	data, err := os.ReadFile(filepath.Clean(path))
+	qt.Assert(t, qt.IsNil(err))
+	var got runResult
+	qt.Check(t, qt.IsNil(json.Unmarshal(data, &got)))
+	qt.Check(t, qt.Equals(got.Code, 0))
 }
