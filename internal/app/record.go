@@ -102,27 +102,17 @@ func writeRecord(e env.Env, rec record) error {
 }
 
 func writeRecordAt(path string, rec record) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".record-*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(append(data, '\n'))
-	if err := errors.Join(werr, tmp.Close()); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return stored.WriteAtomic(path, ".record-", append(data, '\n'))
+}
+
+func decodeRecord(data []byte) (record, error) {
+	var rec record
+	err := json.Unmarshal(data, &rec)
+	return rec, err
 }
 
 // loadRecord reads the record written for root, keyed the same way writeRecord
@@ -132,11 +122,7 @@ func loadRecord(e env.Env, root string) (record, error) {
 	if err != nil {
 		return record{}, err
 	}
-	var rec record
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return record{}, err
-	}
-	return rec, nil
+	return decodeRecord(data)
 }
 
 func writeRecordText(w io.Writer, rec record) error {
@@ -363,9 +349,7 @@ func readRecordAt(path string) (record, error) {
 	if err != nil {
 		return record{}, err
 	}
-	var rec record
-	err = json.Unmarshal(data, &rec)
-	return rec, err
+	return decodeRecord(data)
 }
 
 func sameRunGates(gates []gateSpec, stored []result) bool {

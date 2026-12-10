@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
@@ -52,8 +51,7 @@ func rotateFuzz(g detect.Gate, cfg config.Config, root string, jobs int, e env.E
 			budget = d
 		}
 		// No state directory: fuzz everything, record nothing.
-		if path, err := stored.Path(e, stored.Canonical(root)); err == nil {
-			path = strings.TrimSuffix(path, ".json") + ".fuzz.tsv"
+		if path, err := stored.SiblingPath(e, root, ".fuzz.tsv"); err == nil {
 			g = detect.RotateFuzz(g, budget, fuzztime, detect.LoadFuzzState(path), path)
 		}
 	}
