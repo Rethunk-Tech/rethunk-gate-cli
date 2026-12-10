@@ -257,6 +257,8 @@ func locateProject(abs string) Project {
 	proj := Project{Root: abs}
 	if root, ok := findUp(abs, manifestNames); ok {
 		proj.Root = root
+	} else if root, ok := findUpFunc(abs, hasDotnetManifest); ok {
+		proj.Root = root
 	}
 	if ws, ok := findUp(proj.Root, workspaceNames); ok {
 		proj.Workspace = ws
@@ -423,11 +425,26 @@ var uvLockNames = []string{"uv.lock"}
 // names, stopping at the enclosing repository's root: a submodule without its
 // own lockfile must not install, or gate, its superproject.
 func findUp(dir string, names []string) (string, bool) {
+	return findUpFunc(dir, func(d string) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return exists(filepath.Join(d, name)) })
+	})
+}
+
+// hasDotnetManifest reports a solution or project file in dir; their names
+// vary, so manifestNames cannot list them.
+func hasDotnetManifest(dir string) bool {
+	for _, pat := range []string{"*.sln", "*.slnx", "*.csproj"} {
+		if m, _ := filepath.Glob(filepath.Join(dir, pat)); len(m) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func findUpFunc(dir string, found func(string) bool) (string, bool) {
 	for {
-		for _, name := range names {
-			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-				return dir, true
-			}
+		if found(dir) {
+			return dir, true
 		}
 		if exists(filepath.Join(dir, ".git")) {
 			return "", false

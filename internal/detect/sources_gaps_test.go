@@ -98,6 +98,15 @@ func TestCargoExcludesIgnoresAPackageExclude(t *testing.T) {
 	qt.Check(t, qt.HasLen(cargoExcludes(dir), 0))
 }
 
+func TestDotnetRepoRootsAtTheSolutionFromASubdirectory(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.Write(t, dir, ".git/HEAD", "")
+	testutil.Write(t, dir, "App.sln", "")
+	testutil.Write(t, dir, "src/App/App.csproj", "")
+	qt.Check(t, qt.Equals(locateProject(filepath.Join(dir, "src")).Root, dir))
+}
+
 func TestToolKey(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
