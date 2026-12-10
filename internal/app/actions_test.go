@@ -75,9 +75,7 @@ func TestActionsAllowedVerbArguments(t *testing.T) {
 	qt.Check(t, qt.Equals(runActionsAllowed(testCtx(t), t.TempDir(), []string{"/nonexistent/linter"}, &stdout, &stderr), Fatal))
 
 	dir := t.TempDir()
-	linter := filepath.Join(dir, "lint")
-	testutil.Write(t, dir, "lint", "#!/bin/sh\nexit 3\n")
-	qt.Assert(t, qt.IsNil(os.Chmod(linter, 0o755))) //nolint:gosec // fixture linter must be executable
+	linter := testutil.WriteScript(t, dir, "lint", "#!/bin/sh\nexit 3\n")
 	qt.Check(t, qt.Equals(runActionsAllowed(testCtx(t), dir, []string{linter}, &stdout, &stderr), Code(3)))
 }
 
@@ -86,8 +84,7 @@ func TestActionsAllowedVerbArguments(t *testing.T) {
 func TestGhFetchCallsGh(t *testing.T) {
 	t.Parallel()
 	bin := t.TempDir()
-	testutil.Write(t, bin, "gh", "#!/bin/sh\nif [ \"$2\" = fail ]; then echo denied >&2; exit 1; fi\necho \"$@\"\n")
-	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(bin, "gh"), 0o755))) //nolint:gosec // fixture gh must be executable
+	testutil.WriteScript(t, bin, "gh", "#!/bin/sh\nif [ \"$2\" = fail ]; then echo denied >&2; exit 1; fi\necho \"$@\"\n")
 	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 
 	out, err := ghFetch(testCtx(t), t.TempDir())("repos/o/r")

@@ -215,8 +215,7 @@ func TestFingerprintMovesWithTheToolchainAManifestNames(t *testing.T) {
 	bin := t.TempDir()
 	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
 	fp := func(version string) string {
-		testutil.Write(t, bin, "go", "#!/bin/sh\necho go version "+version+"\n")
-		qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(bin, "go"), 0o700))) //nolint:gosec // fixture must be executable
+		testutil.WriteScript(t, bin, "go", "#!/bin/sh\necho go version "+version+"\n")
 		toolVersionMu.Lock()
 		clear(toolVersionCache)
 		toolVersionMu.Unlock()

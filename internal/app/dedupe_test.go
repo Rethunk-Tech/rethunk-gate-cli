@@ -56,8 +56,7 @@ run = "./check.sh suite"
 [gates.race]
 run = "./check.sh suite -race"
 `+option+"\n")
-	testutil.Write(t, root, "check.sh", "#!/bin/sh\nexit 1\n")
-	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(root, "check.sh"), 0o755))) //nolint:gosec // fixture script must be executable
+	testutil.WriteScript(t, root, "check.sh", "#!/bin/sh\nexit 1\n")
 	return root
 }
 
@@ -221,8 +220,7 @@ run = "./count.sh a"
 [gates.both]
 run = "./count.sh a && ./count.sh b"
 `)
-	testutil.Write(t, root, "count.sh", "#!/bin/sh\necho \"$1\" >> ran\n")
-	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(root, "count.sh"), 0o755))) //nolint:gosec // fixture script must be executable
+	testutil.WriteScript(t, root, "count.sh", "#!/bin/sh\necho \"$1\" >> ran\n")
 
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
@@ -385,8 +383,7 @@ func TestDedupeGivesASharedStepToTheGateThatCounts(t *testing.T) {
 			}
 			root := gateProject(t)
 			testutil.Write(t, root, ".gate.toml", toml)
-			testutil.Write(t, root, "check.sh", "#!/bin/sh\nexit 1\n")
-			qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(root, "check.sh"), 0o755))) //nolint:gosec // fixture script must be executable
+			testutil.WriteScript(t, root, "check.sh", "#!/bin/sh\nexit 1\n")
 			_, stderr, code := runGateTest(t, "-C", root)
 			qt.Check(t, qt.Equals(code, Code(1)), qt.Commentf("%s, optional first %v: shared step was excused: %s", option, optionalFirst, stderr))
 		}

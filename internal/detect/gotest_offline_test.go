@@ -36,8 +36,7 @@ func TestGoTestsCompileEverythingSpawnsNoGit(t *testing.T) {
 	testutil.Write(t, root, "go.mod", "module x\n\ngo 1.22\n")
 	testutil.Write(t, root, "main.go", "package main\n\nfunc main() {}\n")
 	shim, calls := t.TempDir(), filepath.Join(t.TempDir(), "calls")
-	testutil.Write(t, shim, "git", "#!/bin/sh\necho \"$@\" >> "+calls+"\nexit 1\n")
-	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(shim, "git"), 0o755))) //nolint:gosec // fixture git must be executable
+	testutil.WriteScript(t, shim, "git", "#!/bin/sh\necho \"$@\" >> "+calls+"\nexit 1\n")
 	base := env.From(t.Context())
 	e := env.Env{"PATH=" + shim + string(os.PathListSeparator) + base.Getenv("PATH"), "HOME=" + t.TempDir(), "GOCACHE=" + t.TempDir(), "GOMODCACHE=" + t.TempDir()}
 	ctx, cancel := context.WithTimeout(env.With(t.Context(), e), 20*time.Second)
