@@ -339,7 +339,7 @@ func frozenInstall(workspace string) []string {
 			return []string{"yarn", "install", "--immutable"}
 		}
 		return []string{"yarn", "install", "--frozen-lockfile"}
-	case exists(filepath.Join(workspace, "package-lock.json")):
+	case npmLocked(workspace):
 		return []string{"npm", "ci"}
 	case exists(filepath.Join(workspace, "pnpm-lock.yaml")):
 		return []string{"pnpm", "install", "--frozen-lockfile"}
