@@ -1104,7 +1104,7 @@ func TestDoctorJSONSucceedsInsideAProjectGate(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
-	testutil.Write(t, dir, ".github/workflows/ci.yml", "jobs:\n  scan:\n    steps:\n      - run: osv-scanner --lockfile=bun.lock\n")
+	testutil.Write(t, dir, ".github/workflows/ci.yml", "jobs:\n  scan:\n    steps:\n      - run: osv-scanner --lockfile=bun.lock\n      - run: go test ./...\n")
 	resolved, err := filepath.EvalSymlinks(dir)
 	qt.Assert(t, qt.IsNil(err))
 	setenv(t, activeRootsVar, resolved)

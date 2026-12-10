@@ -7,6 +7,7 @@
 package doctor
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -244,7 +245,7 @@ func checkSupersededTooling(root string, add func(Finding)) {
 			"the fleet ran ruff 340 times against black's 21 over 7 days",
 		},
 	} {
-		if r.haystack == "" || !strings.Contains(r.haystack, r.old) {
+		if r.haystack == "" || !wholeWord(r.old).MatchString(r.haystack) {
 			continue
 		}
 		if strings.Contains(r.haystack, r.new) {
@@ -258,6 +259,13 @@ func checkSupersededTooling(root string, add func(Finding)) {
 			Fix:   "move to " + r.new,
 		})
 	}
+}
+
+// wholeWord matches word where it is not part of a longer identifier, so
+// "blacklist" is not "black"; a hyphen still joins words, so eslint-config-next
+// is eslint.
+func wholeWord(word string) *regexp.Regexp {
+	return regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + regexp.QuoteMeta(word) + `(?:[^A-Za-z0-9_]|$)`)
 }
 
 // checkGoVuln covers both halves of the govulncheck gap: not installed
@@ -399,6 +407,10 @@ var gateFiles = []string{
 	"justfile", "Justfile", ".gate.toml", "azure-pipelines.yml",
 }
 
+func definesGoTest(body string, declaresGate bool) bool {
+	return body != "" && (declaresGate || strings.Contains(body, "go test"))
+}
+
 // checkGoRace reports a Go module whose gate definitions never pass -race.
 // Comment lines are dropped, so a note about -race is not mistaken for a step
 // that runs it. The repository root is read as well as the module, since CI
@@ -427,10 +439,12 @@ func checkGoRace(root string, proj detect.Project, cfg config.Config, add func(F
 		rel = filepath.ToSlash(r)
 	}
 	nested := false
-	take := func(body string) {
+	take := func(body string, declaresGate bool) {
 		// A repo-root definition that never names a nested module leaves that
-		// module to the convention command, which passes -race.
-		if body != "" && (!nested || strings.Contains(body, rel)) {
+		// module to the convention command, which passes -race. A file that
+		// neither runs go test nor declares the test gate (a workflow that only
+		// runs gate) leaves the convention in charge too.
+		if definesGoTest(body, declaresGate) && (!nested || strings.Contains(body, rel)) {
 			defined = true
 		}
 		text.WriteString(body)
@@ -447,16 +461,16 @@ func checkGoRace(root string, proj detect.Project, cfg config.Config, add func(F
 				text.WriteByte('\n')
 				continue
 			}
-			take(readFile(filepath.Join(dir, name)))
+			take(readFile(filepath.Join(dir, name)), name == ".gate.toml")
 		}
-		take(packageScripts(dir))
+		take(packageScripts(dir), false)
 		for _, f := range detect.WorkflowFiles(dir) {
-			take(readFile(f))
+			take(readFile(f), false)
 		}
 		entries, _ := os.ReadDir(filepath.Join(dir, ".azuredevops", "pipelines"))
 		for _, e := range entries {
 			if !e.IsDir() && detect.IsYAML(e.Name()) {
-				take(readFile(filepath.Join(dir, ".azuredevops", "pipelines", e.Name())))
+				take(readFile(filepath.Join(dir, ".azuredevops", "pipelines", e.Name())), false)
 			}
 		}
 	}
@@ -582,15 +596,15 @@ func checkWorkflows(proj detect.Project, add func(Finding)) {
 	// people to skip the output.
 	tools := []*setupTool{
 		{
-			action: "gh-actions/setup-go", markers: []string{"go.mod", "go.work"},
+			action: "gh-actions/setup-go", markers: setupMarkers["gh-actions/setup-go"],
 			input: "run-govulncheck", check: "ci-govulncheck-off", short: "setup-go",
 			effect: "checks for known vulnerabilities",
 			enabled: func(body string) bool {
-				return strings.Contains(body, "run-govulncheck") || runsCommand(body, "govulncheck")
+				return InputEnabled(body, "run-govulncheck") || runsCommand(body, "govulncheck")
 			},
 		},
 		{
-			action: "gh-actions/setup-python", markers: []string{"pyproject.toml", "uv.lock", "requirements.txt"},
+			action: "gh-actions/setup-python", markers: setupMarkers["gh-actions/setup-python"],
 			input: "run-audit", check: "ci-python-audit-off", short: "setup-python",
 			effect: "runs uv audit",
 			enabled: func(body string) bool {
@@ -598,15 +612,15 @@ func checkWorkflows(proj detect.Project, add func(Finding)) {
 			},
 		},
 		{
-			action: "gh-actions/setup-rust", markers: []string{"Cargo.toml"},
+			action: "gh-actions/setup-rust", markers: setupMarkers["gh-actions/setup-rust"],
 			input: "run-clippy", check: "ci-clippy-off", short: "setup-rust",
 			effect: "runs clippy",
 			enabled: func(body string) bool {
-				return strings.Contains(body, "run-clippy") || runsCommand(body, "cargo clippy")
+				return InputEnabled(body, "run-clippy") || runsCommand(body, "cargo clippy")
 			},
 		},
 		{
-			action: "gh-actions/setup-bun", markers: []string{"bun.lock", "bun.lockb", "package.json"},
+			action: "gh-actions/setup-bun", markers: setupMarkers["gh-actions/setup-bun"],
 			input: "run-audit", check: "ci-bun-audit-off", short: "setup-bun",
 			effect: "runs audit-bun",
 			enabled: func(body string) bool {
@@ -669,7 +683,7 @@ var ciRunsGate = regexp.MustCompile(`^(- )?run:\s*gate(\s|$)`)
 // runsOnChanges is whether a workflow runs on push or pull requests rather than
 // only on a schedule or by hand.
 func runsOnChanges(body string) bool {
-	return strings.Contains(body, "pull_request") || strings.Contains(body, "push:") || strings.Contains(body, "merge_group")
+	return detect.TriggersOnPush(strings.Split(body, "\n"))
 }
 
 func (t *setupTool) observe(body, path string, bases []string) {
@@ -705,16 +719,16 @@ func (t *setupTool) report(add func(Finding)) {
 // for a project that is not yarn or pnpm: those need corepack's shims, which
 // bun does not provide.
 func corepackFightsBun(body string, roots ...string) bool {
-	for _, job := range workflowJobs(body) {
-		if !strings.Contains(job, "setup-bun") || !strings.Contains(job, "corepack enable") {
-			continue
-		}
-		if strings.Contains(job, "yarn") || strings.Contains(job, "pnpm") || usesYarnOrPnpm(roots) {
-			continue
-		}
-		return true
+	return slices.ContainsFunc(workflowJobs(body), func(job string) bool { return CorepackFightsBunJob(job, roots...) })
+}
+
+// CorepackFightsBunJob is corepackFightsBun's judgement of one job's text, so
+// the applier drops the step only from the jobs doctor flagged.
+func CorepackFightsBunJob(job string, roots ...string) bool {
+	if !strings.Contains(job, "setup-bun") || !strings.Contains(job, "corepack enable") {
+		return false
 	}
-	return false
+	return !strings.Contains(job, "yarn") && !strings.Contains(job, "pnpm") && !usesYarnOrPnpm(roots)
 }
 
 // usesYarnOrPnpm is whether a project root carries a yarn or pnpm lockfile or
@@ -734,33 +748,50 @@ func usesYarnOrPnpm(roots []string) bool {
 	return false
 }
 
-// workflowJobs splits a workflow into its jobs: each key one level under
-// jobs:, with its body. A file with no jobs: key is one job.
-func workflowJobs(body string) []string {
-	var jobs []string
-	var cur []string
-	inJobs := false
-	for line := range strings.SplitSeq(body, "\n") {
+// JobRanges is the half-open line range of each job under jobs:, keyed at the
+// indent of the first entry so a four-space file splits like a two-space one.
+// A file with no jobs: key is one range.
+func JobRanges(lines []string) [][2]int {
+	var out [][2]int
+	inJobs, indent, start := false, -1, -1
+	closeJob := func(end int) {
+		if start >= 0 {
+			out = append(out, [2]int{start, end})
+		}
+		start = -1
+	}
+	for i, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "jobs:"):
-			inJobs = true
-		case inJobs && line != "" && line[0] != ' ' && line[0] != '#':
+			inJobs, indent = true, -1
+		case !inJobs || strings.TrimSpace(line) == "" || detect.IsCommentLine(line):
+		case line[0] != ' ':
+			closeJob(i)
 			inJobs = false
-		case inJobs && len(line) > 2 && line[:2] == "  " && line[2] != ' ' && line[2] != '#':
-			if cur != nil {
-				jobs = append(jobs, strings.Join(cur, "\n"))
+		default:
+			ind := len(line) - len(strings.TrimLeft(line, " "))
+			if indent < 0 {
+				indent = ind
 			}
-			cur = nil
-		}
-		if inJobs {
-			cur = append(cur, line)
+			if ind == indent {
+				closeJob(i)
+				start = i
+			}
 		}
 	}
-	if cur != nil {
-		jobs = append(jobs, strings.Join(cur, "\n"))
+	closeJob(len(lines))
+	if len(out) == 0 {
+		return [][2]int{{0, len(lines)}}
 	}
-	if len(jobs) == 0 {
-		return []string{body}
+	return out
+}
+
+// workflowJobs splits a workflow into its jobs' text.
+func workflowJobs(body string) []string {
+	lines := strings.Split(body, "\n")
+	var jobs []string
+	for _, r := range JobRanges(lines) {
+		jobs = append(jobs, strings.Join(lines[r[0]:r[1]], "\n"))
 	}
 	return jobs
 }
@@ -848,32 +879,47 @@ func checkWorkflowFile(body, path, root, good string, proj detect.Project, add f
 func stepHasProject(body, action string, bases, markers []string) bool {
 	lines := strings.Split(body, "\n")
 	for i, line := range lines {
-		if !UsesLine(line, action) {
-			continue
+		if UsesLine(line, action) && StepHasProject(lines, i, bases, markers) {
+			return true
 		}
-		wd := ""
-		if start, end, ok := YAMLStep(lines, i); ok {
-			for _, l := range lines[start:end] {
-				if strings.HasPrefix(strings.TrimSpace(l), "working-directory:") {
-					wd = yamlScalar(l, "working-directory:")
-				}
+	}
+	return false
+}
+
+// setupMarkers are the files that make a setup action's project exist.
+var setupMarkers = map[string][]string{
+	"gh-actions/setup-go":     {"go.mod", "go.work"},
+	"gh-actions/setup-python": {"pyproject.toml", "uv.lock", "requirements.txt"},
+	"gh-actions/setup-rust":   {"Cargo.toml"},
+	"gh-actions/setup-bun":    {"bun.lock", "bun.lockb", "package.json"},
+}
+
+// SetupMarkers is the marker files for a shared setup action.
+func SetupMarkers(action string) []string { return setupMarkers[action] }
+
+// StepHasProject is stepHasProject for the one step whose uses: is on line i.
+func StepHasProject(lines []string, i int, bases, markers []string) bool {
+	wd := ""
+	if start, end, ok := YAMLStep(lines, i); ok {
+		for _, l := range lines[start:end] {
+			if strings.HasPrefix(strings.TrimSpace(l), "working-directory:") {
+				wd = yamlScalar(l, "working-directory:")
 			}
 		}
-		for _, base := range bases {
-			for _, m := range markers {
-				if exists(filepath.Join(base, wd, m)) {
-					return true
-				}
+	}
+	for _, base := range bases {
+		for _, m := range markers {
+			if exists(filepath.Join(base, wd, m)) {
+				return true
 			}
 		}
 	}
 	return false
 }
 
-// stepMentionsInput is true when a step that uses action mentions input.
+// stepMentionsInput is true when a step that uses action enables input.
 // run-audit is shared by setup-python and setup-bun, so a file-wide search
-// would let one action satisfy the other. A mention anywhere in that step
-// counts, including a comment, matching run-govulncheck.
+// would let one action satisfy the other.
 func stepMentionsInput(body, action, input string) bool {
 	lines := strings.Split(body, "\n")
 	for i, line := range lines {
@@ -882,15 +928,25 @@ func stepMentionsInput(body, action, input string) bool {
 		}
 		start, end, ok := YAMLStep(lines, i)
 		if !ok {
-			if strings.Contains(line, input) {
-				return true
-			}
+			start, end = i, i+1
+		}
+		if InputEnabled(strings.Join(lines[start:end], "\n"), input) {
+			return true
+		}
+	}
+	return false
+}
+
+// InputEnabled is whether text sets input to anything but false. A mention in
+// a comment, or an explicit false, does not enable it.
+func InputEnabled(text, input string) bool {
+	re := regexp.MustCompile(`\b` + regexp.QuoteMeta(input) + `:\s*["']?([^\s"',}#]*)`)
+	for line := range strings.SplitSeq(text, "\n") {
+		if detect.IsCommentLine(line) {
 			continue
 		}
-		for _, l := range lines[start:end] {
-			if strings.Contains(l, input) {
-				return true
-			}
+		if m := re.FindStringSubmatch(line); m != nil && m[1] != "false" {
+			return true
 		}
 	}
 	return false
@@ -967,7 +1023,7 @@ type actionRef struct{ ref, hint string }
 // evidence of anything, and guessing would flag the strictest pin available as
 // a problem.
 func (r actionRef) version() string {
-	if isSHA(r.ref) {
+	if IsSHA(r.ref) {
 		return r.hint
 	}
 	return r.ref
@@ -989,14 +1045,14 @@ func actionRefs(body string) []actionRef {
 			continue
 		}
 		_, rest, _ := strings.Cut(line, "Rethunk-Tech/gh-actions")
-		rest = "Rethunk-Tech/gh-actions" + rest
-		_, after, ok := strings.CutLast(rest, "@")
+		// The action path holds no "@", so the first one starts the ref; a
+		// later one belongs to the trailing comment.
+		_, ref, ok := strings.Cut(rest, "@")
 		if !ok {
 			continue
 		}
-		ref := strings.TrimSpace(after)
 		var hint string
-		if cut := strings.IndexAny(ref, " \t#"); cut >= 0 {
+		if cut := strings.IndexAny(ref, " \t#\"'"); cut >= 0 {
 			hint = versionHint(ref[cut:])
 			ref = ref[:cut]
 		}
@@ -1022,14 +1078,14 @@ func versionHint(comment string) string {
 	return ""
 }
 
-// isSHA reports whether a ref is a commit sha rather than a tag, so that an
+// IsSHA reports whether a ref is a commit sha rather than a tag, so that an
 // abbreviated pin is judged by its version comment the same way a full one is.
 //
 // The length bound is not what keeps a tag out: every tag in this fleet starts
 // with "v", which is not a hex digit, so the prefix decides it. The bound only
 // says what shape of sha to accept -- git abbreviates to 7 or more, and a full
 // sha is 40. Below 7 a ref is too short to be an abbreviation git would print.
-func isSHA(ref string) bool {
+func IsSHA(ref string) bool {
 	if len(ref) < 7 || len(ref) > 40 {
 		return false
 	}
@@ -1078,19 +1134,23 @@ func pinRemedy(good string) string {
 
 // olderThan compares vMAJOR.MINOR tags numerically. Anything it cannot parse
 // -- a commit sha, an unusual scheme -- is left alone rather than guessed at.
-func olderThan(ref, good string) bool {
-	major, minor, ok := ParseTag(ref)
+func olderThan(ref, good string) bool { return CompareTags(ref, good) < 0 }
+
+// CompareTags orders two vMAJOR.MINOR tags: -1, 0 or 1. A side that does not
+// parse compares as equal to everything, so it is never called older or newer.
+func CompareTags(a, b string) int {
+	am, an, ok := ParseTag(a)
 	if !ok {
-		return false
+		return 0
 	}
-	goodMajor, goodMinor, ok := ParseTag(good)
+	bm, bn, ok := ParseTag(b)
 	if !ok {
-		return false
+		return 0
 	}
-	if major != goodMajor {
-		return major < goodMajor
+	if am != bm {
+		return cmp.Compare(am, bm)
 	}
-	return minor < goodMinor
+	return cmp.Compare(an, bn)
 }
 
 // ParseTag reads a leading vMAJOR.MINOR. Anything after the minor is ignored,
@@ -1109,10 +1169,8 @@ func usesMatrix(body string) bool {
 // workflow's jobs. A tag, schedule or dispatch workflow never runs on a pull
 // request, so an aggregating job there would guard nothing.
 func gatesPullRequests(body string) bool {
-	if !strings.Contains(body, "\non:") && !strings.HasPrefix(body, "on:") {
-		return true
-	}
-	return strings.Contains(body, "pull_request") || strings.Contains(body, "merge_group")
+	matched, hasOn := detect.TriggersOnPullRequest(strings.Split(body, "\n"))
+	return matched || !hasOn
 }
 
 func hasAggregatingGate(body string) bool {
@@ -1351,9 +1409,5 @@ func dependabotEntries(lines []string) []dependabotEntry {
 // yamlScalar is the value after key on one line, unquoted, comment dropped.
 func yamlScalar(line, key string) string {
 	v := strings.TrimSpace(line)
-	v = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(v, "- "), key))
-	if i := strings.Index(v, " #"); i >= 0 {
-		v = strings.TrimSpace(v[:i])
-	}
-	return strings.Trim(v, `"'`)
+	return detect.YAMLScalar(strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(v, "- "), key)))
 }

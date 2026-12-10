@@ -128,7 +128,5 @@ func newerTag(a, b string) bool {
 	if b == "" {
 		return true
 	}
-	am, an, _ := doctor.ParseTag(a)
-	bm, bn, _ := doctor.ParseTag(b)
-	return am > bm || am == bm && an > bn
+	return doctor.CompareTags(a, b) > 0
 }

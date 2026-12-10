@@ -58,6 +58,16 @@ func Write(t *testing.T, dir, name, body string) {
 	writeFile(t, filepath.Join(dir, name), body, 0o644)
 }
 
+// Read returns a file's body, failing the test when it cannot be read.
+func Read(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 // WriteExecutable plants a no-op runnable file at dir/relPath and returns its
 // path. relPath is the full path under dir, so a caller standing in for a tool
 // that resolves from node_modules/.bin or .venv/bin names that directory.

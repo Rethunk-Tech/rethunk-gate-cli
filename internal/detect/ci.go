@@ -303,6 +303,27 @@ func ciScriptSteps(root string) []ciStep {
 // events a local gate stands in for. A manual Lighthouse run or a nightly job
 // is not what a push is judged by.
 func triggersOnPush(lines []string) bool {
+	matched, _ := triggersOn(lines, pushEvents, prTrigger)
+	return matched
+}
+
+// TriggersOnPush is triggersOnPush for callers outside detection.
+func TriggersOnPush(lines []string) bool { return triggersOnPush(lines) }
+
+var pullRequestEvents = []string{"pull_request", "pull_request_target", "merge_group"}
+
+var pullRequestTrigger = regexp.MustCompile(`\b(pull_request|pull_request_target|merge_group)\b`)
+
+// TriggersOnPullRequest reports whether a workflow runs on a pull request or
+// merge group, and whether it declares its events at all.
+func TriggersOnPullRequest(lines []string) (matched, hasOn bool) {
+	return triggersOn(lines, pullRequestEvents, pullRequestTrigger)
+}
+
+// triggersOn parses the `on:` block for both questions: whether any of events
+// fires the workflow (inline is the same set as a regexp), and whether there
+// is an `on:` key at all.
+func triggersOn(lines, events []string, inline *regexp.Regexp) (matched, hasOn bool) {
 	i, ok := topLevel(lines, "on")
 	if !ok {
 		i, ok = topLevel(lines, `"on"`)
@@ -311,18 +332,18 @@ func triggersOnPush(lines []string) bool {
 		i, ok = topLevel(lines, `'on'`)
 	}
 	if !ok {
-		return false
+		return false, false
 	}
-	if _, rest, _ := strings.Cut(lines[i], ":"); prTrigger.MatchString(stripComment(rest)) {
-		return true
+	if _, rest, _ := strings.Cut(lines[i], ":"); inline.MatchString(stripComment(rest)) {
+		return true, true
 	}
 	keys := maps.Collect(children(lines, i))
 	for key, j := range keys {
 		if key == "push" && tagOnly(lines, j) && !hasKey(keys, "pull_request", "pull_request_target") {
 			continue
 		}
-		if slices.Contains(pushEvents, key) {
-			return true
+		if slices.Contains(events, key) {
+			return true, true
 		}
 	}
 	// The block sequence form: `on:` then `- push`.
@@ -334,11 +355,11 @@ func triggersOnPush(lines []string) bool {
 		if !item {
 			break
 		}
-		if slices.Contains(pushEvents, unquote(stripComment(event))) {
-			return true
+		if slices.Contains(events, unquote(stripComment(event))) {
+			return true, true
 		}
 	}
-	return false
+	return false, true
 }
 
 func hasKey(keys map[string]int, names ...string) bool {
@@ -573,6 +594,9 @@ func unquote(v string) string {
 	}
 	return v
 }
+
+// YAMLScalar is a scalar's value with its quotes and trailing comment removed.
+func YAMLScalar(v string) string { return unquote(stripComment(v)) }
 
 func stripComment(v string) string {
 	if strings.HasPrefix(v, `"`) || strings.HasPrefix(v, "'") {

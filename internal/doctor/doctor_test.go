@@ -32,6 +32,25 @@ func findingNamed(findings []Finding, check string) (Finding, bool) {
 	return Finding{}, false
 }
 
+// runDoctor runs every check on dir and fails the test on a run error.
+func runDoctor(t *testing.T, dir string) []Finding {
+	t.Helper()
+	findings, err := Run(t.Context(), dir)
+	qt.Assert(t, qt.IsNil(err))
+	return findings
+}
+
+// judgeSetupGo runs doctor over a project whose only workflow uses the shared
+// setup-go action at ref.
+func judgeSetupGo(t *testing.T, ref string) []Finding {
+	t.Helper()
+	dir := t.TempDir()
+	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
+	testutil.Write(t, dir, ".github/workflows/ci.yml",
+		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@"+ref+"\n")
+	return runDoctor(t, dir)
+}
+
 // isolatePath empties PATH so a check that depends on a tool being installed
 // is decided by the fixture rather than by whatever this machine happens to
 // have. Without it the govulncheck case passes or fails depending on the
@@ -46,8 +65,7 @@ func TestGoModuleWithoutGovulncheckIsReported(t *testing.T) {
 	dir := t.TempDir()
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	f, ok := findingNamed(findings, "go-no-govulncheck")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("findings = %v, want go-no-govulncheck", findings))
 	qt.Check(t, qt.IsTrue(f.Warn), qt.Commentf("severity = advice, want warn"))
@@ -63,8 +81,7 @@ func TestGoTestWithoutRaceIsReported(t *testing.T) {
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, dir, "Makefile", "# go test -race ./... is what CI wants\ntest:\n\tgo test ./...\n")
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	f, ok := findingNamed(findings, "go-test-no-race")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("findings = %v, want go-test-no-race", checkNames(findings)))
 	qt.Check(t, qt.IsTrue(f.Warn))
@@ -117,8 +134,7 @@ func TestGoTestWithRaceIsSilent(t *testing.T) {
 			testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 			plant(t, dir)
 
-			findings, err := Run(t.Context(), dir)
-			qt.Assert(t, qt.IsNil(err))
+			findings := runDoctor(t, dir)
 			qt.Check(t, qt.IsFalse(reported(findings, "go-test-no-race")), qt.Commentf("findings = %v", checkNames(findings)))
 		})
 	}
@@ -135,8 +151,7 @@ func TestDoctorLeavesTheRepositoryByteIdentical(t *testing.T) {
 	testutil.Write(t, dir, "Makefile", "test:\n\ttouch SHOULD-NOT-EXIST\n")
 
 	before := testutil.TreeDigest(t, dir)
-	_, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	runDoctor(t, dir)
 	qt.Assert(t, qt.Equals(testutil.TreeDigest(t, dir), before),
 		qt.Commentf("doctor modified the repository"))
 }
@@ -153,8 +168,7 @@ func TestGovulncheckIsJudgedAcrossAllWorkflows(t *testing.T) {
 	testutil.Write(t, dir, ".github/workflows/release.yml",
 		"jobs:\n  b:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.7\n")
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "ci-govulncheck-off")), qt.Commentf("flagged %s though another workflow enables govulncheck", checkNames(findings)))
 }
 
@@ -163,8 +177,7 @@ func TestPythonRustBunAuditGaps(t *testing.T) {
 	none := t.TempDir()
 	testutil.Write(t, none, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, none, "package.json", `{"name":"demo"}`)
-	findings, err := Run(t.Context(), none)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, none)
 	for _, check := range []string{
 		"python-no-audit", "rust-no-clippy", "bun-no-audit",
 		"ci-python-audit-off", "ci-clippy-off", "ci-bun-audit-off",
@@ -174,8 +187,7 @@ func TestPythonRustBunAuditGaps(t *testing.T) {
 
 	py := t.TempDir()
 	testutil.Write(t, py, "pyproject.toml", "[project]\nname = \"demo\"\nversion = \"0\"\n")
-	findings, err = Run(t.Context(), py)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, py)
 	f, ok := findingNamed(findings, "python-no-audit")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("findings = %v", checkNames(findings)))
 	qt.Check(t, qt.IsTrue(f.Warn))
@@ -183,16 +195,14 @@ func TestPythonRustBunAuditGaps(t *testing.T) {
 	locked := t.TempDir()
 	testutil.Write(t, locked, "pyproject.toml", "[project]\nname = \"demo\"\nversion = \"0\"\n")
 	testutil.Write(t, locked, "uv.lock", "version = 1\n")
-	findings, err = Run(t.Context(), locked)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, locked)
 	qt.Check(t, qt.IsFalse(reported(findings, "python-no-audit")),
 		qt.Commentf("uv.lock still flagged: %v", checkNames(findings)))
 
 	rs := t.TempDir()
 	testutil.Write(t, rs, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.0.0\"\nedition = \"2021\"\n")
 	testutil.Write(t, rs, ".gate.toml", "[gates.vuln]\nrun = \"cargo audit\"\n")
-	findings, err = Run(t.Context(), rs)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, rs)
 	f, ok = findingNamed(findings, "rust-no-clippy")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("cargo audit stood in for clippy: %v", checkNames(findings)))
 	qt.Check(t, qt.IsTrue(f.Warn))
@@ -200,15 +210,13 @@ func TestPythonRustBunAuditGaps(t *testing.T) {
 	clipped := t.TempDir()
 	testutil.Write(t, clipped, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.0.0\"\nedition = \"2021\"\n")
 	testutil.Write(t, clipped, ".gate.toml", "[gates.lint]\nrun = \"cargo clippy\"\n")
-	findings, err = Run(t.Context(), clipped)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, clipped)
 	qt.Check(t, qt.IsFalse(reported(findings, "rust-no-clippy")),
 		qt.Commentf("clippy gate still flagged: %v", checkNames(findings)))
 
 	bun := t.TempDir()
 	testutil.Write(t, bun, "bun.lock", "")
-	findings, err = Run(t.Context(), bun)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, bun)
 	f, ok = findingNamed(findings, "bun-no-audit")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("findings = %v", checkNames(findings)))
 	qt.Check(t, qt.IsTrue(f.Warn))
@@ -231,8 +239,7 @@ func TestCIAuditInputsArePerActionAndRepoWide(t *testing.T) {
 		"      - uses: Rethunk-Tech/gh-actions/setup-rust@v1.16",
 	}, "\n")+"\n")
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	py, ok := findingNamed(findings, "ci-python-audit-off")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("bun run-audit covered python: %v", checkNames(findings)))
 	qt.Check(t, qt.IsTrue(py.Warn))
@@ -244,8 +251,7 @@ func TestCIAuditInputsArePerActionAndRepoWide(t *testing.T) {
 
 	testutil.Write(t, dir, ".github/workflows/nightly.yml",
 		"jobs:\n  b:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-python@v1.16\n        with:\n          run-audit: \"true\"\n      - uses: Rethunk-Tech/gh-actions/setup-rust@v1.16\n        with:\n          run-clippy: \"true\"\n")
-	findings, err = Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "ci-python-audit-off")), qt.Commentf("%v", checkNames(findings)))
 	qt.Check(t, qt.IsFalse(reported(findings, "ci-clippy-off")), qt.Commentf("%v", checkNames(findings)))
 }
@@ -255,8 +261,7 @@ func TestWorkflowGapsAreReported(t *testing.T) {
 	dir := t.TempDir()
 	testutil.BunWorkflow(t, dir)
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	for _, want := range []string{
 		"corepack-with-setup-bun",
 		"npx-in-bun-workspace",
@@ -279,8 +284,7 @@ func TestFinalGateIsOnlyAskedOfPullRequestWorkflows(t *testing.T) {
 	} {
 		dir := t.TempDir()
 		testutil.Write(t, dir, ".github/workflows/w.yml", trigger+matrix)
-		findings, err := Run(t.Context(), dir)
-		qt.Assert(t, qt.IsNil(err))
+		findings := runDoctor(t, dir)
 		qt.Check(t, qt.Equals(reported(findings, "ci-no-final-gate"), want),
 			qt.Commentf("trigger %q: %v", trigger, checkNames(findings)))
 	}
@@ -298,10 +302,8 @@ func TestWorkflowGapsAreJudgedFromTheRepositoryRoot(t *testing.T) {
 	member := filepath.Join(repo, "packages", "web")
 	testutil.Write(t, member, "package.json", `{"name":"web"}`)
 
-	fromRoot, err := Run(t.Context(), repo)
-	qt.Assert(t, qt.IsNil(err))
-	fromMember, err := Run(t.Context(), member)
-	qt.Assert(t, qt.IsNil(err))
+	fromRoot := runDoctor(t, repo)
+	fromMember := runDoctor(t, member)
 
 	for _, want := range []string{
 		"corepack-with-setup-bun",
@@ -335,8 +337,7 @@ func TestUnresolvedTargetIsTheNewestTagTheRepositoryPins(t *testing.T) {
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-bun@v1.2\n")
 	testutil.Write(t, repo, ".github/workflows/release.yml",
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-bun@0123456789abcdef0123456789abcdef01234567 # v1.5\n")
-	findings, err := Run(t.Context(), repo)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, repo)
 	f, ok := findingNamed(findings, "actions-stale-ref")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("v1.2 beside a v1.5 pin not reported: %v", checkNames(findings)))
 	qt.Check(t, qt.StringContains(f.Fix, "v1.5"))
@@ -350,8 +351,7 @@ func TestStaleActionRefIsReportedButNewerIsNot(t *testing.T) {
 	testutil.Write(t, older, "package.json", `{"name":"demo"}`)
 	testutil.Write(t, older, ".github/workflows/ci.yml",
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-bun@v1.2\n")
-	findings, err := Run(t.Context(), older)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, older)
 	qt.Check(t, qt.IsTrue(reported(findings, "actions-stale-ref")), qt.Commentf("v1.2 not reported as behind %s: %v", testKnownGood, checkNames(findings)))
 
 	// A pin newer than this build knows about must not be flagged -- the
@@ -367,8 +367,7 @@ func TestStaleActionRefIsReportedButNewerIsNot(t *testing.T) {
 			"      - uses: Rethunk-Tech/gh-actions/setup-bun@v9.9\n"+
 			"      - uses: Rethunk-Tech/gh-actions/setup-go@3d3c42e5aac5ba805825da76410c181273ba90b1\n"+
 			"      - uses: Rethunk-Tech/gh-actions/setup-node@v1\n")
-	findings, err = Run(t.Context(), newer)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, newer)
 	qt.Check(t, qt.IsFalse(reported(findings, "actions-stale-ref")), qt.Commentf("v9.9 wrongly reported as stale: %v", checkNames(findings)))
 }
 
@@ -382,8 +381,7 @@ func TestActionRefStopsAtATrailingComment(t *testing.T) {
 	testutil.Write(t, dir, ".github/workflows/ci.yml",
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.2  # pinned deliberately\n")
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	f, ok := findingNamed(findings, "actions-stale-ref")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("commented v1.2 pin not judged: %v", checkNames(findings)))
 	qt.Check(t, qt.IsFalse(strings.Contains(f.What, "#")),
@@ -398,16 +396,7 @@ func TestShaPinnedRefIsJudgedByItsVersionComment(t *testing.T) {
 	isolatePath(t)
 
 	const sha = "e04e0afa3e00c59e33030fdbc7df29c15000357b"
-	judge := func(ref string) []Finding {
-		t.Helper()
-		dir := t.TempDir()
-		testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
-		testutil.Write(t, dir, ".github/workflows/ci.yml",
-			"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@"+ref+"\n")
-		findings, err := Run(t.Context(), dir)
-		qt.Assert(t, qt.IsNil(err))
-		return findings
-	}
+	judge := func(ref string) []Finding { return judgeSetupGo(t, ref) }
 
 	behind := judge(sha + " # v1.2")
 	f, ok := findingNamed(behind, "actions-stale-ref")
@@ -434,14 +423,12 @@ func TestSupersededToolingFlagsOnlyTheStraggler(t *testing.T) {
 
 	straggler := t.TempDir()
 	testutil.Write(t, straggler, "package.json", `{"scripts":{"lint":"eslint ."}}`)
-	findings, err := Run(t.Context(), straggler)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, straggler)
 	qt.Check(t, qt.IsTrue(reported(findings, "superseded-tooling")), qt.Commentf("eslint-only project not flagged: %v", checkNames(findings)))
 
 	migrated := t.TempDir()
 	testutil.Write(t, migrated, "package.json", `{"scripts":{"lint":"biome check ."}}`)
-	findings, err = Run(t.Context(), migrated)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, migrated)
 	qt.Check(t, qt.IsFalse(reported(findings, "superseded-tooling")), qt.Commentf("biome project wrongly flagged: %v", checkNames(findings)))
 }
 
@@ -455,8 +442,7 @@ func TestARepositoryWithNoCIIsReported(t *testing.T) {
 	testutil.Write(t, repo, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
 
-	findings, err := Run(t.Context(), repo)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, repo)
 	f, ok := findingNamed(findings, "no-ci")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("findings = %v, want no-ci", checkNames(findings)))
 	qt.Check(t, qt.IsTrue(f.Warn),
@@ -470,15 +456,13 @@ func TestARepositoryWithNoCIIsReported(t *testing.T) {
 	member := filepath.Join(repo, "packages", "web")
 	testutil.Write(t, member, "package.json", `{"name":"web"}`)
 	testutil.Write(t, repo, ".github/workflows/ci.yml", "jobs: {}\n")
-	findings, err = Run(t.Context(), member)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, member)
 	qt.Check(t, qt.IsFalse(reported(findings, "no-ci")), qt.Commentf("a workspace member was reported as having no CI: %v", checkNames(findings)))
 
 	// A directory that merely holds a manifest is not a project missing CI.
 	loose := t.TempDir()
 	testutil.Write(t, loose, "go.mod", "module loose\n\ngo 1.26\n")
-	findings, err = Run(t.Context(), loose)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, loose)
 	qt.Check(t, qt.IsFalse(reported(findings, "no-ci")), qt.Commentf("a non-repository was reported as having no CI: %v", checkNames(findings)))
 
 	// Nothing to run means nothing to run in CI. A Makefile whose targets are
@@ -487,8 +471,7 @@ func TestARepositoryWithNoCIIsReported(t *testing.T) {
 	docs := t.TempDir()
 	testutil.Write(t, docs, ".git/HEAD", "ref: refs/heads/main\n")
 	testutil.Write(t, docs, "Makefile", "pdfs:\n\tpandoc x.md -o x.pdf\n")
-	findings, err = Run(t.Context(), docs)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, docs)
 	qt.Check(t, qt.IsFalse(reported(findings, "no-ci")),
 		qt.Commentf("a document repository was told to add CI: %v", checkNames(findings)))
 
@@ -496,8 +479,7 @@ func TestARepositoryWithNoCIIsReported(t *testing.T) {
 	oneGate := t.TempDir()
 	testutil.Write(t, oneGate, ".git/HEAD", "ref: refs/heads/main\n")
 	testutil.Write(t, oneGate, "Makefile", "lint:\n\tmarkdownlint .\n")
-	findings, err = Run(t.Context(), oneGate)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, oneGate)
 	qt.Check(t, qt.IsTrue(reported(findings, "no-ci")),
 		qt.Commentf("a repository with a lint gate and no CI was not reported: %v", checkNames(findings)))
 
@@ -507,8 +489,7 @@ func TestARepositoryWithNoCIIsReported(t *testing.T) {
 		testutil.Write(t, azure, ".git/HEAD", "ref: refs/heads/main\n")
 		testutil.Write(t, azure, "Makefile", "lint:\n\tmarkdownlint .\n")
 		testutil.Write(t, azure, ci, "trigger: [main]\n")
-		findings, err = Run(t.Context(), azure)
-		qt.Assert(t, qt.IsNil(err))
+		findings = runDoctor(t, azure)
 		qt.Check(t, qt.IsFalse(reported(findings, "no-ci")),
 			qt.Commentf("%s was not counted as CI: %v", ci, checkNames(findings)))
 	}
@@ -520,16 +501,7 @@ func TestARepositoryWithNoCIIsReported(t *testing.T) {
 func TestAbbreviatedShaPinIsJudgedByItsVersionComment(t *testing.T) {
 	isolatePath(t)
 
-	judge := func(ref string) []Finding {
-		t.Helper()
-		dir := t.TempDir()
-		testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
-		testutil.Write(t, dir, ".github/workflows/ci.yml",
-			"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@"+ref+"\n")
-		findings, err := Run(t.Context(), dir)
-		qt.Assert(t, qt.IsNil(err))
-		return findings
-	}
+	judge := func(ref string) []Finding { return judgeSetupGo(t, ref) }
 
 	behind := judge("a1b2c3d # v1.7")
 	f, ok := findingNamed(behind, "actions-stale-ref")
@@ -563,8 +535,7 @@ func TestFindingsShareOneBase(t *testing.T) {
 	member := filepath.Join(repo, "packages", "web")
 	testutil.Write(t, member, "package.json", `{"scripts":{"lint":"eslint ."}}`)
 
-	findings, err := Run(t.Context(), member)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, member)
 
 	pkg, ok := findingNamed(findings, "superseded-tooling")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("findings = %v", checkNames(findings)))
@@ -627,8 +598,7 @@ func TestNextBuildAndTypecheckRaceIsReported(t *testing.T) {
 func TestNextRaceIsSilentOnceTheOrderIsDeclared(t *testing.T) {
 	isolatePath(t)
 	dir := nextProject(t, "[gates.build]\nserial = true\n\n[gates.typecheck]\nserial = true\n")
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "next-build-typecheck-race")),
 		qt.Commentf("findings = %v", findings))
 }
@@ -641,8 +611,7 @@ func TestNextRaceIgnoresADependencyMerelyNamedLikeNext(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	testutil.Write(t, dir, "package.json",
 		`{"dependencies":{"next-themes":"1.0.0"},"scripts":{"build":"vite build","typecheck":"tsc --noEmit"}}`)
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "next-build-typecheck-race")),
 		qt.Commentf("findings = %v", findings))
 }
@@ -659,8 +628,7 @@ func TestNoCIReadsConfiguredGatesToo(t *testing.T) {
 	testutil.Write(t, dir, "README.md", "# docs\n")
 	testutil.Write(t, dir, ".gate.toml", "[gates.doc-audit]\nrun = \"make check\"\n")
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsTrue(reported(findings, "no-ci")), qt.Commentf("findings = %v", findings))
 }
 
@@ -676,8 +644,7 @@ func TestNoCIStaysSilentWithNothingToRun(t *testing.T) {
 	// produces nothing.
 	testutil.Write(t, dir, ".gate.toml", "[gates.test]\nserial = true\n")
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "no-ci")), qt.Commentf("findings = %v", findings))
 }
 
@@ -690,8 +657,7 @@ func TestNpxInPackageScriptsIsReported(t *testing.T) {
 	testutil.Write(t, dir, "bun.lock", "")
 	testutil.Write(t, dir, "package.json", `{"scripts":{"typecheck":"npx tsc --noEmit"}}`)
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	f, ok := findingNamed(findings, "npx-in-bun-workspace")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("findings = %v", checkNames(findings)))
 	qt.Check(t, qt.Equals(f.Where, "package.json"), qt.Commentf("finding = %+v", f))
@@ -707,15 +673,13 @@ func TestNpxInPackageScriptsFiresOnlyOnInvocations(t *testing.T) {
 	testutil.Write(t, prose, "bun.lock", "")
 	testutil.Write(t, prose, "package.json",
 		`{"description":"run it with npx foo","scripts":{"test":"vitest run"}}`)
-	findings, err := Run(t.Context(), prose)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, prose)
 	qt.Check(t, qt.IsFalse(reported(findings, "npx-in-bun-workspace")),
 		qt.Commentf("prose was read as an invocation: %v", checkNames(findings)))
 
 	plain := t.TempDir()
 	testutil.Write(t, plain, "package.json", `{"scripts":{"typecheck":"npx tsc --noEmit"}}`)
-	findings, err = Run(t.Context(), plain)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, plain)
 	qt.Check(t, qt.IsFalse(reported(findings, "npx-in-bun-workspace")),
 		qt.Commentf("an npx outside a bun workspace was flagged: %v", checkNames(findings)))
 }
@@ -730,16 +694,14 @@ func TestStaleResultIsAFindingAndAFreshOneIsNot(t *testing.T) {
 	state := result.ReadTree(t.Context(), dir)
 	qt.Assert(t, qt.IsTrue(state.OK))
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "result-not-fresh")),
 		qt.Commentf("a missing record was flagged: %v", checkNames(findings)))
 
 	stale := resultRecord(state)
 	stale["head"] = "0000000000000000000000000000000000000000"
 	writeFixtureRecord(t, dir, stale)
-	findings, err = Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, dir)
 	f, ok := findingNamed(findings, "result-not-fresh")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("findings = %v", checkNames(findings)))
 	qt.Check(t, qt.IsFalse(f.Warn))
@@ -749,22 +711,19 @@ func TestStaleResultIsAFindingAndAFreshOneIsNot(t *testing.T) {
 	partial := resultRecord(state)
 	partial["partial"] = true
 	writeFixtureRecord(t, dir, partial)
-	findings, err = Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, dir)
 	qt.Check(t, qt.IsTrue(reported(findings, "result-not-fresh")),
 		qt.Commentf("a partial record was quiet: %v", checkNames(findings)))
 
 	failed := resultRecord(state)
 	failed["exit"] = 2
 	writeFixtureRecord(t, dir, failed)
-	findings, err = Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, dir)
 	qt.Check(t, qt.IsTrue(reported(findings, "result-not-fresh")),
 		qt.Commentf("a failed record was quiet: %v", checkNames(findings)))
 
 	writeFixtureRecord(t, dir, resultRecord(state))
-	findings, err = Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "result-not-fresh")),
 		qt.Commentf("a fresh record was flagged: %v", checkNames(findings)))
 
@@ -773,16 +732,14 @@ func TestStaleResultIsAFindingAndAFreshOneIsNot(t *testing.T) {
 	carried["head"] = "0000000000000000000000000000000000000000"
 	carried["tree"] = result.TreeID(t.Context(), dir, false)
 	writeFixtureRecord(t, dir, carried)
-	findings, err = Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "result-not-fresh")),
 		qt.Commentf("a record carried to this commit was flagged: %v", checkNames(findings)))
 
 	old := resultRecord(state)
 	old["schema"] = 2
 	writeFixtureRecord(t, dir, old)
-	findings, err = Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, dir)
 	qt.Check(t, qt.IsTrue(reported(findings, "result-not-fresh")),
 		qt.Commentf("a leftover schema-2 record was quiet: %v", checkNames(findings)))
 }
@@ -876,8 +833,7 @@ func TestCIInputGapsNeedAProjectToAct(t *testing.T) {
 	isolatePath(t)
 	bare := t.TempDir()
 	testutil.Write(t, bare, ".github/workflows/release.yml", workflow)
-	findings, err := Run(t.Context(), bare)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, bare)
 	for _, c := range checks {
 		qt.Check(t, qt.IsFalse(reported(findings, c)), qt.Commentf("%s with no project: %v", c, checkNames(findings)))
 	}
@@ -887,8 +843,7 @@ func TestCIInputGapsNeedAProjectToAct(t *testing.T) {
 	testutil.Write(t, sub, "tools/pyproject.toml", "[project]\nname = \"demo\"\nversion = \"0\"\n")
 	testutil.Write(t, sub, ".github/workflows/ci.yml",
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-python@v1.16\n        with:\n          working-directory: tools\n")
-	findings, err = Run(t.Context(), sub)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, sub)
 	qt.Check(t, qt.IsTrue(reported(findings, "ci-python-audit-off")), qt.Commentf("%v", checkNames(findings)))
 
 	full := t.TempDir()
@@ -897,8 +852,7 @@ func TestCIInputGapsNeedAProjectToAct(t *testing.T) {
 	testutil.Write(t, full, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, full, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.0.0\"\nedition = \"2021\"\n")
 	testutil.Write(t, full, ".github/workflows/ci.yml", workflow)
-	findings, err = Run(t.Context(), full)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, full)
 	for _, c := range checks {
 		qt.Check(t, qt.IsTrue(reported(findings, c)), qt.Commentf("%s missing with a project: %v", c, checkNames(findings)))
 	}
@@ -927,8 +881,7 @@ func TestGateTomlDeclaringOtherRolesDoesNotHideConventionGates(t *testing.T) {
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, dir, ".gate.toml", "[gates.vuln]\nrun = \"govulncheck ./...\"\n")
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "go-test-no-race")), qt.Commentf("findings = %v", checkNames(findings)))
 	qt.Check(t, qt.IsFalse(reported(findings, "go-no-govulncheck")), qt.Commentf("findings = %v", checkNames(findings)))
 }
@@ -941,8 +894,7 @@ func TestBareMajorTagIsAFloatingRef(t *testing.T) {
 	testutil.Write(t, dir, ".github/workflows/ci.yml",
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1\n")
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsTrue(reported(findings, "actions-floating-ref")), qt.Commentf("findings = %v", checkNames(findings)))
 }
 
@@ -965,8 +917,7 @@ func TestStaleRefIsOneFindingPerFileAndRef(t *testing.T) {
 	}
 	// Three uses of one ref.
 	qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte(body+use+"\n"+use+"\n"), 0o600)))
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	var stale []Finding
 	for _, f := range findings {
 		if f.Check == "actions-stale-ref" {
@@ -983,15 +934,13 @@ func TestCorepackBesideSetupBunIsFlaggedOnlyForBunProjects(t *testing.T) {
 	isolatePath(t)
 	bun := t.TempDir()
 	testutil.BunWorkflow(t, bun)
-	findings, err := Run(t.Context(), bun)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, bun)
 	qt.Check(t, qt.IsTrue(reported(findings, "corepack-with-setup-bun")))
 
 	yarn := t.TempDir()
 	testutil.BunWorkflow(t, yarn)
 	testutil.Write(t, yarn, "package.json", `{"name":"demo","packageManager":"yarn@4.1.0"}`)
-	findings, err = Run(t.Context(), yarn)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, yarn)
 	qt.Check(t, qt.IsFalse(reported(findings, "corepack-with-setup-bun")), qt.Commentf("%v", checkNames(findings)))
 
 	qt.Check(t, qt.IsFalse(corepackFightsBun("jobs:\n  a:\n    steps:\n      - uses: x/setup-bun@v1\n  b:\n    steps:\n      - run: corepack enable\n")))
@@ -1013,8 +962,7 @@ func TestClippyOffCountsADirectStepAndPrefersTheGatingWorkflow(t *testing.T) {
 	testutil.Write(t, dir, ".github/workflows/audit.yml", "on:\n  schedule:\n    - cron: '0 0 * * 1'\n"+rust)
 	testutil.Write(t, dir, ".github/workflows/ci.yml", "on:\n  push:\n"+rust)
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	var got Finding
 	for _, f := range findings {
 		if f.Check == "ci-clippy-off" {
@@ -1024,8 +972,7 @@ func TestClippyOffCountsADirectStepAndPrefersTheGatingWorkflow(t *testing.T) {
 	qt.Assert(t, qt.StringContains(got.Where, "ci.yml"), qt.Commentf("%v", checkNames(findings)))
 
 	testutil.Write(t, dir, ".github/workflows/ci.yml", "on:\n  push:\n"+rust+"      - run: cargo clippy --locked -- -D warnings\n")
-	findings, err = Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings = runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "ci-clippy-off")), qt.Commentf("%v", checkNames(findings)))
 }
 
@@ -1038,8 +985,7 @@ func TestAWorkflowsDirectoryWithoutYAMLIsNoCI(t *testing.T) {
 	testutil.Write(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
 	testutil.Write(t, repo, ".github/workflows/.gitkeep", "")
 
-	findings, err := Run(t.Context(), repo)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, repo)
 	qt.Check(t, qt.IsTrue(reported(findings, "no-ci")), qt.Commentf("findings = %v", checkNames(findings)))
 }
 
@@ -1056,8 +1002,7 @@ func TestMatrixPullRequestWorkflowWithAnAggregatingJobHasNoFinalGateFinding(t *t
 	dir := t.TempDir()
 	testutil.Write(t, dir, ".github/workflows/w.yml",
 		"on:\n  pull_request:\njobs:\n  build:\n    strategy:\n      matrix:\n        os: [a, b]\n    steps: []\n  done:\n    if: always()\n    needs: build\n    steps: []\n")
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "ci-no-final-gate")), qt.Commentf("%v", checkNames(findings)))
 }
 
@@ -1103,8 +1048,7 @@ func TestPnpxAndCommentedNpxAreNotReported(t *testing.T) {
 	testutil.Write(t, dir, "package.json", `{"scripts":{"gen":"pnpx prisma generate"}}`)
 	testutil.Write(t, dir, ".github/workflows/ci.yml", "# bunx only: npx strands a lockfile\njobs:\n  a:\n    steps:\n      - run: pnpx prisma generate\n")
 
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "npx-in-bun-workspace")), qt.Commentf("findings = %v", checkNames(findings)))
 }
 
@@ -1117,8 +1061,7 @@ func TestCommentedActionRefIsNotAUse(t *testing.T) {
 			"      # - uses: Rethunk-Tech/gh-actions/setup-bun@v1\n"+
 			"      - name: Rethunk-Tech/gh-actions/setup-bun@v1 uses: x\n"+
 			"      - uses: Rethunk-Tech/gh-actions/setup-bun@3d3c42e5aac5ba805825da76410c181273ba90b1 # v9.9\n")
-	findings, err := Run(t.Context(), dir)
-	qt.Assert(t, qt.IsNil(err))
+	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "actions-floating-ref")), qt.Commentf("%v", checkNames(findings)))
 	body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
 	qt.Assert(t, qt.IsNil(err))
