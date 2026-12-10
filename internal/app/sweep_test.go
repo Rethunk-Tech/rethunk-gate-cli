@@ -123,11 +123,11 @@ func TestAnInterruptedRunsTempDirIsRemoved(t *testing.T) {
 // a run in flight, whatever its age says.
 func TestSweepRemovesADeadRunsTempDirAndKeepsALiveOne(t *testing.T) {
 	base := t.TempDir()
-	dead := filepath.Join(base, runTempPrefix+strconv.FormatInt(int64(deadPID(t)), 36)+"-orphan")
-	live := filepath.Join(base, runTempPrefix+strconv.FormatInt(int64(os.Getpid()), 36)+"-running")
+	dead := filepath.Join(base, runTempPrefix+strconv.FormatInt(int64(deadPID(t)), 36)+"-123")
+	live := filepath.Join(base, runTempPrefix+strconv.FormatInt(int64(os.Getpid()), 36)+"-124")
 	// A dead pid's directory inside the hour is left alone: another core's
 	// sweep may be looking at a pid that has not been reaped yet.
-	recent := filepath.Join(base, runTempPrefix+strconv.FormatInt(int64(deadPID(t)), 36)+"-recent")
+	recent := filepath.Join(base, runTempPrefix+strconv.FormatInt(int64(deadPID(t)), 36)+"-125")
 	staleBuild := filepath.Join(base, goBuildPrefix+"12345")
 	freshBuild := filepath.Join(base, goBuildPrefix+"67890")
 	for _, dir := range []string{dead, live, recent, staleBuild, freshBuild} {
@@ -224,8 +224,8 @@ func TestSweepPrunesResultsAndLocksOnceThenPaces(t *testing.T) {
 // is older than an hour.
 func TestSweepRemovesStaleIsolatedHomes(t *testing.T) {
 	base := t.TempDir()
-	stale := filepath.Join(base, isolatedHomePrefix+"stale")
-	fresh := filepath.Join(base, isolatedHomePrefix+"fresh")
+	stale := filepath.Join(base, isolatedHomePrefix+strconv.FormatInt(int64(deadPID(t)), 36)+"-1")
+	fresh := filepath.Join(base, isolatedHomePrefix+strconv.FormatInt(int64(deadPID(t)), 36)+"-2")
 	other := filepath.Join(base, "keep")
 	for _, dir := range []string{stale, fresh, other} {
 		qt.Assert(t, qt.IsNil(os.Mkdir(dir, 0o700)))
@@ -242,7 +242,7 @@ func TestSweepRemovesStaleIsolatedHomes(t *testing.T) {
 // A home named for a live pid belongs to a run still going, however old.
 func TestSweepKeepsOldHomeOfLivePid(t *testing.T) {
 	base := t.TempDir()
-	live := filepath.Join(base, isolatedHomePrefix+strconv.FormatInt(int64(os.Getpid()), 36)+"-x")
+	live := filepath.Join(base, isolatedHomePrefix+strconv.FormatInt(int64(os.Getpid()), 36)+"-7")
 	qt.Assert(t, qt.IsNil(os.Mkdir(live, 0o700)))
 	aged(t, live, 2*orphanRunAge)
 
@@ -254,7 +254,7 @@ func TestSweepKeepsOldHomeOfLivePid(t *testing.T) {
 // directory without u+w, so a plain removal left every such home behind.
 func TestSweepAndRunEndRemoveReadOnlyTrees(t *testing.T) {
 	base := t.TempDir()
-	home := filepath.Join(base, isolatedHomePrefix+"stale")
+	home := filepath.Join(base, isolatedHomePrefix+strconv.FormatInt(int64(deadPID(t)), 36)+"-1")
 	mod := filepath.Join(home, "go", "pkg", "mod", "x@v1")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(mod, 0o700)))
 	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(mod, "f"), nil, 0o600)))
@@ -294,13 +294,17 @@ func TestSweepKeepsRecentGoBuildAndPidlessRunDirs(t *testing.T) {
 	base := t.TempDir()
 	recentBuild := filepath.Join(base, goBuildPrefix+"42")
 	pidless := filepath.Join(base, runTempPrefix+"notapid-x")
-	for _, dir := range []string{recentBuild, pidless} {
+	// A dead pid followed by a word is somebody's directory, not gate's.
+	named := filepath.Join(base, runTempPrefix+strconv.FormatInt(int64(deadPID(t)), 36)+"-backup")
+	for _, dir := range []string{recentBuild, pidless, named} {
 		qt.Assert(t, qt.IsNil(os.Mkdir(dir, 0o700)))
 	}
 	aged(t, recentBuild, 2*time.Hour)
 	aged(t, pidless, orphanRunAge+time.Minute)
+	aged(t, named, orphanRunAge+time.Minute)
 	runs, builds := sweepTemp(base)
 	qt.Check(t, qt.Equals(runs+builds, 0))
 	qt.Check(t, qt.IsTrue(exists(recentBuild)))
 	qt.Check(t, qt.IsTrue(exists(pidless)))
+	qt.Check(t, qt.IsTrue(exists(named)))
 }

@@ -198,14 +198,15 @@ func isGoWorkDir(name string) bool {
 	return ok && strings.TrimLeft(rest, "0123456789") == ""
 }
 
-// pidFromName reads the pid out of a <prefix><base-36 pid>-<random> name.
+// pidFromName reads the pid out of the <prefix><base-36 pid>-<decimal digits>
+// name os.MkdirTemp makes; any other name is somebody else's directory.
 func pidFromName(name, prefix string) (int, bool) {
 	rest, ok := strings.CutPrefix(name, prefix)
 	if !ok {
 		return 0, false
 	}
-	num, _, ok := strings.Cut(rest, "-")
-	if !ok {
+	num, suffix, ok := strings.Cut(rest, "-")
+	if !ok || suffix == "" || strings.TrimLeft(suffix, "0123456789") != "" {
 		return 0, false
 	}
 	pid, err := strconv.ParseInt(num, 36, 32)
