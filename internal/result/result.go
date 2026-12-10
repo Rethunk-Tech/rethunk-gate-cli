@@ -104,9 +104,13 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 	// Writes land in a throwaway object directory that reads fall through
 	// from to the real one, so no untracked file enters the repository's
 	// database.
+	scratch := filepath.Join(dir, "objects")
+	if os.Mkdir(scratch, 0o700) != nil {
+		return ""
+	}
 	withIndex := []string{
 		"GIT_INDEX_FILE=" + tmp,
-		"GIT_OBJECT_DIRECTORY=" + filepath.Join(dir, "objects"),
+		"GIT_OBJECT_DIRECTORY=" + scratch,
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + objects,
 	}
 	if _, ok := git(withIndex, append(add, "add", "-A", "--", ":/")...); !ok {
