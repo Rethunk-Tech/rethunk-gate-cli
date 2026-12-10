@@ -100,7 +100,7 @@ func knownGood(cacheDir, today, provenPath string, fetch allowed.Fetcher) (tag, 
 		for _, f := range old {
 			_ = os.Remove(f)
 		}
-		_ = os.WriteFile(cache, data, 0o600)
+		_ = stored.WriteAtomic(cache, ".cache-", data)
 	}
 	return tag, commit.SHA, nil
 }

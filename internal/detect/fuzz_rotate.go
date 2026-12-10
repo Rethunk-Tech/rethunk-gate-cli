@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
 // fuzzStartup is what a target costs beyond its -fuzztime until a run has
@@ -57,7 +59,7 @@ func LoadFuzzState(path string) map[string]FuzzStat {
 		for _, k := range slices.Sorted(maps.Keys(got)) {
 			fmt.Fprintf(&b, "%s\t%d\t%d\n", k, got[k].At, got[k].Cost.Milliseconds())
 		}
-		_ = os.WriteFile(path, []byte(b.String()), 0o600)
+		_ = stored.WriteAtomic(path, ".fuzz-", []byte(b.String()))
 	}
 	return got
 }

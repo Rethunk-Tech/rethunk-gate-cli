@@ -14,6 +14,7 @@ import (
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/doctor"
+	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
 // Settings is what the two settings endpoints return, merged.
@@ -104,7 +105,7 @@ func scan(root, path string) ([]Use, error) {
 	blockIndent := -1 // indent of the key whose block scalar we are inside
 	for n := 1; sc.Scan(); n++ {
 		line := sc.Text()
-		indent := len(line) - len(strings.TrimLeft(line, " "))
+		indent := detect.Indent(line)
 		if blockIndent >= 0 {
 			if strings.TrimSpace(line) == "" || indent > blockIndent {
 				continue
@@ -246,7 +247,7 @@ func Load(repo, cacheDir, today string, fetch Fetcher) (Settings, error) {
 		}
 	}
 	if data, err := json.Marshal(s); err == nil && os.MkdirAll(cacheDir, 0o750) == nil {
-		_ = os.WriteFile(cache, data, 0o600)
+		_ = stored.WriteAtomic(cache, ".cache-", data)
 	}
 	return s, nil
 }
