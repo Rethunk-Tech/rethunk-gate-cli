@@ -509,6 +509,19 @@ func TestPartialPassKeepsAFreshFullPassRecord(t *testing.T) {
 	qt.Check(t, qt.Equals(code, Success))
 }
 
+// A .env that links to a file above its directory (a monorepo package sharing
+// one) is still part of the fingerprint.
+func TestDotenvFilesHashesALinkLeavingItsDirectory(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	pkg := filepath.Join(root, "pkg")
+	testutil.Write(t, root, "shared.env", "A=1\n")
+	testutil.Write(t, pkg, "keep", "x")
+	qt.Assert(t, qt.IsNil(os.Symlink("../shared.env", filepath.Join(pkg, ".env"))))
+	got := dotenvFiles(testCtx(t), []gateSpec{{dir: pkg}}, root)
+	qt.Check(t, qt.HasLen(got, 1))
+}
+
 // A carry that read the record before a newer run saved must not overwrite it.
 func TestCarryRecordSkipsTheWriteWhenANewerRunSaved(t *testing.T) {
 	t.Parallel()

@@ -502,22 +502,40 @@ func dotenvFiles(ctx context.Context, gates []gateSpec, root string) map[string]
 	}
 	out := map[string]string{}
 	for path := range paths {
-		dir, err := os.OpenRoot(filepath.Dir(path))
+		// A link leaving its directory fails inside the root, so it is
+		// resolved first and its target opened in the target's own directory.
+		target, err := filepath.EvalSymlinks(path)
 		if err != nil {
 			continue
 		}
-		name := filepath.Base(path)
-		if info, err := dir.Stat(name); err == nil && info.Mode().IsRegular() {
-			if f, err := dir.Open(name); err == nil {
-				h := sha256.New()
-				_, _ = io.Copy(h, io.LimitReader(f, dotenvLimit))
-				_ = f.Close()
-				out[path] = hex.EncodeToString(h.Sum(nil))
-			}
+		if sum, ok := hashRegularFile(target); ok {
+			out[path] = sum
 		}
-		_ = dir.Close()
 	}
 	return out
+}
+
+// hashRegularFile hashes the head of a regular file, opened inside its own
+// directory so the name cannot be swapped for a FIFO mid-read.
+func hashRegularFile(path string) (string, bool) {
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return "", false
+	}
+	defer func() { _ = dir.Close() }()
+	name := filepath.Base(path)
+	info, err := dir.Stat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	f, err := dir.Open(name)
+	if err != nil {
+		return "", false
+	}
+	h := sha256.New()
+	_, _ = io.Copy(h, io.LimitReader(f, dotenvLimit))
+	_ = f.Close()
+	return hex.EncodeToString(h.Sum(nil)), true
 }
 
 // manifestToolchains are the programs a project's manifests say it builds
