@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
@@ -159,7 +160,8 @@ func announceMemoryCap(stderr io.Writer, opts options) {
 // caller made: the default would repeat it on every run under a small cap.
 func enclosingLowerNote(size string) string {
 	limit, capped := cgroupLimit()
-	want, ok := parseSizeBytes(size)
+	want, err := config.ParseSizeBytes(size)
+	ok := err == nil
 	if !capped || !ok || limit == 0 || want == limit {
 		return ""
 	}
@@ -182,7 +184,8 @@ func shouldScopeRun(size string, explicit bool, e env.Env) bool {
 	if !capped {
 		return true
 	}
-	want, ok := parseSizeBytes(size)
+	want, err := config.ParseSizeBytes(size)
+	ok := err == nil
 	return explicit && ok && limit > 0 && want < limit
 }
 
@@ -339,18 +342,7 @@ func writeOOMNote(stderr io.Writer, opts options) {
 
 var sizeUnits = "KMGTPE"
 
-// parseSizeBytes reads a ParseMemory size as systemd does: 1024-based.
-func parseSizeBytes(size string) (uint64, bool) {
-	mult := uint64(1)
-	if i := strings.IndexByte(sizeUnits, size[len(size)-1]); i >= 0 {
-		mult <<= 10 * (i + 1)
-		size = size[:len(size)-1]
-	}
-	n, err := strconv.ParseUint(size, 10, 64)
-	return n * mult, err == nil
-}
-
-// formatSize is parseSizeBytes inverted, in the largest unit that divides n.
+// formatSize is config.ParseSizeBytes inverted, in the largest unit that divides n.
 func formatSize(n uint64) string {
 	unit := ""
 	for i := len(sizeUnits) - 1; i >= 0; i-- {

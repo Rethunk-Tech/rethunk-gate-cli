@@ -250,11 +250,20 @@ const maxMemoryBytes = 4 << 60
 // P or E suffix. systemd rejects `g`, `GiB` and `GB`, so they are refused here
 // rather than failing the run later.
 func ParseMemory(value string) (string, error) {
+	if _, err := ParseSizeBytes(value); err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
+// ParseSizeBytes is the byte count of a size ParseMemory accepts, 1024-based
+// as systemd reads it; it is the one grammar for both.
+func ParseSizeBytes(value string) (uint64, error) {
 	if value == "0" {
-		return "0", nil
+		return 0, nil
 	}
 	if value == "" || value[0] < '1' || value[0] > '9' {
-		return "", fmt.Errorf("wants a size like 24G or 0, got %q", value)
+		return 0, fmt.Errorf("wants a size like 24G or 0, got %q", value)
 	}
 	i := 1
 	for i < len(value) && value[i] >= '0' && value[i] <= '9' {
@@ -262,31 +271,20 @@ func ParseMemory(value string) (string, error) {
 	}
 	shift := uint(0)
 	if i < len(value) {
-		switch value[i:] {
-		case "K":
-			shift = 10
-		case "M":
-			shift = 20
-		case "G":
-			shift = 30
-		case "T":
-			shift = 40
-		case "P":
-			shift = 50
-		case "E":
-			shift = 60
-		default:
-			return "", fmt.Errorf("wants a size like 24G or 0, got %q", value)
+		unit := strings.Index("KMGTPE", value[i:])
+		if len(value[i:]) != 1 || unit < 0 {
+			return 0, fmt.Errorf("wants a size like 24G or 0, got %q", value)
 		}
+		shift = 10 * uint(unit+1)
 	}
 	// The kernel reads a ceiling of 2^63 bytes or more back as "max", which
 	// makes the re-exec under systemd-run look uncapped and loop; systemd
 	// itself refuses 16E.
 	n, err := strconv.ParseUint(value[:i], 10, 64)
 	if err != nil || n > maxMemoryBytes>>shift {
-		return "", fmt.Errorf("wants a size like 24G or 0, got %q", value)
+		return 0, fmt.Errorf("wants a size like 24G or 0, got %q", value)
 	}
-	return value, nil
+	return n << shift, nil
 }
 
 // Load reads the user-level config, then the project's, layering the nearer

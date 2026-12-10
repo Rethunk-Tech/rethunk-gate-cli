@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
@@ -306,8 +307,8 @@ func TestScopeRunSkipsAUnitsProcess(t *testing.T) {
 func TestSizeRoundTrip(t *testing.T) {
 	t.Parallel()
 	for _, s := range []string{"1", "1024", "512M", "24G", "1T", "3K"} {
-		n, ok := parseSizeBytes(s)
-		qt.Assert(t, qt.IsTrue(ok))
+		n, err := config.ParseSizeBytes(s)
+		qt.Assert(t, qt.IsNil(err))
 		qt.Check(t, qt.Equals(formatSize(n), func() string {
 			if s == "1024" {
 				return "1K"
