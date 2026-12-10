@@ -904,6 +904,12 @@ func (st *runState) fullSet(ctx context.Context, dir string, named bool) {
 	if _, ok := full.dropE2E(project, io.Discard); !ok {
 		return
 	}
+	for i := range full.opts.gates {
+		if st.timeoutSet || !full.opts.gates[i].hasTimeout {
+			full.opts.gates[i].timeout = st.timeout
+		}
+	}
+	st.opts.fullGates = full.opts.gates
 	for _, g := range full.opts.gates {
 		if g.role != "" {
 			st.opts.fullRoles = append(st.opts.fullRoles, g.role)
