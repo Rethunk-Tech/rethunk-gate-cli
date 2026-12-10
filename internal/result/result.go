@@ -64,7 +64,7 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 	e := env.From(ctx)
 	git := func(extraEnv []string, args ...string) (string, bool) {
 		cmd := e.Command(ctx, "git", append([]string{"-C", root, "-c", "core.fsmonitor="}, args...)...)
-		cmd.Env = append(gitEnv(e, ""), extraEnv...)
+		cmd.Env = append(e.Git(""), extraEnv...)
 		out, err := cmd.Output()
 		return strings.TrimSpace(string(out)), err == nil
 	}
@@ -247,7 +247,7 @@ func gitReader(ctx context.Context, root, emptyTree string) gitRead {
 			"-C", root,
 			"-c", "core.fsmonitor=",
 		}, args...)...)
-		cmd.Env = gitEnv(e, emptyTree)
+		cmd.Env = e.Git(emptyTree)
 		if len(stdin) > 0 {
 			cmd.Stdin = bytes.NewReader(stdin)
 		}
@@ -283,38 +283,13 @@ func hashNoCommitRepo(ctx context.Context, root string) (string, bool) {
 func gitTree(ctx context.Context, root string) (string, bool) {
 	e := env.From(ctx)
 	cmd := e.Command(ctx, "git", "-C", root, "hash-object", "-t", "tree", "--stdin")
-	cmd.Env = gitEnv(e, "")
+	cmd.Env = e.Git("")
 	cmd.Stdin = strings.NewReader("")
 	out, err := cmd.Output()
 	if err != nil {
 		return "", false
 	}
 	return strings.TrimSpace(string(out)), true
-}
-
-// gitEnv is the environment git runs with for a tree hash. Optional locks
-// stay off so this never contends with a gate that is itself running git.
-// GIT_EXTERNAL_DIFF, GIT_PAGER, GIT_ASKPASS and GIT_DIFF_OPTS are dropped:
-// the first three name programs, and GIT_DIFF_OPTS can turn --ext-diff back
-// on. GIT_PAGER=cat is set after the drop so a pager cannot run even if
-// stdout is a tty. An inherited GIT_ATTR_SOURCE is dropped too: the caller
-// passing attrSource decides which attributes apply, and inheriting one would
-// silently read a tree other than the one this read names.
-func gitEnv(base env.Env, attrSource string) []string {
-	out := make([]string, 0, len(base)+3)
-	for _, e := range base {
-		k, _, _ := strings.Cut(e, "=")
-		switch k {
-		case "GIT_EXTERNAL_DIFF", "GIT_PAGER", "GIT_ASKPASS", "GIT_DIFF_OPTS", "GIT_ATTR_SOURCE":
-			continue
-		}
-		out = append(out, e)
-	}
-	out = append(out, "GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat")
-	if attrSource != "" {
-		out = append(out, "GIT_ATTR_SOURCE="+attrSource)
-	}
-	return out
 }
 
 // statusHash is the hex SHA-256 of four outputs concatenated, in order: raw

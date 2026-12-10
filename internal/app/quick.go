@@ -333,7 +333,7 @@ func changedFiles(ctx context.Context, root string) ([]string, error) {
 		cmd := e.Command(ctx, "git", append([]string{
 			"-C", dir, "-c", "core.fsmonitor=",
 		}, args...)...)
-		cmd.Env = append(e.Environ(), "GIT_OPTIONAL_LOCKS=0")
+		cmd.Env = e.Git("")
 		out, err := cmd.Output()
 		if err != nil {
 			return nil, gitReason(err)
