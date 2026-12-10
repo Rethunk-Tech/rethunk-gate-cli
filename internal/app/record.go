@@ -254,11 +254,12 @@ func reuseVerdict(reusable bool, why string) recordReuse {
 // the same checks narrowed to the set named: that stored record must name this
 // tree, have exited 0, carry exactly those gates, all ok, and hash to the same
 // fingerprint a run of them computes now.
-func recordReuseFor(ctx context.Context, dir string, roles []string, stderr io.Writer) (bool, string) {
+func recordReuseFor(ctx context.Context, run *runState, dir string, roles []string, stderr io.Writer) (bool, string) {
 	st := &runState{
-		opts:    options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}},
-		timeout: defaultTimeout,
-		budget:  defaultBudget,
+		opts:       options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache},
+		timeout:    run.timeout,
+		timeoutSet: run.timeoutSet,
+		budget:     defaultBudget,
 	}
 	// A bare read asks detection quietly: this report is read by tools on
 	// projects gate may not gate at all, and "no gates detected" for every
@@ -302,9 +303,10 @@ func recordReuseFor(ctx context.Context, dir string, roles []string, stderr io.W
 	// names. Then the fingerprint to trust is the whole run's, and covering
 	// the asked-for gates is what makes that pass this set's answer.
 	full := &runState{
-		opts:    options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}},
-		timeout: defaultTimeout,
-		budget:  defaultBudget,
+		opts:       options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache},
+		timeout:    run.timeout,
+		timeoutSet: run.timeoutSet,
+		budget:     defaultBudget,
 	}
 	fullProj, _, _, ok := full.detectGates(ctx, dir, nil, io.Discard)
 	if !ok {
@@ -360,9 +362,11 @@ func requestedPass(ctx context.Context, root string, opts options, roles []strin
 // runRecord prints the last result for the project at dir. The exit is 0 only
 // when that record is fresh for the current tree and the run itself exited 0.
 // A partial run is printed, then refused: head and status can match a subset.
+// run carries the parsed flags that feed the fingerprint (--timeout,
+// --force-cache), so the verdict is for the run those flags describe.
 // roles narrows the reuse verdict to a requested gate set; none means every
 // gate a bare run would judge.
-func runRecord(ctx context.Context, dir string, roles []string, asJSON bool, stdout, stderr io.Writer) Code {
+func runRecord(ctx context.Context, run *runState, dir string, roles []string, asJSON bool, stdout, stderr io.Writer) Code {
 	proj, err := detect.Detect(ctx, dir)
 	if err != nil {
 		fmt.Fprintf(stderr, "gate: cannot inspect this directory: %v\n", err)
@@ -372,7 +376,7 @@ func runRecord(ctx context.Context, dir string, roles []string, asJSON bool, std
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if asJSON {
-				reusable, why := recordReuseFor(ctx, dir, roles, stderr)
+				reusable, why := recordReuseFor(ctx, run, dir, roles, stderr)
 				if err := writeRecordView(stdout, nil, stored.State{}, false, "missing", reuseVerdict(reusable, why)); err != nil {
 					fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
 					return Fatal
@@ -388,7 +392,7 @@ func runRecord(ctx context.Context, dir string, roles []string, asJSON bool, std
 	carryRecord(ctx, env.From(ctx), &rec, state, false)
 	fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
 	if asJSON {
-		reusable, why := recordReuseFor(ctx, dir, roles, stderr)
+		reusable, why := recordReuseFor(ctx, run, dir, roles, stderr)
 		if err := writeRecordView(stdout, &rec, state, fresh, reason, reuseVerdict(reusable, why)); err != nil {
 			fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
 			return Fatal

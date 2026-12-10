@@ -937,7 +937,7 @@ func TestRecordTextWriteErrorIsFatal(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, Success))
 
 	var stderr bytes.Buffer
-	code = runRecord(testCtx(t), root, nil, false, errWriter{}, &stderr)
+	code = runRecord(testCtx(t), &runState{timeout: defaultTimeout}, root, nil, false, errWriter{}, &stderr)
 	qt.Assert(t, qt.Equals(code, Fatal), qt.Commentf("stderr = %q", stderr.String()))
 	qt.Check(t, qt.StringContains(stderr.String(), "cannot write the record"))
 }

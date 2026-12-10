@@ -16,7 +16,14 @@ import (
 // with the freshness verdict beside it.
 func recordView(t *testing.T, dir string, roles ...string) (fresh, reusable bool, reason string) {
 	t.Helper()
-	stdout, stderr, _ := runGateTest(t, append([]string{"-C", dir, "--json", "record"}, roles...)...)
+	return recordViewFlags(t, dir, nil, roles...)
+}
+
+// recordViewFlags is recordView with run flags ahead of the verb.
+func recordViewFlags(t *testing.T, dir string, flags []string, roles ...string) (fresh, reusable bool, reason string) {
+	t.Helper()
+	args := append(append([]string{"-C", dir}, flags...), "--json", "record")
+	stdout, stderr, _ := runGateTest(t, append(args, roles...)...)
 	var got struct {
 		Fresh  bool    `json:"fresh"`
 		Reason *string `json:"reason"`
@@ -55,6 +62,21 @@ func TestRecordReuseSaysYesForAFreshFullPass(t *testing.T) {
 	qt.Check(t, qt.IsTrue(fresh))
 	qt.Check(t, qt.IsTrue(reusable))
 	qt.Check(t, qt.Equals(reason, ""))
+}
+
+// The fingerprint hashes --timeout, so the verdict is for the run the flags
+// describe: a pass under --timeout 0 answers a --timeout 0 query only.
+func TestRecordReuseHonoursRunFlags(t *testing.T) {
+	t.Parallel()
+	root := namedRepo(t)
+	_, stderr, code := runGateTest(t, "-C", root, "--timeout", "0", "--force")
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+
+	_, reusable, _ := recordViewFlags(t, root, []string{"--timeout", "0"})
+	qt.Check(t, qt.IsTrue(reusable))
+	_, reusable, reason := recordView(t, root)
+	qt.Check(t, qt.IsFalse(reusable))
+	qt.Check(t, qt.Equals(reason, "fingerprint"))
 }
 
 // Reuse is decided by the same fingerprint the skip uses, so editing the tree

@@ -508,7 +508,7 @@ func (st *runState) reportVerb(ctx context.Context, dir string, args []string, s
 			return InvalidUsage, true
 		}
 	}
-	return runRecord(ctx, dir, args[1:], st.opts.jsonList, stdout, stderr), true
+	return runRecord(ctx, st, dir, args[1:], st.opts.jsonList, stdout, stderr), true
 }
 
 // verbFlagRefusal is the first line said for `gate <verb> <arg>`. isolate-env
