@@ -80,7 +80,7 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 	if !ok {
 		return ""
 	}
-	dir, err := os.MkdirTemp("", "gate-tree-*")
+	dir, err := os.MkdirTemp(e.TempDir(), "gate-tree-*")
 	if err != nil {
 		return ""
 	}
