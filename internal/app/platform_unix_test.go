@@ -61,13 +61,13 @@ func TestLogDirPrefersTheRealBaseOverAPinnedTmpdir(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		setenv(t, k, v)
 	}
-	if got := logDir(testEnv(t)); got != "/caller/gate-"+strconv.Itoa(os.Getuid()) {
-		t.Fatalf("nested logDir = %q, want /caller/gate-<uid>", got)
+	if got := logDir(testEnv(t)); got != "/caller/gate" {
+		t.Fatalf("nested logDir = %q, want /caller/gate", got)
 	}
 	// A child that sets its own TMPDIR gets it, not the outer base.
 	setenv(t, "TMPDIR", "/own")
-	if got := logDir(testEnv(t)); got != "/own/gate-"+strconv.Itoa(os.Getuid()) {
-		t.Fatalf("logDir under an own TMPDIR = %q, want /own/gate-<uid>", got)
+	if got := logDir(testEnv(t)); got != "/own/gate" {
+		t.Fatalf("logDir under an own TMPDIR = %q, want /own/gate", got)
 	}
 }
 
@@ -87,5 +87,23 @@ func TestLogDirOwnedByAnotherUserIsRefused(t *testing.T) {
 	err := prepareLogDir(dir)
 	if err == nil || !strings.Contains(err.Error(), "is not owned by uid") {
 		t.Fatalf("prepareLogDir = %v, want an ownership refusal", err)
+	}
+}
+
+// Another user's log directory at the shared name would refuse this run, so it
+// moves to a per-user name; this user's own directory keeps the shared one.
+func TestUserLogDirStepsAroundAnotherUsersDir(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	if err := os.Mkdir(filepath.Join(base, "gate"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	uid := os.Getuid()
+	if got, want := userLogDir(base, uid), filepath.Join(base, "gate"); got != want {
+		t.Fatalf("own dir: userLogDir = %q, want %q", got, want)
+	}
+	other := uid + 1
+	if got, want := userLogDir(base, other), filepath.Join(base, "gate-"+strconv.Itoa(other)); got != want {
+		t.Fatalf("another user's dir: userLogDir = %q, want %q", got, want)
 	}
 }

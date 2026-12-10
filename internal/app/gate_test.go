@@ -1478,8 +1478,6 @@ func TestLogsArePrivate(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	setenv(t, "TMPDIR", dir)
-	// Another user's directory at the shared name does not stop this one.
-	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(dir, "gate"), 0o750)))
 
 	stdout, stderr, code := runGateTest(t, "echo", "secret-ish")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))

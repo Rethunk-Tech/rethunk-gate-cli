@@ -94,7 +94,7 @@ that exists; `--mem SIZE` or `.gate.toml` `[limits] memory` changes it,
 
 | Variable | What |
 | --- | --- |
-| `TMPDIR` | Default logs go under `$TMPDIR/gate-<uid>/` (`/var/tmp/gate-<uid>/` if unset). On Windows, `TMP`/`TEMP`. |
+| `TMPDIR` | Default logs go under `$TMPDIR/gate/` (`/var/tmp/gate/` if unset; `gate-<uid>` when another user owns `gate`). On Windows, `TMP`/`TEMP`. |
 | `GATE_TMPDIR` | Parent of each run's private `TMPDIR`/`GOTMPDIR` (default `/var/tmp`), removed with the run. `GOCACHE` stays shared, so Go builds stay warm. |
 | `XDG_CONFIG_HOME` | User config: `$XDG_CONFIG_HOME/gate/config.toml`, else `~/.config/gate/config.toml`. |
 | `XDG_STATE_HOME` | Result records: `$XDG_STATE_HOME/gate/results/`, else `~/.local/state/gate/results/`. |

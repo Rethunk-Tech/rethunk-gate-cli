@@ -13,8 +13,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
-// logDir is where gate keeps its own logs, one directory per user so a second
-// user of the same base does not meet the first one's 0700 directory. It honours TMPDIR and otherwise
+// logDir is where gate keeps its own logs. It honours TMPDIR and otherwise
 // writes to /var/tmp rather than /tmp: /tmp is a tmpfs on the machines this
 // runs on, and a verbose build log is exactly the kind of large, disposable
 // file that does not belong in RAM.
@@ -22,7 +21,19 @@ import (
 // os.TempDir is deliberately not used here. On unix it returns /tmp, which is
 // the one location this rule exists to avoid.
 func logDir(e env.Env) string {
-	return filepath.Join(logBase(e), "gate-"+strconv.Itoa(os.Getuid()))
+	return userLogDir(logBase(e), os.Getuid())
+}
+
+// userLogDir is base/gate, unless another user already owns that name: their
+// 0700 directory would refuse this run, so it gets base/gate-<uid> instead.
+func userLogDir(base string, uid int) string {
+	dir := filepath.Join(base, "gate")
+	if fi, err := os.Lstat(dir); err == nil {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != uid {
+			return dir + "-" + strconv.Itoa(uid)
+		}
+	}
+	return dir
 }
 
 // logBase is TMPDIR, else /var/tmp. While TMPDIR is still the directory an

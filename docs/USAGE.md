@@ -753,7 +753,7 @@ signal ends `gate`. Interrupted, not failed; exit 128+the signal that reached
 
 ## Logs
 
-`$TMPDIR/gate-<uid>/`, or `/var/tmp/gate-<uid>/` if unset; Windows `TMP`/`TEMP`. Not
+`$TMPDIR/gate/`, or `/var/tmp/gate/` if unset (`gate-<uid>` when another user owns `gate`); Windows `TMP`/`TEMP`. Not
 `/tmp` (tmpfs).
 
 Filename is command plus a random suffix. **0600 in a 0700 directory**.
