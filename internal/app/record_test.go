@@ -509,6 +509,29 @@ func TestPartialPassKeepsAFreshFullPassRecord(t *testing.T) {
 	qt.Check(t, qt.Equals(code, Success))
 }
 
+// A carry that read the record before a newer run saved must not overwrite it.
+func TestCarryRecordSkipsTheWriteWhenANewerRunSaved(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n")
+	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	committedRepo(t, root)
+	_, _, code := runGateTest(t, "-C", root, "run", "build")
+	qt.Assert(t, qt.Equals(code, Success))
+
+	carried := readRecord(t, root)
+	carried.Head = "old"
+	newer := carried
+	newer.Finished = carried.Finished.Add(time.Second)
+	e := env.From(testCtx(t))
+	qt.Assert(t, qt.IsNil(writeRecord(e, newer)))
+
+	carryRecord(testCtx(t), e, &carried, stored.ReadTree(testCtx(t), root))
+	qt.Check(t, qt.Equals(readRecord(t, root).Head, "old"))
+	qt.Check(t, qt.IsTrue(readRecord(t, root).Finished.Equal(newer.Finished)))
+}
+
 // Two named passes over one tree end in one full record, and committing
 // that tree carries the record to the new commit.
 func TestNamedPassesMergeAndCarryToACommit(t *testing.T) {

@@ -45,7 +45,8 @@ gate --json record prints the record as JSON with fresh and reason
 (missing, stale, partial, failed, or null) and current (head, status,
 dirty) for the tree just read. That line stays on stderr.
 
-Read-only. It never runs a gate.
+It never runs a gate. It may advance the record to a commit of the same
+tree, and only when no newer run saved meanwhile.
 
 Full reference: docs/USAGE.md
 `
@@ -737,5 +738,9 @@ func carryRecord(ctx context.Context, e env.Env, rec *record, state stored.State
 		return
 	}
 	rec.Head, rec.Status, rec.Dirty = state.Head, state.Status, false
+	// A gate that saved since this record was read is newer: keep it.
+	if cur, err := loadRecord(e, rec.Root); err == nil && !cur.Finished.Equal(rec.Finished) {
+		return
+	}
 	_ = writeRecord(e, *rec)
 }
