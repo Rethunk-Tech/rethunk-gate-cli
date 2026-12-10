@@ -2,6 +2,7 @@ package detect
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -26,6 +27,24 @@ func TestFuzzGatesNamesEachTargetAndSkipsModulesWithout(t *testing.T) {
 	qt.Check(t, qt.StringContains(gates[0].Argv[2], "-parallel=${GATE_FUZZ_PARALLEL:-"+strconv.Itoa(FuzzParallel(0))))
 	qt.Check(t, qt.IsFalse(strings.Contains(gates[0].Argv[2], "@PAR@")))
 	qt.Check(t, qt.DeepEquals(gates[0].Argv[4:], []string{"./a:FuzzX", "./a:FuzzZ"}))
+}
+
+// The script hands each "dir:Target" through awk, tr and xargs, none of which
+// may re-parse a quote or backslash in the directory name.
+func TestFuzzScriptReachesAPackageDirWithAQuoteAndBackslash(t *testing.T) {
+	root := t.TempDir()
+	testutil.Write(t, root, "go.mod", "module m\n\ngo 1.22\n")
+	testutil.Write(t, root, `we'ird\dir/f_test.go`, "package weird\n\nimport \"testing\"\n\nfunc FuzzX(f *testing.F) { f.Fuzz(func(t *testing.T, b []byte) {}) }\n")
+	gates := fuzzGates(root)
+	qt.Assert(t, qt.HasLen(gates, 1))
+
+	// go refuses such a name as an import path, so the run fails; the failure
+	// naming the directory intact is the proof the script reached it.
+	cmd := exec.CommandContext(t.Context(), "sh", gates[0].Argv[1:]...) //nolint:gosec // the argv is the gate under test, run in a temp dir
+	cmd.Dir = root
+	out, _ := cmd.CombinedOutput()
+	qt.Check(t, qt.StringContains(string(out), `m/we'ird\dir`))
+	qt.Check(t, qt.StringContains(string(out), `./we'ird\dir:FuzzX`))
 }
 
 func rotationGate(n int) Gate {
