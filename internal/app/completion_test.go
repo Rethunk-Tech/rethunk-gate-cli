@@ -8,7 +8,7 @@ import (
 
 func TestHelpCommandsAreOnlyTheCommandLines(t *testing.T) {
 	t.Parallel()
-	qt.Check(t, qt.DeepEquals(helpCommands(gateHelp), []string{"run", "quick", "doctor", "fix", "record"}))
+	qt.Check(t, qt.DeepEquals(helpCommands(gateHelp), []string{"run", "quick", "doctor", "fix", "record", "limits"}))
 }
 
 func TestCompletionAndManGeneration(t *testing.T) {

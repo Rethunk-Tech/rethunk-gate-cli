@@ -102,7 +102,7 @@ runs it under the fuzz budget, and a git pre-push hook and CI run it without
 asking. `gate run fuzz` runs it too. A pass with fuzz and one without are
 different gate sets, so neither stands in for the other.
 
-`--json` with `doctor`, `fix`, or `record` names that report instead.
+`--json` with `doctor`, `fix`, `record`, or `limits` names that report instead.
 
 ### `--failed`
 
@@ -144,6 +144,13 @@ and `--json` never install.
 An install is bounded like a gate: it runs under `--timeout` in its own
 process group, so a stop reaches the postinstall scripts it started, and a
 stalled install is killed at the limit and reports 124 rather than hanging.
+
+`GATE_NO_INSTALL=1` (or `true`) skips it, printing
+`gate: installs skipped (GATE_NO_INSTALL)` once, so a caller that installed
+this checkout earlier in the same session does not pay for the sync on every
+later pass. It is the caller's statement, never gate's: gate does not set it
+for its children, and a skipped install is not in the fingerprint, so a pass
+run with it can stand in for one without.
 
 ### `--ndjson`
 
@@ -485,7 +492,7 @@ gates = ["format", "lint", "typecheck"]
 ```
 
 A program named like one of gate's own words (`doctor`, `run`, `fix`, `record`,
-`quick`, `completion`, `man`, the hidden `actions-allowed` and the hidden `isolate-env`) is run as
+`limits`, `quick`, `completion`, `man`, the hidden `actions-allowed` and the hidden `isolate-env`) is run as
 `gate -- <word>`, for example `gate -- quick`.
 
 `gate actions-allowed --json` takes no linter: it prints a JSON array with one
@@ -729,6 +736,40 @@ scope below, the run keeps its normal CPU priority.
 A command the cap kills (exit 137 and the cgroup's `oom_kill` count rose during
 the run) is reported `killed: memory cap <SIZE>`, not `FAIL exit 137`.
 
+## `gate limits`
+
+`gate -C DIR limits` (or `gate -C DIR --json limits`) prints the limits a run
+there would sit under, read from the code the run itself uses, and runs
+nothing. It is for a caller that schedules work around gate: it asks gate
+instead of re-deriving the layering.
+
+The memory setting is user `~/.config/gate/config.toml` `[limits] memory` with
+the detected project's `.gate.toml` over it and `--mem` over both. The enclosures
+are this process's cgroup and every ancestor: the tightest `memory.max` becomes
+`memory_max` when no scope is created, and the tightest `cpu.max` / `pids.max`
+are reported as `cpu_quota` and `tasks_max`.
+
+```json
+{"schema": 1, "root": "/usr/local/src/example", "memory_max": "24G",
+ "cpu_quota": "150%", "tasks_max": "512", "scope": "create",
+ "reason": "a systemd scope caps this run at 24G", "state_dir": "/home/me/.local/state"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `memory_max` | The cap in force, spelled the way systemd wants it. `"0"` when nothing caps the run |
+| `cpu_quota`, `tasks_max` | The tightest enclosing `cpu.max` (as a CPUQuota percentage) and `pids.max`; absent when the cgroup sets neither |
+| `scope` | `create` (gate opens a `systemd-run --user --scope`), `inherit` (the enclosing cgroup is the cap that applies), or `none` (nothing caps the run) |
+| `reason` | Why, in the same voice the run's stderr note uses |
+| `state_dir` | Where records, duration history and repository passes are read from: `$GATE_STATE_DIR` when absolute, else `$XDG_STATE_HOME`, else `~/.local/state` |
+
+`scope` is `create` exactly when `shouldScopeRun` would re-exec; a cap disabled
+with `--mem 0`, a process started by a systemd unit, a missing user systemd
+and an enclosing cap below the configured one all read `inherit` or `none` with
+the reason. Text form prints the same facts one per line (`root`, `memory`,
+`cpu`, `tasks`, `scope`, `reason`, `state`). Read-only: it detects, opens no
+scope, runs no gate and writes nothing.
+
 ## Concurrent runs
 
 One run at a time per repository: the lock is keyed on its common git dir, so
@@ -750,7 +791,7 @@ must not queue behind a full gate. `--no-lock` or `GATE_NO_LOCK=1` skips it.
 It then takes the normal path: if the tree and gate set are unchanged it
 returns the first run's result (`gate: ok (unchanged since ...)`), otherwise it
 runs. `--force` still waits, then runs without the skip. Ctrl-C while waiting
-exits 130. `--list`, `--json`, `doctor`, `fix`, `record` and `--version` take no
+exits 130. `--list`, `--json`, `doctor`, `fix`, `record`, `limits` and `--version` take no
 lock. The pid in the message is informational; the kernel releases the lock when
 its holder dies, so a stale file never blocks. A run started by another gate
 (`GATE_ACTIVE_ROOTS` set) takes no lock, since its parent holds one. Off unix
@@ -859,7 +900,22 @@ is false, and `exit` is 0. Missing → 1 "missing". Tree/schema mismatch → 1
 (`missing`/`stale`/`partial`/`failed`/`null`), and `current`
 `{head, status, dirty}` (not stored; schema stays 3). Order: stale even if
 the run failed; failed even if partial; else partial. Missing `--json` is
-`schema` 3, `fresh`, and `reason`. A leftover schema-2 file is stale. Text:
+`schema` 3, `fresh`, and `reason`. A leftover schema-2 file is stale.
+
+`--json` also carries `reuse`, the same question a run asks before it starts:
+would a run of the gates named here (every gate a bare run would judge when
+none are named) answer from the stored pass instead of running?
+`{"reusable": true, "reason": null}`, or `reusable` false with the one check
+that refused: `missing`, `stale`, `partial`, `failed`, `expired` (older than
+10 minutes), `gates` (a different gate set), `fingerprint` (toolchain, env,
+`.env*` or a limit differs), `dirty`, `no gates`, `detection`, or
+`not a bare run` for a flag that changes what runs. A named set is answered
+from a record holding exactly that set, or from a full pass that holds every
+gate named; its exit is 0 and every named gate's status is `ok`. The decision
+is `findReuse`, the same check a bare run's skip takes, and `gate record`
+never runs or writes to answer it.
+
+Text:
 
 ```console
 $ gate record

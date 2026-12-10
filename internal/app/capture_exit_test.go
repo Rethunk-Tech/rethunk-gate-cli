@@ -47,7 +47,7 @@ func TestWrappedExitCodesCollidingWithGateCodesPassThrough(t *testing.T) {
 func TestReservedWordEscapesRunThePathProgram(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	words := []string{"doctor", "run", "fix", "record", "quick", "completion", "man", "actions-allowed", "isolate-env"}
+	words := []string{"doctor", "run", "fix", "record", "limits", "quick", "completion", "man", "actions-allowed", "isolate-env"}
 	for i, word := range words {
 		script := fmt.Sprintf("#!/bin/sh\necho \"fixture-%s $*\"\nexit %d\n", word, 40+i)
 		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, word), []byte(script), 0o700))) //nolint:gosec // executable fixture

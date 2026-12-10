@@ -34,7 +34,7 @@ const recordNotFresh Code = 1
 
 // recordHelp must not outgrow the top-level help. A subcommand whose help
 // outgrows the tool's own stops being read.
-const recordHelp = `usage: gate [-C <path>] [--json] record
+const recordHelp = `usage: gate [-C <path>] [--json] record [GATE...]
 
 Prints the last result record for this project. Exits 0 only when that
 record is schema 3, names the current HEAD and this tree's status hash,
@@ -45,8 +45,16 @@ gate --json record prints the record as JSON with fresh and reason
 (missing, stale, partial, failed, or null) and current (head, status,
 dirty) for the tree just read. That line stays on stderr.
 
-It never runs a gate and never writes: a commit of the same tree reads as
-fresh, and the next run moves the stored record to it.
+It also prints reuse: whether a run of the named gates here (all of them
+when none are named) would answer from that stored pass instead of
+running, decided by the same check a bare run's skip takes. reusable is
+false with the reason why not: missing, stale, partial, failed, expired,
+not a bare run, gates, fingerprint, dirty, unrecorded, or no gates
+detected.
+
+It never runs a gate. The only write is a stored pass borrowed from
+another worktree, and only a run adopts one: a read carries it in memory
+and leaves the file alone.
 
 Full reference: docs/USAGE.md
 `
@@ -184,11 +192,22 @@ type currentTree struct {
 	Dirty  bool   `json:"dirty"`
 }
 
+// recordReuse is the read-only answer to "would a run of these gates here
+// answer from the stored pass?". It is decided by findReuse, the same check a
+// bare run's skip takes, so the two can never disagree.
+type recordReuse struct {
+	Reusable bool `json:"reusable"`
+	// Reason is null exactly when Reusable: the same spelling the freshness
+	// verdict uses, so a reader can test one field per question.
+	Reason any `json:"reason"`
+}
+
 // writeRecordView prints the stored record plus whether it is fresh. A nil
 // record is a missing file: only fresh and reason, so a zero record is not
 // invented. reason is null when the record is fresh. current is the tree
-// the verdict used, and it is not stored.
-func writeRecordView(w io.Writer, rec *record, state stored.State, fresh bool, reason string) error {
+// the verdict used, and it is not stored. reuse is the verdict for the gate
+// set the caller asked about, and it is not stored either.
+func writeRecordView(w io.Writer, rec *record, state stored.State, fresh bool, reason string, reuse recordReuse) error {
 	var reasonVal any
 	if reason != "" {
 		reasonVal = reason
@@ -197,28 +216,153 @@ func writeRecordView(w io.Writer, rec *record, state stored.State, fresh bool, r
 	enc.SetIndent("", "  ")
 	if rec == nil {
 		return enc.Encode(struct {
-			Schema int  `json:"schema"`
-			Fresh  bool `json:"fresh"`
-			Reason any  `json:"reason"`
-		}{recordSchema, fresh, reasonVal})
+			Schema int         `json:"schema"`
+			Fresh  bool        `json:"fresh"`
+			Reason any         `json:"reason"`
+			Reuse  recordReuse `json:"reuse"`
+		}{recordSchema, fresh, reasonVal, reuse})
 	}
 	return enc.Encode(struct {
 		record
 		Fresh   bool        `json:"fresh"`
 		Reason  any         `json:"reason"`
 		Current currentTree `json:"current"`
+		Reuse   recordReuse `json:"reuse"`
 	}{
 		record:  *rec,
 		Fresh:   fresh,
 		Reason:  reasonVal,
 		Current: currentTree{Head: state.Head, Status: state.Status, Dirty: state.Dirty},
+		Reuse:   reuse,
 	})
+}
+
+// reuseVerdict is reuse of the gate set named on the command line, if any.
+func reuseVerdict(reusable bool, why string) recordReuse {
+	if reusable {
+		return recordReuse{Reusable: true}
+	}
+	return recordReuse{Reason: why}
+}
+
+// recordReuseFor answers the reuse question for dir by building the same gate
+// list a run would, then asking the same checks a run's skip does. It never
+// writes: a pass borrowed from another worktree is carried in memory only, as
+// `gate record` always has.
+//
+// With no roles it is findReuse, the skip a bare run takes. With roles it is
+// the same checks narrowed to the set named: that stored record must name this
+// tree, have exited 0, carry exactly those gates, all ok, and hash to the same
+// fingerprint a run of them computes now.
+func recordReuseFor(ctx context.Context, dir string, roles []string, stderr io.Writer) (bool, string) {
+	st := &runState{
+		opts:    options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}},
+		timeout: defaultTimeout,
+		budget:  defaultBudget,
+	}
+	// A bare read asks detection quietly: this report is read by tools on
+	// projects gate may not gate at all, and "no gates detected" for every
+	// such checkout would be noise on a report that has its own answer.
+	log := stderr
+	if len(roles) == 0 {
+		log = io.Discard
+	}
+	project, _, code, ok := st.detectGates(ctx, dir, roles, log)
+	if !ok {
+		if code == InvalidUsage {
+			// A name that does not exist here, or a config error: the caller's
+			// invocation is the problem, and stderr already says which.
+			return false, "no gates"
+		}
+		return false, "detection"
+	}
+	// A run settles each gate's timeout before it decides on reuse, and the
+	// fingerprint hashes that limit: without this step every answer would be
+	// "fingerprint".
+	st.prepareGates(ctx, &project, roles)
+	opts := st.opts
+	if len(roles) == 0 {
+		// The gates a bare run would judge, as dropE2E leaves them.
+		opts.gates = slices.DeleteFunc(slices.Clone(opts.gates), func(g gateSpec) bool {
+			return (g.e2e && opts.skipE2E) || (g.fuzz && opts.skipFuzz)
+		})
+		if len(opts.gates) == 0 {
+			return false, "no gates"
+		}
+		_, why := findReuse(ctx, project.Root, opts, false)
+		return why == "", why
+	}
+	if len(opts.gates) == 0 {
+		return false, "gates"
+	}
+	if ok, why := requestedPass(ctx, project.Root, opts, roles); ok || why != "gates" {
+		return ok, why
+	}
+	// A stored pass may be a full bare run rather than one over exactly these
+	// names. Then the fingerprint to trust is the whole run's, and covering
+	// the asked-for gates is what makes that pass this set's answer.
+	full := &runState{
+		opts:    options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}},
+		timeout: defaultTimeout,
+		budget:  defaultBudget,
+	}
+	fullProj, _, _, ok := full.detectGates(ctx, dir, nil, io.Discard)
+	if !ok {
+		return false, "gates"
+	}
+	full.prepareGates(ctx, &fullProj, nil)
+	fullOpts := full.opts
+	fullOpts.gates = slices.DeleteFunc(slices.Clone(fullOpts.gates), func(g gateSpec) bool {
+		return (g.e2e && fullOpts.skipE2E) || (g.fuzz && fullOpts.skipFuzz)
+	})
+	return requestedPass(ctx, project.Root, fullOpts, roles)
+}
+
+// requestedPass is the reuse verdict for a named gate set: the stored record
+// names this tree, exited 0, holds every asked-for gate as ok, carries exactly
+// the gates a run of those names would, and hashes to what those gates hash to
+// now. Each of those is the check findReuse takes, narrowed to the set named;
+// findReuse itself only answers for the whole set a bare run would judge.
+func requestedPass(ctx context.Context, root string, opts options, roles []string) (bool, string) {
+	opts = opts.withEnv(ctx)
+	rec, err := loadRecord(opts.environ(), root)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return false, "missing"
+	case err != nil:
+		return false, "unreadable"
+	}
+	state := stored.ReadTree(ctx, root)
+	if !state.OK || rec.Schema != recordSchema || rec.Head != state.Head || rec.Status != state.Status {
+		return false, "stale"
+	}
+	if rec.Exit != 0 {
+		return false, "failed"
+	}
+	for _, role := range roles {
+		i := slices.IndexFunc(rec.Gates, func(g result) bool { return g.Name == role })
+		switch {
+		case i < 0:
+			return false, "gates"
+		case rec.Gates[i].Status != "ok":
+			return false, "failed"
+		}
+	}
+	if !sameRunGates(opts.gates, rec.Gates) {
+		return false, "gates"
+	}
+	if exact, _ := gateFingerprints(ctx, opts); rec.Fingerprint != exact {
+		return false, "fingerprint"
+	}
+	return true, ""
 }
 
 // runRecord prints the last result for the project at dir. The exit is 0 only
 // when that record is fresh for the current tree and the run itself exited 0.
 // A partial run is printed, then refused: head and status can match a subset.
-func runRecord(ctx context.Context, dir string, asJSON bool, stdout, stderr io.Writer) Code {
+// roles narrows the reuse verdict to a requested gate set; none means every
+// gate a bare run would judge.
+func runRecord(ctx context.Context, dir string, roles []string, asJSON bool, stdout, stderr io.Writer) Code {
 	proj, err := detect.Detect(ctx, dir)
 	if err != nil {
 		fmt.Fprintf(stderr, "gate: cannot inspect this directory: %v\n", err)
@@ -228,7 +372,8 @@ func runRecord(ctx context.Context, dir string, asJSON bool, stdout, stderr io.W
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if asJSON {
-				if err := writeRecordView(stdout, nil, stored.State{}, false, "missing"); err != nil {
+				reusable, why := recordReuseFor(ctx, dir, roles, stderr)
+				if err := writeRecordView(stdout, nil, stored.State{}, false, "missing", reuseVerdict(reusable, why)); err != nil {
 					fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
 					return Fatal
 				}
@@ -243,7 +388,8 @@ func runRecord(ctx context.Context, dir string, asJSON bool, stdout, stderr io.W
 	carryRecord(ctx, env.From(ctx), &rec, state, false)
 	fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
 	if asJSON {
-		if err := writeRecordView(stdout, &rec, state, fresh, reason); err != nil {
+		reusable, why := recordReuseFor(ctx, dir, roles, stderr)
+		if err := writeRecordView(stdout, &rec, state, fresh, reason, reuseVerdict(reusable, why)); err != nil {
 			fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
 			return Fatal
 		}
@@ -283,11 +429,18 @@ type passReuse struct {
 // findReuse decides whether a bare run here would answer from a stored pass: this
 // root's own, else a clean pass of the same HEAD from another worktree of the
 // repository. persist lets a carried own record be written back; a listing
-// passes false and so writes nothing.
-func findReuse(ctx context.Context, root string, opts options, persist bool) (passReuse, bool) {
+// passes false and so writes nothing. why is empty exactly when a pass was
+// found, and otherwise names the one check that refused it, so a read-only
+// caller can say why a run is needed.
+func findReuse(ctx context.Context, root string, opts options, persist bool) (passReuse, string) {
 	opts = opts.withEnv(ctx)
-	if root == "" || opts.force || opts.e2e || opts.ndjson || opts.forceCache || opts.partial {
-		return passReuse{}, false
+	switch {
+	case root == "":
+		return passReuse{}, "no project"
+	case opts.force:
+		return passReuse{}, "forced"
+	case opts.ndjson || opts.e2e || opts.forceCache || opts.partial:
+		return passReuse{}, "not a bare run"
 	}
 	canon := stored.Canonical(root)
 	var state stored.State
@@ -296,27 +449,55 @@ func findReuse(ctx context.Context, root string, opts options, persist bool) (pa
 		state = stored.ReadTree(ctx, root)
 		exact, portable = gateFingerprints(ctx, opts)
 	})
-	if rec, err := loadRecord(opts.environ(), root); err == nil && rec.Root == canon && standsIn(rec, opts.gates) {
+	why := "missing"
+	rec, err := loadRecord(opts.environ(), root)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		why = "unreadable"
+	case rec.Root != canon:
+		why = "missing"
+	default:
+		if reason := standsInWhy(rec, opts.gates); reason != "" {
+			why = reason
+			break
+		}
 		read()
 		carryRecord(ctx, opts.environ(), &rec, state, persist)
-		if fresh, _ := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state); fresh && rec.Fingerprint == exact {
-			return passReuse{rec: rec, from: canon}, true
+		fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
+		switch {
+		case !fresh:
+			why = reason
+		case rec.Fingerprint != exact:
+			why = "fingerprint"
+		default:
+			return passReuse{rec: rec, from: canon}, ""
 		}
 	}
 	path, ok := repoPassPath(ctx, root)
 	if !ok {
-		return passReuse{}, false
+		return passReuse{}, why
 	}
-	rec, err := readRecordAt(path)
-	if err != nil || rec.Root == canon || !standsIn(rec, opts.gates) {
-		return passReuse{}, false
+	rec, err = readRecordAt(path)
+	if err != nil || rec.Root == canon || standsInWhy(rec, opts.gates) != "" {
+		return passReuse{}, why
 	}
 	read()
-	if !state.OK || state.Dirty || rec.Head != state.Head || rec.Schema != recordSchema || rec.Dirty || rec.Partial || rec.Exit != 0 ||
-		rec.PortableFingerprint == "" || rec.PortableFingerprint != portable {
-		return passReuse{}, false
+	switch {
+	case !state.OK:
+		return passReuse{}, "stale"
+	case state.Dirty || rec.Dirty:
+		return passReuse{}, "dirty"
+	case rec.Head != state.Head || rec.Schema != recordSchema:
+		return passReuse{}, "stale"
+	case rec.Partial:
+		return passReuse{}, "partial"
+	case rec.Exit != 0:
+		return passReuse{}, "failed"
+	case rec.PortableFingerprint == "" || rec.PortableFingerprint != portable:
+		return passReuse{}, "fingerprint"
 	}
-	return passReuse{rec: rec, from: rec.Root, borrowed: true, exact: exact, status: state.Status}, true
+	return passReuse{rec: rec, from: rec.Root, borrowed: true, exact: exact, status: state.Status}, ""
 }
 
 // skipUnchanged reports a stored pass that is still true of this tree, so a
@@ -324,8 +505,8 @@ func findReuse(ctx context.Context, root string, opts options, persist bool) (pa
 // false means the caller must run.
 func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Writer) bool {
 	opts = opts.withEnv(ctx)
-	r, ok := findReuse(ctx, root, opts, true)
-	if !ok {
+	r, why := findReuse(ctx, root, opts, true)
+	if why != "" {
 		return false
 	}
 	if !r.borrowed {
@@ -347,13 +528,22 @@ func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Wri
 	return true
 }
 
-// standsIn is whether a pass is recent enough, and of the same gates, to
-// stand in for a new run. A finish time ahead of now means the clock stepped
-// back since the run; the pass's age is unknowable, so it cannot. Checked
-// before the tree is read: neither it nor the gate list needs it.
-func standsIn(rec record, gates []gateSpec) bool {
+// standsInWhy is whether a pass is recent enough, and of the same gates, to
+// stand in for a new run, with the reason when it is not: "expired" for a pass
+// that is too old (or whose finish time is ahead of now), "gates" for one of a
+// different gate list, "" when it can stand in. A finish time ahead of now
+// means the clock stepped back since the run; the pass's age is unknowable, so
+// it cannot. Checked before the tree is read: neither it nor the gate list
+// needs it.
+func standsInWhy(rec record, gates []gateSpec) string {
 	age := time.Since(rec.Finished)
-	return !rec.Finished.IsZero() && age >= 0 && age < unchangedAge && sameRunGates(gates, rec.Gates)
+	if rec.Finished.IsZero() || age < 0 || age >= unchangedAge {
+		return "expired"
+	}
+	if !sameRunGates(gates, rec.Gates) {
+		return "gates"
+	}
+	return ""
 }
 
 // repoPassPath is where the newest clean full pass of root's project, from

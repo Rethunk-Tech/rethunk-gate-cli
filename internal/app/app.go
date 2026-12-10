@@ -51,7 +51,8 @@ const gateHelp = `usage: gate [-C <path>] [flags] [<command> [args...]]
        gate [-C <path>] [flags] quick [--all]
        gate [-C <path>] [--json] doctor
        gate [-C <path>] [--json] fix [--dry-run]
-       gate [-C <path>] [--json] record
+       gate [-C <path>] [--json] record [GATE...]
+       gate [-C <path>] [--json] limits
 
 gate runs a project's gates, keeps their complete output in a log, and prints
 one line. The command's exit status is the verdict, passed through unchanged --
@@ -70,6 +71,7 @@ Commands:
   doctor        report what is cheap to fix here (read-only)
   fix           apply doctor findings that name a closed mechanical remedy
   record        print the last result record, and whether it is still true
+  limits        print the memory cap, cgroup ceilings and scope a run would take
 
 Global flags (before everything else):
   -C <path>     run as if gate had been started in <path>
@@ -94,7 +96,7 @@ Flags:
                 (e2e gates are shown, marked skipped unless --e2e; a gate
                 repeating another's work is merged, dropped or split, noted)
   --json        the same listing as JSON, for a program to read
-                (with doctor, fix, or record, that report as JSON)
+                (with doctor, fix, record, or limits, that report as JSON)
   --ndjson      stream one JSON line per gate as it finishes, and run them
   --stream      print each gate's output live, prefixed [name] (default in CI:
                 CI set and not false/0, or GITHUB_ACTIONS=true); logs unchanged
@@ -385,7 +387,7 @@ func (st *runState) finalizeFlags(stderr io.Writer) (code Code, ok bool) {
 }
 
 // runVerb serves the words gate claims as its own rather than as a command:
-// "doctor", "fix", "record", "completion", "man" and the hidden "actions-allowed" and "isolate-env". A real program by any of
+// "doctor", "fix", "record", "limits", "completion", "man" and the hidden "actions-allowed" and "isolate-env". A real program by any of
 // those names is still reachable as `gate -- doctor`, which is what -- is for.
 // completion and man are hidden: they are not in --help. handled is false
 // when args name no verb.
@@ -449,24 +451,12 @@ func (st *runState) runVerb(ctx context.Context, dir string, args []string, stdo
 			return InvalidUsage, true
 		}
 		return runFix(ctx, dir, args[1:], opts.jsonList, stdout, stderr), true
-	case word == "record" && len(args) == 1:
-		// record reads the last run. It takes no arguments; a program named
-		// record is `gate -- record`, and `gate record --help` is the only
-		// other spelling.
-		if refuse([]string{
-			"--ndjson streams a run; record reads the last one",
-			"run `gate --json record` for the record a program can read",
-		}, "--profile reports a run; record reads the last one") {
-			return InvalidUsage, true
-		}
-		return runRecord(ctx, dir, opts.jsonList, stdout, stderr), true
-	case word == "record" && len(args) == 2 && (args[1] == "-h" || args[1] == "--help"):
-		fmt.Fprint(stdout, recordHelp)
-		return Success, true
+	case word == "record", word == "limits":
+		return st.reportVerb(ctx, dir, args, stdout, stderr)
 	case word == "quick" && len(args) == 2 && (args[1] == "-h" || args[1] == "--help"):
 		fmt.Fprint(stdout, quickHelp)
 		return Success, true
-	case (word == "doctor" || word == "record" || word == "isolate-env") && len(args) > 1:
+	case (word == "doctor" || word == "isolate-env") && len(args) > 1:
 		fmt.Fprintln(stderr, verbFlagRefusal(args[1], word))
 		fmt.Fprintf(stderr, "gate: a program named %s is `gate -- %s`\n", word, word)
 		return InvalidUsage, true
@@ -476,6 +466,49 @@ func (st *runState) runVerb(ctx context.Context, dir string, args []string, stdo
 		return InvalidUsage, true
 	}
 	return Success, false
+}
+
+// reportVerb serves `record` and `limits`: both read a project and print a
+// report, running nothing. They share the refusals a reporting verb earns --
+// --ndjson and --profile describe a run -- and differ only in what they print.
+func (st *runState) reportVerb(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) (Code, bool) {
+	word := args[0]
+	read := map[string][3]string{
+		"record": {"record reads the last one", "for the record a program can read", recordHelp},
+		"limits": {"limits runs nothing", "for the report a program can read", limitsHelp},
+	}[word]
+	if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
+		fmt.Fprint(stdout, read[2])
+		return Success, true
+	}
+	// Only these spellings are gate's; anything else after the word means the
+	// program of that name, reachable as `gate -- limits` too.
+	if len(args) > 1 && word == "limits" {
+		fmt.Fprintln(stderr, verbFlagRefusal(args[1], word))
+		fmt.Fprintf(stderr, "gate: a program named %s is `gate -- %s`\n", word, word)
+		return InvalidUsage, true
+	}
+	switch {
+	case st.opts.ndjson:
+		fmt.Fprintln(stderr, "gate: --ndjson streams a run; "+read[0])
+		fmt.Fprintln(stderr, "gate: run `gate --json "+word+"` "+read[1])
+		return InvalidUsage, true
+	case st.opts.profile:
+		fmt.Fprintln(stderr, "gate: --profile reports a run; "+read[0])
+		return InvalidUsage, true
+	}
+	if word == "limits" {
+		return runLimits(ctx, dir, st.opts.jsonList, stdout, stderr), true
+	}
+	// A flag after the verb is the one mistake to name: it was meant to go
+	// before it, and run as a gate name it would silently not count.
+	for _, a := range args[1:] {
+		if strings.HasPrefix(a, "-") {
+			fmt.Fprintln(stderr, verbFlagRefusal(a, word))
+			return InvalidUsage, true
+		}
+	}
+	return runRecord(ctx, dir, args[1:], st.opts.jsonList, stdout, stderr), true
 }
 
 // verbFlagRefusal is the first line said for `gate <verb> <arg>`. isolate-env
@@ -597,7 +630,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	// `gate --json doctor`. Only the words gate claims are scanned: a
 	// wrapped command keeps its own flags, and `gate -- doctor --json`
 	// still runs a program called doctor.
-	if !explicit && len(args) > 0 && slices.Contains([]string{"doctor", "fix", "record", "run", "quick"}, args[0]) {
+	if !explicit && len(args) > 0 && slices.Contains([]string{"doctor", "fix", "record", "limits", "run", "quick"}, args[0]) {
 		args = peelJSON(args, &opts.jsonList)
 	}
 
@@ -703,7 +736,7 @@ func (st *runState) listReuse(ctx context.Context, project detect.Project, comma
 	// The gates a run would judge, as dropE2E leaves them after the listing.
 	ropts := *opts
 	ropts.gates = slices.DeleteFunc(slices.Clone(opts.gates), func(g gateSpec) bool { return (g.e2e && opts.skipE2E) || (g.fuzz && opts.skipFuzz) })
-	if r, ok := findReuse(ctx, project.Root, ropts, false); ok {
+	if r, why := findReuse(ctx, project.Root, ropts, false); why == "" {
 		opts.reuse = &r
 	}
 }
@@ -1483,17 +1516,32 @@ func configOnlyGates(cfg config.Config, detected []gateSpec, roles []string, roo
 	return extra, nil
 }
 
+// noInstallEnv skips the frozen install for a run: for a caller that made one
+// pass in a session already install the workspace, and does not want every
+// later pass paying for the same sync. gate never sets it for its own children.
+const noInstallEnv = "GATE_NO_INSTALL"
+
 // frozenInstall runs the project's installs once each, before any gate,
 // and fails the run when one fails: a lockfile out of step with its
 // manifest is a failure CI reports too, and gates run over a stale
 // node_modules or .venv pass code CI rejects. Output is quoted only on
 // failure, on stderr, so stdout stays the gates' own (NDJSON included).
 //
+// GATE_NO_INSTALL=1 skips it, saying so once on stderr, so a caller can run
+// the first pass of a session and skip the rest.
+//
 // An install is a gate in every way that matters here: it gets its own
 // process group so a stop reaches the postinstall scripts the package manager
 // started, and it is bounded by the run's timeout, because a stalled
 // `bun install` otherwise hangs gate with no log and no limit.
 func frozenInstall(ctx context.Context, project detect.Project, timeout time.Duration, stderr io.Writer) Code {
+	if len(project.Installs) == 0 {
+		return Success
+	}
+	if v := env.From(ctx).Getenv(noInstallEnv); v != "" && v != "0" && v != "false" {
+		fmt.Fprintf(stderr, "gate: installs skipped (%s)\n", noInstallEnv)
+		return Success
+	}
 	for _, install := range project.Installs {
 		display := strings.Join(install.Argv, " ")
 		fmt.Fprintf(stderr, "gate: install: %s (in %s)\n", display, install.Dir)
