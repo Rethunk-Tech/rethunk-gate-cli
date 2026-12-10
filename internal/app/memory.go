@@ -1,19 +1,20 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math"
 	"math/rand/v2"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // defaultMemory is the ceiling the whole run sits under unless a flag or
@@ -26,7 +27,7 @@ var applyMemoryWrap = !testing.Testing()
 
 // systemdAvailable reports whether a user systemd can take a --user --scope.
 // Tests replace it.
-var systemdAvailable = userSystemdAvailable
+var systemdAvailable func(env.Env) bool = userSystemdAvailable
 
 // execReplace swaps the process image; it returns only on failure.
 var execReplace = execProcess
@@ -67,10 +68,10 @@ func memoryArgv(size string, available, noExpand bool, argv []string) []string {
 
 // systemdRunNoExpand reports whether the installed systemd-run is 254 or
 // later, the first with --expand-environment.
-var systemdRunNoExpand = sync.OnceValue(func() bool {
-	out, err := exec.Command("systemd-run", "--version").Output()
+func systemdRunNoExpand(ctx context.Context, e env.Env) bool {
+	out, err := e.Command(ctx, "systemd-run", "--version").Output()
 	return err == nil && versionHasNoExpand(string(out))
-})
+}
 
 func versionHasNoExpand(versionOutput string) bool {
 	var ver int
@@ -96,18 +97,18 @@ func memoryKillLabel(exit int, oomKilled bool, size string) string {
 	return "killed: memory cap " + size
 }
 
-func userSystemdAvailable() bool {
+func userSystemdAvailable(e env.Env) bool {
 	if runtime.GOOS != "linux" {
 		return false
 	}
-	if _, err := exec.LookPath("systemd-run"); err != nil {
+	if _, err := e.LookPath("systemd-run"); err != nil {
 		return false
 	}
-	dir := os.Getenv("XDG_RUNTIME_DIR")
+	dir := e.Getenv("XDG_RUNTIME_DIR")
 	if dir == "" {
 		return false
 	}
-	st, err := os.Stat(filepath.Clean(filepath.Join(dir, "systemd", "private"))) //nolint:gosec // XDG_RUNTIME_DIR names the user bus; the rest of the path is fixed
+	st, err := os.Stat(filepath.Clean(filepath.Join(dir, "systemd", "private")))
 	return err == nil && st.Mode()&os.ModeSocket != 0
 }
 
@@ -115,7 +116,7 @@ func userSystemdAvailable() bool {
 // when it will be (or none was asked for). A cap at or above the enclosing one
 // is silent here; announceMemoryCap names it for an explicit request only, as
 // the default would repeat it on every run under a small cap.
-func memoryNote(size string) string {
+func memoryNote(size string, e env.Env) string {
 	if !memoryOn(size) {
 		return ""
 	}
@@ -128,7 +129,7 @@ func memoryNote(size string) string {
 	if startedByUnit() {
 		return "memory cap " + size + " unused: started by a systemd unit, whose own limits apply"
 	}
-	return memoryUnusedNote(size, systemdAvailable())
+	return memoryUnusedNote(size, systemdAvailable(e))
 }
 
 // startedByUnit is true for a process running directly in a systemd service's
@@ -144,7 +145,7 @@ func announceMemoryCap(stderr io.Writer, opts options) {
 	if !applyMemoryWrap || opts.quiet {
 		return
 	}
-	note := memoryNote(opts.memory)
+	note := memoryNote(opts.memory, opts.environ())
 	if note == "" && opts.memExplicit {
 		note = enclosingLowerNote(opts.memory)
 	}
@@ -173,8 +174,8 @@ func enclosingLowerNote(size string) string {
 // systemd to open one, and either no enclosing memory.max at all or, for a
 // size the caller asked for, one above it. systemd-run --scope opens a sibling
 // unit, so the scope carries the enclosing cpu and pids limits itself.
-func shouldScopeRun(size string, explicit bool) bool {
-	if !applyMemoryWrap || !memoryOn(size) || startedByUnit() || !systemdAvailable() {
+func shouldScopeRun(size string, explicit bool, e env.Env) bool {
+	if !applyMemoryWrap || !memoryOn(size) || startedByUnit() || !systemdAvailable(e) {
 		return false
 	}
 	limit, capped := cgroupLimit()
@@ -190,19 +191,19 @@ func shouldScopeRun(size string, explicit bool) bool {
 // gate would be a sibling cgroup, outside this one. A failed exec continues
 // uncapped; a size systemd cannot parse would fail the run after the exec, so
 // config.ParseMemory refuses every form systemd refuses.
-func scopeRun(size string, explicit bool) {
-	if !shouldScopeRun(size, explicit) {
+func scopeRun(ctx context.Context, size string, explicit bool, e env.Env) {
+	if !shouldScopeRun(size, explicit, e) {
 		return
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return
 	}
-	path, err := exec.LookPath("systemd-run")
+	path, err := e.LookPath("systemd-run")
 	if err != nil {
 		return
 	}
-	argv := memoryArgv(size, true, systemdRunNoExpand(), append([]string{exe}, os.Args[1:]...))
+	argv := memoryArgv(size, true, systemdRunNoExpand(ctx, e), append([]string{exe}, os.Args[1:]...))
 	// systemd-run names a scope after its pid; gate is that pid after the
 	// exec, so when gate itself is the command of an outer scope the default
 	// name is taken. A unit name of our own cannot clash.
@@ -217,7 +218,7 @@ func scopeRun(size string, explicit bool) {
 		}
 		argv = slices.Insert(argv, i, props...)
 	}
-	_ = execReplace(path, argv, os.Environ())
+	_ = execReplace(path, argv, e.Environ())
 }
 
 func scopeUnitName() string {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
@@ -136,16 +137,16 @@ func TestScopeRunDecision(t *testing.T) {
 			t.Setenv("GATE_MEMORY_SCOPE", "24G")
 			stubUnit(t, false)
 			applyMemoryWrap = tc.wrap
-			systemdAvailable = func() bool { return tc.systemd }
+			systemdAvailable = func(env.Env) bool { return tc.systemd }
 			cgroupLimit = func() (uint64, bool) { return 0, tc.capped }
-			qt.Check(t, qt.Equals(shouldScopeRun(tc.size, true), tc.wantWrapp))
+			qt.Check(t, qt.Equals(shouldScopeRun(tc.size, true, nil), tc.wantWrapp))
 
 			var gotArgv []string
 			execReplace = func(_ string, argv, _ []string) error {
 				gotArgv = argv
 				return nil
 			}
-			scopeRun(tc.size, true)
+			scopeRun(t.Context(), tc.size, true, env.Env(os.Environ()))
 			qt.Check(t, qt.Equals(gotArgv != nil, tc.wantWrapp))
 			if tc.wantWrapp {
 				qt.Check(t, qt.Equals(gotArgv[6], "MemoryMax="+tc.size))
@@ -168,7 +169,7 @@ func TestScopeRunHappensBeforeTempDirs(t *testing.T) {
 	t.Cleanup(func() {
 		applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace = origWrap, origAvail, origCapped, origExec
 	})
-	applyMemoryWrap, systemdAvailable, cgroupLimit = true, func() bool { return true }, func() (uint64, bool) { return 0, false }
+	applyMemoryWrap, systemdAvailable, cgroupLimit = true, func(env.Env) bool { return true }, func() (uint64, bool) { return 0, false }
 	var seen []os.DirEntry
 	execed := false
 	execReplace = func(string, []string, []string) error {
@@ -216,7 +217,7 @@ func TestCgroupCappedWalksAncestors(t *testing.T) {
 func TestScopeRunUnderEnclosingCap(t *testing.T) {
 	origWrap, origAvail, origLimit := applyMemoryWrap, systemdAvailable, cgroupLimit
 	t.Cleanup(func() { applyMemoryWrap, systemdAvailable, cgroupLimit = origWrap, origAvail, origLimit })
-	applyMemoryWrap, systemdAvailable = true, func() bool { return true }
+	applyMemoryWrap, systemdAvailable = true, func(env.Env) bool { return true }
 	stubUnit(t, false)
 	const g = uint64(1) << 30
 	for _, tc := range []struct {
@@ -232,12 +233,12 @@ func TestScopeRunUnderEnclosingCap(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cgroupLimit = func() (uint64, bool) { return tc.limit, true }
-			qt.Check(t, qt.Equals(shouldScopeRun(tc.size, true), tc.want))
+			qt.Check(t, qt.Equals(shouldScopeRun(tc.size, true, nil), tc.want))
 			qt.Check(t, qt.Equals(enclosingLowerNote(tc.size), tc.note))
 		})
 	}
 	cgroupLimit = func() (uint64, bool) { return 40 * g, true }
-	qt.Check(t, qt.IsFalse(shouldScopeRun("4G", false)))
+	qt.Check(t, qt.IsFalse(shouldScopeRun("4G", false, nil)))
 }
 
 func TestMemoryNoteNamesWhyTheCapIsNotTheRequestedOne(t *testing.T) {
@@ -264,9 +265,9 @@ func TestMemoryNoteNamesWhyTheCapIsNotTheRequestedOne(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stubUnit(t, tc.unit != "")
-			systemdAvailable = func() bool { return tc.systemd }
+			systemdAvailable = func(env.Env) bool { return tc.systemd }
 			cgroupLimit = func() (uint64, bool) { return tc.limit, tc.capped }
-			qt.Check(t, qt.Equals(memoryNote(tc.size), tc.want))
+			qt.Check(t, qt.Equals(memoryNote(tc.size, nil), tc.want))
 		})
 	}
 }
@@ -285,7 +286,7 @@ func TestScopeRunSkipsAUnitsProcess(t *testing.T) {
 		applyMemoryWrap, systemdAvailable, cgroupLimit, startedByUnit = origWrap, origAvail, origLimit, origUnit
 		procSelfCgroup, cgroupFS = origProc, origFS
 	})
-	applyMemoryWrap, systemdAvailable, cgroupLimit, startedByUnit = true, func() bool { return true }, func() (uint64, bool) { return 0, false }, origUnit
+	applyMemoryWrap, systemdAvailable, cgroupLimit, startedByUnit = true, func(env.Env) bool { return true }, func() (uint64, bool) { return 0, false }, origUnit
 	proc := filepath.Join(t.TempDir(), "cgroup")
 	procSelfCgroup, cgroupFS = proc, t.TempDir()
 	// A terminal a service spawned carries INVOCATION_ID but sits in its own scope.
@@ -298,7 +299,7 @@ func TestScopeRunSkipsAUnitsProcess(t *testing.T) {
 		{"/user.slice/user@1000.service/app.slice/bosun-live.service", false},
 	} {
 		qt.Assert(t, qt.IsNil(os.WriteFile(proc, []byte("0::"+tc.path+"\n"), 0o600)))
-		qt.Check(t, qt.Equals(shouldScopeRun("24G", true), tc.want), qt.Commentf("%s", tc.path))
+		qt.Check(t, qt.Equals(shouldScopeRun("24G", true, nil), tc.want), qt.Commentf("%s", tc.path))
 	}
 }
 
@@ -365,13 +366,13 @@ func TestScopeRunCarriesEnclosingQuota(t *testing.T) {
 	t.Cleanup(func() {
 		applyMemoryWrap, systemdAvailable, cgroupLimit, cgroupQuota, execReplace = origWrap, origAvail, origLimit, origQuota, origExec
 	})
-	applyMemoryWrap, systemdAvailable = true, func() bool { return true }
+	applyMemoryWrap, systemdAvailable = true, func(env.Env) bool { return true }
 	stubUnit(t, false)
 	cgroupLimit = func() (uint64, bool) { return 0, false }
 	cgroupQuota = func() (string, string) { return "10%", "512" }
 	var argv []string
 	execReplace = func(_ string, a, _ []string) error { argv = a; return nil }
-	scopeRun("24G", false)
+	scopeRun(t.Context(), "24G", false, env.Env(os.Environ()))
 	qt.Check(t, qt.IsTrue(slices.Contains(argv, "CPUQuota=10%")))
 	qt.Check(t, qt.IsTrue(slices.Contains(argv, "TasksMax=512")))
 }
@@ -417,7 +418,7 @@ func TestWrappedCommandTakesTheRepoMemoryCap(t *testing.T) {
 	t.Cleanup(func() {
 		applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace = origWrap, origAvail, origLimit, origExec
 	})
-	applyMemoryWrap, systemdAvailable = true, func() bool { return true }
+	applyMemoryWrap, systemdAvailable = true, func(env.Env) bool { return true }
 	cgroupLimit = func() (uint64, bool) { return 0, false }
 	stubUnit(t, false)
 	t.Setenv("GATE_MEMORY_SCOPE", "")

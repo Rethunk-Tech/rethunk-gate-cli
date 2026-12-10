@@ -665,7 +665,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	// The size is final here. Re-exec before the lock, the installs and the
 	// temp dir: exec skips defers, so anything made first would be redone by
 	// the child and the parent's temp dir leaked.
-	scopeRun(opts.memory, opts.memExplicit)
+	scopeRun(ctx, opts.memory, opts.memExplicit, opts.environ())
 
 	// A wrapped command is a focused run and must not queue behind a full
 	// gate; it takes the lock only where .gate.toml sets [lock] scope,
