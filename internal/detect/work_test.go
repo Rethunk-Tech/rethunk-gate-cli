@@ -50,6 +50,16 @@ func TestWorkFollowsScriptsAndRootTasks(t *testing.T) {
 	qt.Check(t, qt.Equals(steps[1].Text, filepath.Join(dir, "node_modules", ".bin", "tsc")+" -p tsconfig.json"))
 }
 
+func TestWorkExpandsMakeTargetRecipes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.Write(t, dir, "Makefile", "lint:\n\tbiome check .\n\nquiet:\n\t-biome check .\n\nshelled:\n\techo $(shell date) && biome check .\n")
+	qt.Check(t, qt.DeepEquals(keys(Work(dir, "make lint")), []string{"biome check ."}))
+	for _, target := range []string{"quiet", "shelled", "missing"} {
+		qt.Check(t, qt.DeepEquals(keys(Work(dir, "make "+target)), []string{"make " + target}), qt.Commentf("%s", target))
+	}
+}
+
 // Without workspaces turbo runs the root's own script for every task.
 func TestWorkExpandsEveryTaskOfASinglePackage(t *testing.T) {
 	t.Parallel()
