@@ -20,7 +20,7 @@ type Env []string
 
 type ctxKey struct{}
 
-// With returns ctx carrying e.
+// With returns ctx carrying e. Tests use it to give a run its own environment.
 func With(ctx context.Context, e Env) context.Context {
 	return context.WithValue(ctx, ctxKey{}, e)
 }
@@ -50,7 +50,8 @@ func (e Env) Getenv(key string) string {
 	return v
 }
 
-// Set returns a copy of e with key set.
+// Set returns a copy of e with key set. Tests use it to build an environment
+// without touching the process's.
 func (e Env) Set(key, value string) Env {
 	return append(append(Env(nil), e...), key+"="+value)
 }

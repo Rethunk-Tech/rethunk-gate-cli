@@ -551,16 +551,10 @@ func buildEnv(e env.Env) map[string]string {
 	return out
 }
 
-// gatesFingerprint hashes everything that decides what each gate runs, and
+// gateFingerprints hashes everything that decides what each gate runs, and
 // what it runs with: the toolchain versions, each gate's own binary, the
 // .env files it loads, the build-affecting environment, and the limit the run
-// holds each gate to.
-func gatesFingerprint(ctx context.Context, opts options) string {
-	exact, _ := gateFingerprints(ctx, opts)
-	return exact
-}
-
-// gateFingerprints is gatesFingerprint, and the same hash with every
+// holds each gate to. The portable hash is the same with every
 // occurrence of the root's path replaced by a NUL (which JSON never writes
 // raw), so two worktrees of one repository with the same inputs agree.
 func gateFingerprints(ctx context.Context, opts options) (exact, portable string) {

@@ -1266,3 +1266,9 @@ func TestGateTablesThatNameNoGateAreAcceptedWhereTheyAreMeantToBe(t *testing.T) 
 		qt.Check(t, qt.Equals(code, Success), qt.Commentf("%s: stderr = %q", name, stderr))
 	}
 }
+
+// gatesFingerprint is the exact hash gateFingerprints returns.
+func gatesFingerprint(ctx context.Context, opts options) string {
+	exact, _ := gateFingerprints(ctx, opts)
+	return exact
+}
