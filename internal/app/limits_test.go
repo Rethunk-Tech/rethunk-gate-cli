@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-quicktest/qt"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
@@ -42,7 +43,7 @@ func holdProbes(t *testing.T, capped bool, limit uint64, cpu, pids string, avail
 		applyMemoryWrap, systemdAvailable, cgroupLimit, cgroupQuota, startedByUnit = origWrap, origAvail, origLimit, origQuota, origUnit
 	})
 	applyMemoryWrap = true
-	systemdAvailable = func() bool { return available }
+	systemdAvailable = func(env.Env) bool { return available }
 	cgroupLimit = func() (uint64, bool) { return limit, capped }
 	cgroupQuota = func() (string, string) { return cpu, pids }
 	startedByUnit = func() bool { return false }

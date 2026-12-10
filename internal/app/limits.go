@@ -66,8 +66,8 @@ type limitsReport struct {
 // limitsFor is the report for the checkout at root, with want as the resolved
 // memory setting ("0" for none) and explicit whether a flag or a config file
 // asked for it, which is what decides an upgrade of an enclosing cap.
-func limitsFor(ctx context.Context, root, want string, explicit bool) (limitsReport, error) {
-	scope, reason := limitsScope(want, explicit)
+func limitsFor(ctx context.Context, root, want string, explicit bool, e env.Env) (limitsReport, error) {
+	scope, reason := limitsScope(want, explicit, e)
 	limit, capped := cgroupLimit()
 	memMax := "0"
 	switch {
@@ -97,7 +97,7 @@ func limitsFor(ctx context.Context, root, want string, explicit bool) (limitsRep
 // It answers the same question shouldScopeRun does, in the same order, so the
 // two cannot disagree; the cases that stop a scope are named rather than left
 // to silence.
-func limitsScope(size string, explicit bool) (scope, reason string) {
+func limitsScope(size string, explicit bool, e env.Env) (scope, reason string) {
 	limit, capped := cgroupLimit()
 	if !memoryOn(size) {
 		if capped && limit > 0 {
@@ -111,10 +111,10 @@ func limitsScope(size string, explicit bool) (scope, reason string) {
 	if startedByUnit() {
 		return "inherit", "started by a systemd unit, whose own limits apply"
 	}
-	if !systemdAvailable() {
+	if !systemdAvailable(e) {
 		return "none", "systemd-run --user is unavailable, so no scope can be created"
 	}
-	if shouldScopeRun(size, explicit) {
+	if shouldScopeRun(size, explicit, e) {
 		return "create", "a systemd scope caps this run at " + size
 	}
 	if limit == 0 {
@@ -164,7 +164,7 @@ func runLimits(ctx context.Context, dir string, asJSON bool, stdout, stderr io.W
 	if !ok {
 		return code
 	}
-	report, err := limitsFor(ctx, project.Root, st.opts.memory, st.opts.memExplicit)
+	report, err := limitsFor(ctx, project.Root, st.opts.memory, st.opts.memExplicit, st.opts.environ())
 	if err != nil {
 		fmt.Fprintf(stderr, "gate: cannot resolve the state directory: %v\n", err)
 		return Fatal
