@@ -382,9 +382,12 @@ func checkBunAudit(root string, proj detect.Project, cfg config.Config, add func
 	if hasBunAudit(proj, cfg) {
 		return
 	}
-	lock := "bun.lock"
-	if exists(filepath.Join(root, "bun.lockb")) && !exists(filepath.Join(root, "bun.lock")) {
-		lock = "bun.lockb"
+	lock := ""
+	for _, l := range detect.NodeLockfiles(root) {
+		if l.Manager == "bun" {
+			lock = l.File
+			break
+		}
 	}
 	add(Finding{
 		Warn:  true,
@@ -735,10 +738,8 @@ func CorepackFightsBunJob(job string, roots ...string) bool {
 // pins one in package.json's packageManager.
 func usesYarnOrPnpm(roots []string) bool {
 	for _, root := range roots {
-		for _, lock := range []string{"yarn.lock", "pnpm-lock.yaml"} {
-			if _, err := os.Stat(filepath.Join(root, lock)); err == nil {
-				return true
-			}
+		if slices.ContainsFunc(detect.NodeLockfiles(root), func(l detect.NodeLock) bool { return l.Manager == "yarn" || l.Manager == "pnpm" }) {
+			return true
 		}
 		if pkg, ok := detect.ReadPackageJSON(filepath.Join(root, "package.json")); ok &&
 			(strings.HasPrefix(pkg.PackageManager, "yarn@") || strings.HasPrefix(pkg.PackageManager, "pnpm@")) {
@@ -1302,8 +1303,6 @@ func checkNextBuildRace(root string, proj detect.Project, cfg config.Config, add
 	})
 }
 
-var npmLockNames = []string{"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml"}
-
 // checkDependabot flags an npm Dependabot entry over a directory only a bun
 // lockfile manages. CI never runs Dependabot, so this surfaces nowhere else
 // until the scheduled job goes red.
@@ -1347,9 +1346,8 @@ func DependabotNpmInBun(root, body string) []int {
 }
 
 func bunOnly(dir string) bool {
-	return detect.IsBunWorkspace(dir) && !slices.ContainsFunc(npmLockNames, func(name string) bool {
-		return exists(filepath.Join(dir, name))
-	})
+	locks := detect.NodeLockfiles(dir)
+	return len(locks) > 0 && !slices.ContainsFunc(locks, func(l detect.NodeLock) bool { return l.Manager != "bun" })
 }
 
 type dependabotEntry struct {

@@ -618,7 +618,7 @@ func TestATurboCiTaskIsReportedRatherThanRun(t *testing.T) {
 // the failure is the pair disagreeing.
 func TestEitherBunLockfileSpellingMarksTheWorkspace(t *testing.T) {
 	t.Parallel()
-	for _, lockfile := range bunLockNames {
+	for _, lockfile := range nodeManagers[0].locks {
 		t.Run(lockfile, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()

@@ -298,53 +298,31 @@ func packageJSONGates(root, workspace string) []Gate {
 }
 
 // packageRunner picks the package manager from the lockfile beside the
-// workspace root. The first matching lockfile wins, bun before yarn, npm,
-// and pnpm, so a stray pnpm-lock.yaml beside bun.lock does not steal the
-// runner. The fleet is lopsided -- 32 bun.lock against 4 package-lock.json
-// and 2 yarn.lock -- so bun remains the default when no lockfile names
-// another manager.
+// workspace root (nodeManagers order). The fleet is lopsided -- 32 bun.lock
+// against 4 package-lock.json and 2 yarn.lock -- so bun remains the default
+// when no lockfile names another manager.
 func packageRunner(workspace string) []string {
-	switch {
-	case IsBunWorkspace(workspace):
-		return []string{"bun", "run"}
-	case exists(filepath.Join(workspace, "yarn.lock")):
-		return []string{"yarn", "run"}
-	case npmLocked(workspace):
-		return []string{"npm", "run"}
-	case exists(filepath.Join(workspace, "pnpm-lock.yaml")):
-		return []string{"pnpm", "run"}
+	if m, ok := nodeManagerFor(workspace); ok {
+		return m.run
 	}
-	return []string{"bun", "run"}
-}
-
-// npmLocked reports an npm lockfile in dir; a shrinkwrap is npm's
-// publishable package-lock.json.
-func npmLocked(dir string) bool {
-	return exists(filepath.Join(dir, "package-lock.json")) || exists(filepath.Join(dir, "npm-shrinkwrap.json"))
+	return nodeManagers[0].run
 }
 
 // frozenInstall is the install that brings node_modules in line with the
 // lockfile in workspace without rewriting it, or nil where there is no
-// lockfile. Same precedence as packageRunner, so the installer is the
-// manager the gates run under. uv.lock is not one of these: a Node
-// lockfile still chooses this install, and uvInstall runs beside it.
+// lockfile. Same manager as packageRunner. uv.lock is not one of these: a
+// Node lockfile still chooses this install, and uvInstall runs beside it.
 func frozenInstall(workspace string) []string {
-	switch {
-	case IsBunWorkspace(workspace):
-		return []string{"bun", "install", "--frozen-lockfile"}
-	case exists(filepath.Join(workspace, "yarn.lock")):
-		if yarnBerry(workspace) {
-			// Berry has no --frozen-lockfile; on Yarn 4 the old flag also
-			// migrates the project and writes .yarnrc.yml into the tree.
-			return []string{"yarn", "install", "--immutable"}
-		}
-		return []string{"yarn", "install", "--frozen-lockfile"}
-	case npmLocked(workspace):
-		return []string{"npm", "ci"}
-	case exists(filepath.Join(workspace, "pnpm-lock.yaml")):
-		return []string{"pnpm", "install", "--frozen-lockfile"}
+	m, ok := nodeManagerFor(workspace)
+	if !ok {
+		return nil
 	}
-	return nil
+	if m.name == "yarn" && yarnBerry(workspace) {
+		// Berry has no --frozen-lockfile; on Yarn 4 the old flag also
+		// migrates the project and writes .yarnrc.yml into the tree.
+		return []string{"yarn", "install", "--immutable"}
+	}
+	return m.install
 }
 
 // yarnBerry reports whether workspace uses Yarn 2 or newer, by its

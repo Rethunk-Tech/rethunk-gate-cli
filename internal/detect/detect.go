@@ -393,29 +393,69 @@ func (p Project) workspaceOrRoot() string {
 
 var manifestNames = []string{"go.mod", "package.json", "pyproject.toml", "Cargo.toml", "Makefile"}
 
-// bunLockNames are the two spellings of bun's lockfile -- the text bun.lock
-// current bun writes, and the binary bun.lockb older bun wrote. Both say the
-// same thing, so every place that asks "is this a bun workspace" reads this
-// one list. Half-recognising a project is worse than not recognising it: a
-// root found as a workspace here but not by packageRunner (or the reverse)
-// leaves resolve searching the wrong bin directory and a global tool winning
-// over the project's own.
-var bunLockNames = []string{"bun.lock", "bun.lockb"}
-
-// IsBunWorkspace reports whether dir holds a bun lockfile. Exported for
-// doctor, which asks the same question about a repository and would otherwise
-// keep a third copy of the spellings.
-func IsBunWorkspace(dir string) bool {
-	return slices.ContainsFunc(bunLockNames, func(name string) bool {
-		return exists(filepath.Join(dir, name))
-	})
+// nodeManager is one Node package manager: the lockfiles that name it and the
+// argv that runs a script and installs from the lockfile. The slice order is
+// the precedence: bun before yarn, npm, and pnpm, so a stray pnpm-lock.yaml
+// beside bun.lock does not steal the runner. Both bun spellings (the text
+// bun.lock and the binary bun.lockb) say the same thing; half-recognising a
+// project leaves resolve searching the wrong bin directory and a global tool
+// winning over the project's own.
+type nodeManager struct {
+	name    string
+	locks   []string
+	run     []string
+	install []string
 }
 
-var workspaceNames = slices.Concat(
-	[]string{"turbo.json"},
-	bunLockNames,
-	[]string{"yarn.lock", "pnpm-lock.yaml", "package-lock.json", "npm-shrinkwrap.json"},
-)
+var nodeManagers = []nodeManager{
+	{"bun", []string{"bun.lock", "bun.lockb"}, []string{"bun", "run"}, []string{"bun", "install", "--frozen-lockfile"}},
+	{"yarn", []string{"yarn.lock"}, []string{"yarn", "run"}, []string{"yarn", "install", "--frozen-lockfile"}},
+	// A shrinkwrap is npm's publishable package-lock.json.
+	{"npm", []string{"package-lock.json", "npm-shrinkwrap.json"}, []string{"npm", "run"}, []string{"npm", "ci"}},
+	{"pnpm", []string{"pnpm-lock.yaml"}, []string{"pnpm", "run"}, []string{"pnpm", "install", "--frozen-lockfile"}},
+}
+
+// NodeLock is a lockfile present in a directory and the manager it names.
+type NodeLock struct{ Manager, File string }
+
+// NodeLockfiles lists the Node lockfiles in dir in precedence order, so the
+// first is the manager that runs the project. Exported for doctor, which asks
+// the same questions about a repository.
+func NodeLockfiles(dir string) []NodeLock {
+	var out []NodeLock
+	for _, m := range nodeManagers {
+		for _, name := range m.locks {
+			if exists(filepath.Join(dir, name)) {
+				out = append(out, NodeLock{m.name, name})
+			}
+		}
+	}
+	return out
+}
+
+// nodeManagerFor is the first manager whose lockfile is in dir.
+func nodeManagerFor(dir string) (nodeManager, bool) {
+	locks := NodeLockfiles(dir)
+	if len(locks) == 0 {
+		return nodeManager{}, false
+	}
+	return nodeManagers[slices.IndexFunc(nodeManagers, func(m nodeManager) bool { return m.name == locks[0].Manager })], true
+}
+
+// IsBunWorkspace reports whether dir holds a bun lockfile.
+func IsBunWorkspace(dir string) bool {
+	return slices.ContainsFunc(NodeLockfiles(dir), func(l NodeLock) bool { return l.Manager == "bun" })
+}
+
+var workspaceNames = slices.Concat([]string{"turbo.json"}, nodeLockNames())
+
+func nodeLockNames() []string {
+	var names []string
+	for _, m := range nodeManagers {
+		names = append(names, m.locks...)
+	}
+	return names
+}
 
 // uvLockNames is the lockfile `uv sync --locked` reads. Kept out of
 // workspaceNames so it cannot win the Node workspace walk.
