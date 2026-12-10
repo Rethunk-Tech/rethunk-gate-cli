@@ -1349,7 +1349,7 @@ func ciPackageDirs(root string) []string {
 			continue
 		}
 		for _, dir := range workingDirectories(string(data)) {
-			rel := filepath.Clean(dir)
+			rel := filepath.ToSlash(filepath.Clean(dir))
 			if strings.Contains(dir, "${{") || rel == "." || !filepath.IsLocal(rel) || slices.Contains(dirs, rel) {
 				continue
 			}
