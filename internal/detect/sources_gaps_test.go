@@ -61,6 +61,15 @@ func TestNodeToolWithADeclaredDependencyAndNoInstallIsEmpty(t *testing.T) {
 	qt.Check(t, qt.Equals(nodeTool(t.TempDir(), &Project{}, pkg, "biome", "biome"), ""))
 }
 
+func TestNodeToolIgnoresALoneUvInstall(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	pkg := PackageJSON{DevDeps: map[string]string{"biome": "1"}}
+	proj := &Project{Installs: []Install{{Dir: "/d", Argv: []string{"uv", "sync", "--locked"}}}}
+	qt.Check(t, qt.Equals(nodeTool(t.TempDir(), proj, pkg, "biome", "biome"), ""))
+	proj.Installs = []Install{{Dir: "/d", Argv: []string{"npm", "ci"}}, proj.Installs[0]}
+	qt.Check(t, qt.Equals(nodeTool(t.TempDir(), proj, pkg, "biome", "biome"), filepath.Join("/d", "node_modules", ".bin", "biome")))
+}
+
 func TestToolKey(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
