@@ -76,6 +76,11 @@ pass from <root>`, and `--json` adds a top-level
 `"reuse": {"head": "<sha>", "from": "<root whose pass it reuses>"}`, absent
 otherwise. It is the decision the run makes, read without writing anything.
 
+`--json` also reports the [memory cap](#memory-cap) a run started now would sit
+under: `"memory": {"cap": N, "used": N, "headroom": N}`, in bytes. `cap` is the
+scope gate would open, with `used` 0, or else the tightest enclosing
+`memory.max`, with `used` its `memory.current`. Absent when no cap would apply.
+
 A scalar with nothing to say is omitted (a wrapped command has no `root` /
 `name` / `source`; `workspace` only when it differs from `root`). Collections
 are always `[]`, never `null`.

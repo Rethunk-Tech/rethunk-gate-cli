@@ -302,6 +302,44 @@ var cgroupQuota = func() (cpu, pids string) {
 	return cpu, pids
 }
 
+// cgroupUsed is memory.current at the level whose memory.max is tightest: what
+// already counts against the cap that bounds this process.
+var cgroupUsed = func() uint64 {
+	dir, ok := cgroupDir()
+	var limit, used uint64
+	for ; ok && len(dir) > len(cgroupFS); dir = filepath.Dir(dir) {
+		data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "memory.max")))
+		if err != nil {
+			continue
+		}
+		n, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+		if err != nil || (limit != 0 && n >= limit) {
+			continue
+		}
+		limit = n
+		cur, _ := os.ReadFile(filepath.Clean(filepath.Join(dir, "memory.current")))
+		used, _ = strconv.ParseUint(strings.TrimSpace(string(cur)), 10, 64)
+	}
+	return used
+}
+
+// runMemory is the cap a run started now would sit under and what is already
+// used under it: a fresh scope of size when gate would open one, else the
+// enclosing cap. ok is false when no cap would apply.
+func runMemory(size string, explicit bool, e env.Env) (limit, used uint64, ok bool) {
+	if !memoryOn(size) {
+		return 0, 0, false
+	}
+	if shouldScopeRun(size, explicit, e) {
+		want, err := config.ParseSizeBytes(size)
+		return want, 0, err == nil
+	}
+	if limit, capped := cgroupLimit(); capped && limit > 0 {
+		return limit, cgroupUsed(), true
+	}
+	return 0, 0, false
+}
+
 // ownCgroupFile reads a file of this process's cgroup v2 directory.
 func ownCgroupFile(name string) (string, bool) {
 	dir, ok := cgroupDir()

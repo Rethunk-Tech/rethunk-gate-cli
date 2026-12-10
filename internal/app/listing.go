@@ -46,6 +46,17 @@ type listing struct {
 	// instead of running: Head is the commit it stands for, From the root
 	// whose pass it is.
 	Reuse *listedReuse `json:"reuse,omitempty"`
+
+	// Memory is the cap a run would sit under, in bytes, with what is
+	// already used under it and the headroom left. Absent when no cap
+	// would apply.
+	Memory *listedMemory `json:"memory,omitempty"`
+}
+
+type listedMemory struct {
+	Cap      uint64 `json:"cap"`
+	Used     uint64 `json:"used"`
+	Headroom uint64 `json:"headroom"`
 }
 
 type listedReuse struct {
@@ -131,6 +142,9 @@ func writeListingJSON(w io.Writer, project detect.Project, files []string, opts 
 	}
 	if opts.reuse != nil {
 		out.Reuse = &listedReuse{Head: opts.reuse.rec.Head, From: opts.reuse.from}
+	}
+	if limit, used, ok := runMemory(opts.memory, opts.memExplicit, opts.environ()); ok {
+		out.Memory = &listedMemory{Cap: limit, Used: used, Headroom: limit - min(used, limit)}
 	}
 	// Same rule the text listing follows: a workspace equal to the root is
 	// the root said twice, and reporting it would invite a consumer to treat
