@@ -26,15 +26,21 @@ func actionsRepo(t *testing.T, remote string) string {
 	return dir
 }
 
-func TestActionsAllowedFailsOnRefusedAction(t *testing.T) {
-	t.Parallel()
-	dir := actionsRepo(t, "git@github.com:o/r.git")
-	fetch := func(p string) ([]byte, error) {
+// selectedFetch answers the permissions call with "selected" and every other
+// path with selectedActions.
+func selectedFetch(selectedActions string) func(string) ([]byte, error) {
+	return func(p string) ([]byte, error) {
 		if p == "repos/o/r/actions/permissions" {
 			return []byte(`{"allowed_actions":"selected"}`), nil
 		}
-		return []byte(`{"github_owned_allowed":true,"patterns_allowed":[]}`), nil
+		return []byte(selectedActions), nil
 	}
+}
+
+func TestActionsAllowedFailsOnRefusedAction(t *testing.T) {
+	t.Parallel()
+	dir := actionsRepo(t, "git@github.com:o/r.git")
+	fetch := selectedFetch(`{"github_owned_allowed":true,"patterns_allowed":[]}`)
 	var stderr bytes.Buffer
 	qt.Check(t, qt.Equals(checkAllowedActions(testCtx(t), dir, fetch, "2026-11-21", &stderr), Code(1)))
 	qt.Check(t, qt.StringContains(stderr.String(), "ci.yml:4: EndBug/label-sync@v2: not allowed"))
@@ -124,12 +130,7 @@ func TestReportPartialWritesToTheParentsFile(t *testing.T) {
 func TestActionsAllowedWarnOnlyFindingPasses(t *testing.T) {
 	t.Parallel()
 	dir := actionsRepo(t, "git@github.com:o/r.git")
-	fetch := func(p string) ([]byte, error) {
-		if p == "repos/o/r/actions/permissions" {
-			return []byte(`{"allowed_actions":"selected"}`), nil
-		}
-		return []byte(`{"github_owned_allowed":true,"verified_allowed":true,"patterns_allowed":[]}`), nil
-	}
+	fetch := selectedFetch(`{"github_owned_allowed":true,"verified_allowed":true,"patterns_allowed":[]}`)
 	var stderr bytes.Buffer
 	qt.Check(t, qt.Equals(checkAllowedActions(testCtx(t), dir, fetch, "2026-11-21", &stderr), Success))
 	qt.Check(t, qt.StringContains(stderr.String(), "EndBug/label-sync@v2"))
@@ -138,12 +139,7 @@ func TestActionsAllowedWarnOnlyFindingPasses(t *testing.T) {
 func TestActionsAllowedJSONNeedsNoLinter(t *testing.T) {
 	t.Parallel()
 	dir := actionsRepo(t, "git@github.com:o/r.git")
-	fetch := func(p string) ([]byte, error) {
-		if p == "repos/o/r/actions/permissions" {
-			return []byte(`{"allowed_actions":"selected"}`), nil
-		}
-		return []byte(`{"patterns_allowed":[]}`), nil
-	}
+	fetch := selectedFetch(`{"patterns_allowed":[]}`)
 	var stdout, stderr bytes.Buffer
 	code := runActionsAllowedWith(testCtx(t), dir, []string{"--json"}, fetch, &stdout, &stderr)
 	qt.Check(t, qt.Equals(code, Code(1)))
@@ -158,12 +154,7 @@ func TestActionsAllowedFromASubdirectoryReadsTheRepoWorkflows(t *testing.T) {
 	dir := actionsRepo(t, "git@github.com:o/r.git")
 	sub := filepath.Join(dir, "docs")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(sub, 0o750)))
-	fetch := func(p string) ([]byte, error) {
-		if p == "repos/o/r/actions/permissions" {
-			return []byte(`{"allowed_actions":"selected"}`), nil
-		}
-		return []byte(`{"patterns_allowed":[]}`), nil
-	}
+	fetch := selectedFetch(`{"patterns_allowed":[]}`)
 	var stdout, stderr bytes.Buffer
 	code := runActionsAllowedWith(testCtx(t), sub, []string{"--json"}, fetch, &stdout, &stderr)
 	qt.Check(t, qt.Equals(code, Code(1)), qt.Commentf("stdout = %s", stdout.String()))

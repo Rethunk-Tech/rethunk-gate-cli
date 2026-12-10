@@ -37,6 +37,17 @@ func holdLock(t *testing.T, ctx context.Context, dir string) (release func()) {
 	return release
 }
 
+// runWithin20s runs gate with a deadline, for a test that holds a lock the
+// run must not wait on.
+func runWithin20s(t *testing.T, args ...string) (Code, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(testCtx(t), 20*time.Second)
+	defer cancel()
+	var stderr bytes.Buffer
+	code := Run(ctx, "v", args, &bytes.Buffer{}, &stderr)
+	return code, stderr.String()
+}
+
 func TestConcurrentRunsSerializeAndShareTheResult(t *testing.T) {
 	t.Parallel()
 	marker := filepath.Join(t.TempDir(), "ran")
@@ -95,12 +106,9 @@ func TestWorktreeScopeKeepsWorktreesApart(t *testing.T) {
 	qt.Assert(t, qt.IsTrue(ok))
 	defer release()
 
-	ctx, cancel := context.WithTimeout(testCtx(t), 20*time.Second)
-	defer cancel()
-	var stderr bytes.Buffer
-	code := Run(ctx, "v", []string{"-C", other}, &bytes.Buffer{}, &stderr)
-	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr.String()))
-	qt.Check(t, qt.IsFalse(strings.Contains(stderr.String(), "for another gate")))
+	code, stderr := runWithin20s(t, "-C", other)
+	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.IsFalse(strings.Contains(stderr, "for another gate")))
 }
 
 // Two full runs in two worktrees of one repository take turns: the second
@@ -155,11 +163,8 @@ func TestNoLockSkipsTheLock(t *testing.T) {
 			setenv(t, noLockEnv, tc.env)
 			release := holdLock(t, testCtx(t), root)
 			defer release()
-			ctx, cancel := context.WithTimeout(testCtx(t), 20*time.Second)
-			defer cancel()
-			var stderr bytes.Buffer
-			code := Run(ctx, "v", append([]string{"-C", root}, tc.args...), &bytes.Buffer{}, &stderr)
-			qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr.String()))
+			code, stderr := runWithin20s(t, append([]string{"-C", root}, tc.args...)...)
+			qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 		})
 	}
 }
