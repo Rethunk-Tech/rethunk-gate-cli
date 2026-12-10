@@ -321,9 +321,7 @@ func TestThePythonVulnGateFollowsTheLockfile(t *testing.T) {
 	testutil.Write(t, bare, "pyproject.toml", "[project]\nname = \"demo\"\n")
 
 	proj := detect(t, bare)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool {
-		return g.Name == "vuln"
-	})), qt.Commentf("a vuln gate was claimed with nothing to audit"))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "vuln")), qt.Commentf("a vuln gate was claimed with nothing to audit"))
 	qt.Check(t, qt.IsTrue(hasNote(proj, "uv.lock")), qt.Commentf("notes = %v", proj.Notes))
 }
 
@@ -361,9 +359,7 @@ func TestThePythonTestGateNeedsPytestDeclared(t *testing.T) {
 	bare := t.TempDir()
 	testutil.Write(t, bare, "pyproject.toml", "[project]\nname = \"demo\"\n")
 	proj := detect(t, bare)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool {
-		return g.Name == "test"
-	})), qt.Commentf("a pytest gate was claimed for a project with no tests"))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "test")), qt.Commentf("a pytest gate was claimed for a project with no tests"))
 	qt.Check(t, qt.IsTrue(hasNote(proj, "pytest not declared")), qt.Commentf("notes = %v", proj.Notes))
 
 	declared := t.TempDir()
@@ -390,9 +386,7 @@ func TestTheWorkflowLinterIsNamedWorkflowsAndCiIsNotAGate(t *testing.T) {
 
 	proj := detect(t, dir)
 	// The role a project declares is not claimed...
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool {
-		return g.Name == "ci"
-	})), qt.Commentf("a ci gate was claimed"))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "ci")), qt.Commentf("a ci gate was claimed"))
 	// ...but the decision is stated rather than left as silence.
 	// Both halves: a note about aggregation that never names ci would not be
 	// this decision being explained.
@@ -414,7 +408,7 @@ func TestWorkflowsGateIsSkippedWithoutActionlint(t *testing.T) {
 
 	proj, err := Detect(t.Context(), dir)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "workflows" })),
+	qt.Check(t, qt.IsFalse(hasGate(proj, "workflows")),
 		qt.Commentf("a workflows gate was claimed with no actionlint to run it"))
 	qt.Check(t, qt.IsTrue(hasNote(proj, "brew install actionlint")), qt.Commentf("notes = %v", proj.Notes))
 }
@@ -523,14 +517,10 @@ func TestTheRustConventionTier(t *testing.T) {
 	qt.Check(t, qt.Equals(gateNamed(t, proj, "lint").Display(), "cargo clippy"))
 	// `cargo build` type-checks as it compiles, so a typecheck gate here would
 	// compile the crate a second time for an answer build already gave.
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool {
-		return g.Name == "typecheck"
-	})), qt.Commentf("a typecheck gate runs the compiler twice"))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "typecheck")), qt.Commentf("a typecheck gate runs the compiler twice"))
 	// The vuln gate follows the tool, and its absence is stated rather than
 	// silent -- the same shape govulncheck uses.
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool {
-		return g.Name == "vuln"
-	})), qt.Commentf("a vuln gate was claimed with no cargo-audit to run it"))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "vuln")), qt.Commentf("a vuln gate was claimed with no cargo-audit to run it"))
 	qt.Check(t, qt.IsTrue(hasNote(proj, "cargo install cargo-audit")),
 		qt.Commentf("notes = %v", proj.Notes))
 
@@ -538,9 +528,7 @@ func TestTheRustConventionTier(t *testing.T) {
 	// rather than a lesser linter standing in for one.
 	t.Setenv("PATH", filepath.Join(dir, "no-such-bin"))
 	bare := detect(t, dir)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(bare.Gates, func(g Gate) bool {
-		return g.Name == "lint"
-	})), qt.Commentf("a lint gate was claimed with no clippy to run it"))
+	qt.Check(t, qt.IsFalse(hasGate(bare, "lint")), qt.Commentf("a lint gate was claimed with no clippy to run it"))
 	qt.Check(t, qt.IsTrue(hasNote(bare, "rustup component add clippy")),
 		qt.Commentf("notes = %v", bare.Notes))
 
@@ -566,9 +554,7 @@ func TestTheCiAggregateIsDeclinedOnlyWhenItsGatesAreScheduled(t *testing.T) {
 	testutil.Write(t, scheduled, "Makefile", "ci: lint test\nlint:\n\ttrue\ntest:\n\ttrue\n")
 
 	proj := detect(t, scheduled)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool {
-		return g.Name == aggregateNames[0]
-	})), qt.Commentf("ci ran beside the gates it aggregates, so each of them ran twice"))
+	qt.Check(t, qt.IsFalse(hasGate(proj, aggregateNames[0])), qt.Commentf("ci ran beside the gates it aggregates, so each of them ran twice"))
 	qt.Check(t, qt.IsTrue(hasNote(proj, "already scheduling")),
 		qt.Commentf("notes = %v", proj.Notes))
 
@@ -595,9 +581,7 @@ func TestATurboCiTaskIsReportedRatherThanRun(t *testing.T) {
 	testutil.WriteExecutable(t, dir, "node_modules/.bin/turbo")
 
 	proj := detect(t, dir)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool {
-		return g.Name == aggregateNames[0]
-	})), qt.Commentf("a ci gate was claimed: it would run every gate twice"))
+	qt.Check(t, qt.IsFalse(hasGate(proj, aggregateNames[0])), qt.Commentf("a ci gate was claimed: it would run every gate twice"))
 	qt.Check(t, qt.IsTrue(hasNote(proj, turboSource+aggregateNames[0])),
 		qt.Commentf("notes = %v", proj.Notes))
 }
@@ -631,38 +615,43 @@ func TestEitherBunLockfileSpellingMarksTheWorkspace(t *testing.T) {
 }
 
 // A recognised lockfile picks its own runner. Defaulting a pnpm workspace to
-// bun would run the wrong manager against that lockfile.
-func TestPnpmLockfileSelectsPnpmRunner(t *testing.T) {
+// bun would run the wrong manager against that lockfile. bun.lock is checked
+// first, so a workspace that also has pnpm-lock.yaml still runs bun; moving the
+// pnpm case above IsBunWorkspace fails the second case.
+func TestLockfileSelectsTheRunner(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "pnpm-lock.yaml", "")
-	testutil.Write(t, root, "package.json", `{"scripts":{"test":"vitest"}}`)
+	for _, tc := range []struct {
+		name   string
+		locks  []string
+		member bool // also detect a workspace member below the root
+		want   string
+	}{
+		{"pnpm", []string{"pnpm-lock.yaml"}, true, "pnpm run test"},
+		{"bun beats pnpm", []string{"bun.lock", "pnpm-lock.yaml"}, false, "bun run test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for _, lock := range tc.locks {
+				testutil.Write(t, root, lock, "")
+			}
+			testutil.Write(t, root, "package.json", `{"scripts":{"test":"vitest"}}`)
 
-	proj := detect(t, root)
-	qt.Check(t, qt.Equals(gateNamed(t, proj, "test").Display(), "pnpm run test"),
-		qt.Commentf("the lockfile did not pick pnpm as the runner"))
-
-	pkg := filepath.Join(root, "packages", "web")
-	testutil.Write(t, pkg, "package.json", `{"scripts":{"test":"vitest"}}`)
-	member := detect(t, pkg)
-	qt.Check(t, qt.Equals(member.Workspace, root),
-		qt.Commentf("the lockfile root was not found"))
-	qt.Check(t, qt.Equals(gateNamed(t, member, "test").Display(), "pnpm run test"),
-		qt.Commentf("a workspace member did not inherit the pnpm runner"))
-}
-
-// bun.lock is checked first. A workspace that also has pnpm-lock.yaml still
-// runs bun, so moving the pnpm case above IsBunWorkspace fails this.
-func TestBunLockfileBeatsPnpmWhenBothExist(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "bun.lock", "")
-	testutil.Write(t, root, "pnpm-lock.yaml", "")
-	testutil.Write(t, root, "package.json", `{"scripts":{"test":"vitest"}}`)
-
-	proj := detect(t, root)
-	qt.Check(t, qt.Equals(gateNamed(t, proj, "test").Display(), "bun run test"),
-		qt.Commentf("bun.lock did not win over pnpm-lock.yaml"))
+			proj := detect(t, root)
+			qt.Check(t, qt.Equals(gateNamed(t, proj, "test").Display(), tc.want),
+				qt.Commentf("the lockfile did not pick the runner"))
+			if !tc.member {
+				return
+			}
+			pkg := filepath.Join(root, "packages", "web")
+			testutil.Write(t, pkg, "package.json", `{"scripts":{"test":"vitest"}}`)
+			member := detect(t, pkg)
+			qt.Check(t, qt.Equals(member.Workspace, root),
+				qt.Commentf("the lockfile root was not found"))
+			qt.Check(t, qt.Equals(gateNamed(t, member, "test").Display(), tc.want),
+				qt.Commentf("a workspace member did not inherit the runner"))
+		})
+	}
 }
 
 // Shell scripts belong to no toolchain, so nothing else claims them.
@@ -707,7 +696,7 @@ func TestShellGateIsSkippedWithoutShellcheck(t *testing.T) {
 
 	proj, err := Detect(t.Context(), dir)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "shell" })),
+	qt.Check(t, qt.IsFalse(hasGate(proj, "shell")),
 		qt.Commentf("a shell gate was claimed with no shellcheck to run it"))
 	qt.Check(t, qt.IsTrue(hasNote(proj, "brew install shellcheck")), qt.Commentf("notes = %v", proj.Notes))
 }
@@ -721,7 +710,7 @@ func TestNoShellGateWithoutScripts(t *testing.T) {
 
 	proj, err := Detect(t.Context(), dir)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "shell" })))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "shell")))
 	qt.Check(t, qt.IsFalse(hasNote(proj, "shellcheck")), qt.Commentf("notes = %v", proj.Notes))
 }
 
@@ -734,7 +723,7 @@ func TestAnAggregateNamedCheckIsTreatedLikeCi(t *testing.T) {
 	testutil.Write(t, dir, "Makefile", "check: lint\n\ttrue\nlint:\n\ttrue\n")
 
 	proj := detect(t, dir)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "check" })),
+	qt.Check(t, qt.IsFalse(hasGate(proj, "check")),
 		qt.Commentf("check ran beside the gate it aggregates"))
 	// Stated rather than silent, which is the whole point: the reader can see
 	// that check exists and why it is not being run.
@@ -981,7 +970,7 @@ func TestCIRunPackageReachedByAScheduledMakeTargetIsNotGated(t *testing.T) {
 	t.Parallel()
 	root := ciPackageRepo(t, "OUT := a:b\n.PHONY: build \\\n  frontend-build\nbuild: backend frontend-build\nbackend:\n\t@echo ok\n\n# a: b\nfrontend-build:\n\t@cd frontend && bun run build\n")
 	proj := detect(t, root)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "frontend" })))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "frontend")))
 	qt.Check(t, qt.IsTrue(hasNote(proj, "CI runs frontend/, and Makefile target build already enters it")))
 	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Installs, func(i Install) bool { return strings.HasSuffix(i.Dir, "frontend") })))
 }
@@ -1004,7 +993,7 @@ func TestCIRunPackageReachedByARootPackageScriptIsNotGated(t *testing.T) {
 	testutil.Write(t, root, "web/package.json", `{"scripts":{"build":"vite build"}}`)
 	testutil.Write(t, root, "web/bun.lock", "")
 	proj := detect(t, root)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "web" })))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "web")))
 }
 
 // The paper-trail shape: a Python root whose CI builds and tests a Go module
@@ -1075,7 +1064,7 @@ func TestTurboFromAWorkspaceMemberClaimsOnlyItsOwnScripts(t *testing.T) {
 
 	proj := detect(t, filepath.Join(root, "apps", "web"))
 	qt.Check(t, qt.DeepEquals(gateNamed(t, proj, "test").Argv, []string{turbo, "run", "test"}))
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "build" || g.Name == "lint" })))
+	qt.Check(t, qt.IsFalse((hasGate(proj, "build") || hasGate(proj, "lint"))))
 }
 
 // CI runs package scripts no role covers, and the tasks a declined ci
@@ -1208,7 +1197,7 @@ func TestCIScriptStepsReadWorkflowLevelEnvAndDefaults(t *testing.T) {
 
 	proj := detect(t, root)
 	qt.Check(t, qt.DeepEquals(gateNamed(t, proj, "knip").Env, map[string]string{"NODE_ENV": "test", "SHARED": "job", "CI": "true"}))
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "sub" })), qt.Commentf("gates = %v", proj.Gates))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "sub")), qt.Commentf("gates = %v", proj.Gates))
 }
 
 // A block scalar holding one command is that command: `run: |` then
@@ -1223,7 +1212,7 @@ func TestCIScriptStepsReadABlockScalarRun(t *testing.T) {
 	proj := detect(t, root)
 	qt.Check(t, qt.DeepEquals(gateNamed(t, proj, "knip").Argv, []string{"bun", "run", "knip"}))
 	qt.Check(t, qt.Equals(gateNamed(t, proj, "pagefind").Env["A"], "b"))
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "two" })), qt.Commentf("gates = %v", proj.Gates))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "two")), qt.Commentf("gates = %v", proj.Gates))
 }
 
 // Go's convention build discards what it compiles, so nothing a CI step runs
@@ -1386,7 +1375,7 @@ func TestCIScriptStepsDoNotExpandPipelines(t *testing.T) {
 	testutil.Write(t, root, ".github/workflows/ci.yml", "on: [push, pull_request]\njobs:\n  a:\n    steps:\n      - run: bun run ci\n")
 
 	proj := detect(t, root)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "extra" })),
+	qt.Check(t, qt.IsFalse(hasGate(proj, "extra")),
 		qt.Commentf("gates = %v", proj.Gates))
 }
 
@@ -1431,7 +1420,7 @@ func TestMarkdownGateFollowsTheConfig(t *testing.T) {
 			t.Setenv("PATH", bin)
 
 			proj := detect(t, dir)
-			got := slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "markdown" })
+			got := hasGate(proj, "markdown")
 			qt.Check(t, qt.Equals(got, c.want))
 			if c.want {
 				qt.Check(t, qt.HasLen(gateNamed(t, proj, "markdown").Argv, c.args))
@@ -1467,9 +1456,7 @@ func TestCanonVerifyGateIsSilentWhenCanonIsAbsent(t *testing.T) {
 	t.Setenv("PATH", filepath.Join(dir, "no-such-bin"))
 
 	proj := detect(t, dir)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool {
-		return g.Name == "canon"
-	})), qt.Commentf("gates = %v", proj.Gates))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "canon")), qt.Commentf("gates = %v", proj.Gates))
 	qt.Check(t, qt.IsFalse(hasNote(proj, "canon")), qt.Commentf("notes = %v", proj.Notes))
 }
 
@@ -1485,9 +1472,7 @@ func TestCanonVerifyGateIsSkippedWhenAMakefileAlreadyRunsIt(t *testing.T) {
 	t.Setenv("PATH", filepath.Join(dir, "bin"))
 
 	proj := detect(t, dir)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool {
-		return g.Name == "canon"
-	})), qt.Commentf("gates = %v", proj.Gates))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "canon")), qt.Commentf("gates = %v", proj.Gates))
 }
 
 // A check script that is one command of its own (`astro check`) is not an
@@ -1503,7 +1488,7 @@ func TestAnAggregateScriptRunningItsOwnCommandIsAGate(t *testing.T) {
 	dir = t.TempDir()
 	testutil.Write(t, dir, "package.json", `{"scripts":{"build":"astro build","lint":"biome check .","check":"bun run lint && bun run build"}}`)
 	proj = detect(t, dir)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "check" })))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "check")))
 
 	dir = t.TempDir()
 	testutil.Write(t, dir, "package.json", `{"scripts":{"build":"astro build","lint":"biome check .","check":"bun run lint && astro check"}}`)
@@ -1671,7 +1656,7 @@ func TestNoWorkflowsGateForADirectoryWithoutYAML(t *testing.T) {
 	testutil.WriteExecutable(t, dir, "node_modules/.bin/actionlint")
 
 	proj := detect(t, dir)
-	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "workflows" })))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "workflows")))
 }
 
 func TestUnreadableDirectoryDoesNotHideTheWalk(t *testing.T) {

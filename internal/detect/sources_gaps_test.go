@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -24,7 +23,7 @@ func TestCanonGateStaysWhenTheMakefileDoesNotRunCanonVerify(t *testing.T) {
 	t.Setenv("PATH", dir+"/bin")
 	qt.Check(t, qt.IsFalse(projectDeclaresCanonVerify(dir)))
 	proj := detect(t, dir)
-	qt.Check(t, qt.IsTrue(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "canon" })), qt.Commentf("gates = %v", proj.Gates))
+	qt.Check(t, qt.IsTrue(hasGate(proj, "canon")), qt.Commentf("gates = %v", proj.Gates))
 }
 
 func TestBunTestConventionNeedsABunWorkspaceAndRealTestFiles(t *testing.T) {
