@@ -1344,11 +1344,12 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		defer func() { _ = removeAllWritable(home) }()
 	}
 
-	logFile, err := openLog(opts.environ(), &res, spec)
+	file, err := openLog(opts.environ(), &res, spec)
 	if err != nil {
 		res.fatalErr = err
 		return res
 	}
+	logFile := wrapLog(file)
 
 	res.tracker = newLineTracker(opts.tail)
 	cache := &cacheScanner{}
@@ -1414,9 +1415,10 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	// gate owns the pipe, because exec reports a writer that outlived the
 	// command (ErrWaitDelay) only when the command succeeded, and a failing
 	// command's log would end early without a word.
-	pr, pw, pipeErr := os.Pipe()
+	pr, pw, pipeErr := makePipe()
 	if pipeErr != nil {
 		res.fatalErr = fmt.Errorf("cannot make a pipe for the command's output: %w", pipeErr)
+		finishUnstartedLog(logFile, &res)
 		return res
 	}
 	cmd.Stdout = pw
@@ -1530,6 +1532,24 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 
 	return res
 }
+
+// finishUnstartedLog gives a log opened for a command that never ran the same
+// trailer and close reporting as one that did.
+func finishUnstartedLog(logFile io.WriteCloser, res *gateResult) {
+	res.code = Fatal
+	if err := writeTrailer(logFile, *res, false); err != nil {
+		res.fatalErr = fmt.Errorf("%w; log %s may be incomplete: %w", res.fatalErr, res.logPath, err)
+	}
+	if err := logFile.Close(); err != nil {
+		res.fatalErr = fmt.Errorf("%w; log %s may be incomplete: %w", res.fatalErr, res.logPath, err)
+	}
+}
+
+// Seams for tests that need the log or the pipe to fail.
+var (
+	wrapLog  = func(f *os.File) io.WriteCloser { return f }
+	makePipe = os.Pipe
+)
 
 // lenientWriter remembers the first write error and keeps accepting bytes.
 // io.MultiWriter stops at the first failing writer, which would stop the copy
