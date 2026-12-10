@@ -476,7 +476,7 @@ func checkGoRace(root string, proj detect.Project, cfg config.Config, add func(F
 	}
 	var gate strings.Builder
 	for line := range strings.SplitSeq(text.String(), "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
+		if !detect.IsCommentLine(line) {
 			gate.WriteString(line)
 			gate.WriteByte('\n')
 		}
@@ -764,12 +764,12 @@ func JobRanges(lines []string) [][2]int {
 		switch {
 		case strings.HasPrefix(line, "jobs:"):
 			inJobs, indent = true, -1
-		case !inJobs || strings.TrimSpace(line) == "" || detect.IsCommentLine(line):
+		case !inJobs || detect.IsBlankOrComment(line):
 		case line[0] != ' ':
 			closeJob(i)
 			inJobs = false
 		default:
-			ind := len(line) - len(strings.TrimLeft(line, " "))
+			ind := detect.Indent(line)
 			if indent < 0 {
 				indent = ind
 			}
@@ -971,7 +971,7 @@ func YAMLStep(lines []string, i int) (start, end int, ok bool) {
 	var di int
 	// A dash deeper than line i is a nested list or a block scalar line, not
 	// the step's own.
-	lineIndent := len(lines[i]) - len(strings.TrimLeft(lines[i], " "))
+	lineIndent := detect.Indent(lines[i])
 	for start >= 0 {
 		if ind, isDash := yamlDash(lines[start]); isDash && ind <= lineIndent {
 			di = ind
@@ -985,14 +985,14 @@ func YAMLStep(lines []string, i int) (start, end int, ok bool) {
 	end = start + 1
 	for end < len(lines) {
 		line := lines[end]
-		if strings.TrimSpace(line) == "" || detect.IsCommentLine(line) {
+		if detect.IsBlankOrComment(line) {
 			end++
 			continue
 		}
 		if ind, isDash := yamlDash(line); isDash && ind <= di {
 			break
 		}
-		if len(line)-len(strings.TrimLeft(line, " ")) <= di {
+		if detect.Indent(line) <= di {
 			break
 		}
 		end++
@@ -1365,10 +1365,10 @@ func dependabotEntries(lines []string) []dependabotEntry {
 	inUpdates := false
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		if detect.IsBlankOrComment(line) {
 			continue
 		}
-		indent := len(line) - len(strings.TrimLeft(line, " "))
+		indent := detect.Indent(line)
 		if indent == 0 {
 			inUpdates = strings.HasPrefix(trimmed, "updates:")
 			itemIndent = -1

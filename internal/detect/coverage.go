@@ -125,7 +125,7 @@ func eachCIRunLine(ctx context.Context, root string, visit func(file string, num
 			}
 			if strings.HasPrefix(body, "|") || strings.HasPrefix(body, ">") {
 				for j := i + 1; j < len(lines); j++ {
-					if strings.TrimSpace(lines[j]) != "" && indent(lines[j]) <= keyIndent {
+					if strings.TrimSpace(lines[j]) != "" && Indent(lines[j]) <= keyIndent {
 						break
 					}
 					visit(rel, j+1, lines[j])
@@ -140,7 +140,7 @@ func eachCIRunLine(ctx context.Context, root string, visit func(file string, num
 
 // invocationsIn returns the known tools one line of shell invokes.
 func invocationsIn(line, file string, number int) []ciInvocation {
-	if strings.Contains(line, "${{") || strings.HasPrefix(strings.TrimSpace(line), "#") {
+	if strings.Contains(line, "${{") || IsCommentLine(line) {
 		return nil
 	}
 	var steps []ciInvocation

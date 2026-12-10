@@ -528,7 +528,7 @@ func spliceFlowWith(line, input string) (string, bool, bool) {
 
 func stepHasInput(lines []string, start, usesIndent int, input string) bool {
 	end := start
-	for end < len(lines) && (strings.TrimSpace(lines[end]) == "" || indentOf(lines[end]) > usesIndent) {
+	for end < len(lines) && (strings.TrimSpace(lines[end]) == "" || detect.Indent(lines[end]) > usesIndent) {
 		end++
 	}
 	return doctor.InputEnabled(strings.Join(lines[start:end], "\n"), input)
@@ -538,11 +538,11 @@ func stepHasInput(lines []string, start, usesIndent int, input string) bool {
 // default two columns in when there is none to copy.
 func childIndent(lines []string, from, end, usesIndent int) int {
 	for k := from; k < end; k++ {
-		if t := strings.TrimSpace(lines[k]); t != "" && !strings.HasPrefix(t, "#") {
-			if indentOf(lines[k]) <= usesIndent {
+		if !detect.IsBlankOrComment(lines[k]) {
+			if detect.Indent(lines[k]) <= usesIndent {
 				break
 			}
-			return indentOf(lines[k])
+			return detect.Indent(lines[k])
 		}
 	}
 	return usesIndent + 2
@@ -551,7 +551,7 @@ func childIndent(lines []string, from, end, usesIndent int) int {
 // flipInBlock flips the first non-comment line in lines[from:end] that sets
 // input, returning the edited copy and the new line.
 func flipInBlock(lines []string, from, end, usesIndent int, input string) ([]string, string, bool) {
-	for k := from; k < end && indentOf(lines[k]) > usesIndent; k++ {
+	for k := from; k < end && detect.Indent(lines[k]) > usesIndent; k++ {
 		if detect.IsCommentLine(lines[k]) {
 			continue
 		}
@@ -623,10 +623,6 @@ func isCorepackEnable(line string) bool {
 		return false
 	}
 	return detect.YAMLScalar(strings.TrimSpace(val)) == "corepack enable"
-}
-
-func indentOf(line string) int {
-	return len(line) - len(strings.TrimLeft(line, " "))
 }
 
 func pinSharedAction(f doctor.Finding) func(string) (string, string) {

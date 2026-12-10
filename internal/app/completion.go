@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 )
 
 const completionHelp = `usage: gate completion <bash|zsh|fish|pwsh>
@@ -100,7 +102,7 @@ func helpCommands(help string) []string {
 	for line := range strings.SplitSeq(rest, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || strings.HasPrefix(fields[0], "<") ||
-			len(line)-len(strings.TrimLeft(line, " ")) != 2 {
+			detect.Indent(line) != 2 {
 			continue
 		}
 		names = append(names, fields[0])

@@ -348,7 +348,7 @@ func triggersOn(lines, events []string, inline *regexp.Regexp) (matched, hasOn b
 	}
 	// The block sequence form: `on:` then `- push`.
 	for _, line := range lines[i+1:] {
-		if blank(line) {
+		if IsBlankOrComment(line) {
 			continue
 		}
 		event, item := strings.CutPrefix(strings.TrimSpace(line), "- ")
@@ -443,7 +443,7 @@ func scriptStepOf(lines []string, where, blocked string, jobEnv map[string]strin
 			if strings.HasPrefix(st.run, "|") || strings.HasPrefix(st.run, ">") {
 				var body []string
 				for _, line := range step[i:blockEnd(step, i-1)] {
-					if !blank(line) {
+					if !IsBlankOrComment(line) {
 						body = append(body, strings.TrimSpace(line))
 					}
 				}
@@ -508,19 +508,21 @@ func topLevel(lines []string, key string) (int, bool) {
 	return 0, false
 }
 
-func indent(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }
+// Indent is the count of leading spaces on a YAML line.
+func Indent(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }
 
-func blank(line string) bool {
+// IsBlankOrComment reports whether a line is empty or only a comment.
+func IsBlankOrComment(line string) bool {
 	t := strings.TrimSpace(line)
 	return t == "" || strings.HasPrefix(t, "#")
 }
 
 // blockEnd is the index just past everything nested under the key on line i.
 func blockEnd(lines []string, i int) int {
-	base := indent(lines[i])
+	base := Indent(lines[i])
 	j := i + 1
 	for ; j < len(lines); j++ {
-		if !blank(lines[j]) && indent(lines[j]) <= base {
+		if !IsBlankOrComment(lines[j]) && Indent(lines[j]) <= base {
 			break
 		}
 	}
@@ -533,13 +535,13 @@ func entries(lines []string, i, end int) func(func(int) bool) {
 	return func(yield func(int) bool) {
 		depth := -1
 		for j := i + 1; j < end; j++ {
-			if blank(lines[j]) {
+			if IsBlankOrComment(lines[j]) {
 				continue
 			}
 			if depth < 0 {
-				depth = indent(lines[j])
+				depth = Indent(lines[j])
 			}
-			if indent(lines[j]) == depth && !yield(j) {
+			if Indent(lines[j]) == depth && !yield(j) {
 				return
 			}
 		}
