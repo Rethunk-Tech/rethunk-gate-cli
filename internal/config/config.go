@@ -382,13 +382,9 @@ func (c *Config) checkNeeds() error {
 // treated as unset, which is what the XDG spec requires -- otherwise Load
 // would read a config from whatever directory the caller happened to stand in.
 func userPath(e env.Env) string {
-	base := e.Getenv("XDG_CONFIG_HOME")
-	if !filepath.IsAbs(base) {
-		home, err := e.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		base = filepath.Join(home, ".config")
+	base, err := e.XDGDir("XDG_CONFIG_HOME", ".config")
+	if err != nil {
+		return ""
 	}
 	return filepath.Join(base, "gate", "config.toml")
 }

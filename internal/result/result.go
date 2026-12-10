@@ -716,13 +716,7 @@ func StateDirFrom(lookup func(string) string, home string) (string, error) {
 	if dir := lookup(StateDirEnv); filepath.IsAbs(dir) {
 		return dir, nil
 	}
-	if dir := lookup("XDG_STATE_HOME"); filepath.IsAbs(dir) {
-		return dir, nil
-	}
-	if home == "" {
-		return "", errors.New("$HOME is not defined")
-	}
-	return filepath.Join(home, ".local", "state"), nil
+	return env.XDGDir(lookup, home, "XDG_STATE_HOME", ".local", "state")
 }
 
 // Canonical resolves symlinks so the key does not depend on which path the

@@ -284,12 +284,15 @@ func TestIsolateEnvVerbListsTheCachesIsolatedEnvKeeps(t *testing.T) {
 	setenv(t, "HOME", "/home/u")
 	setenv(t, "GOLANGCI_LINT_CACHE", "/lint")
 	setenv(t, "RUSTUP_HOME", "")
+	setenv(t, "XDG_CACHE_HOME", "rel-cache")
+	setenv(t, "GOCACHE", "")
 	var out, errBuf bytes.Buffer
 	qt.Assert(t, qt.Equals(Run(testCtx(t), "v0.0.0-test", []string{"isolate-env"}, &out, &errBuf), Success), qt.Commentf("stderr = %q", errBuf.String()))
 	var got map[string]string
 	qt.Assert(t, qt.IsNil(json.Unmarshal(out.Bytes(), &got)))
 	qt.Check(t, qt.Equals(got["GOLANGCI_LINT_CACHE"], "/lint"))
 	qt.Check(t, qt.Equals(got["RUSTUP_HOME"], "/home/u/.rustup"))
+	qt.Check(t, qt.Equals(got["GOCACHE"], "/home/u/.cache/go-build"), qt.Commentf("a relative XDG_CACHE_HOME is unset"))
 	env := isolatedEnv(testEnv(t), "/tmp/fresh")
 	for k, v := range got {
 		qt.Check(t, qt.IsTrue(slices.Contains(env, k+"="+v)), qt.Commentf("%s=%s", k, v))

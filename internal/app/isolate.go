@@ -180,8 +180,8 @@ func isolateCaches(lookup func(string) string, callerHome string) [][2]string {
 		}
 		return fallback
 	}
-	xdgCache := pick("XDG_CACHE_HOME", filepath.Join(callerHome, ".cache"))
-	xdgData := pick("XDG_DATA_HOME", filepath.Join(callerHome, ".local/share"))
+	xdgCache, _ := env.XDGDir(lookup, callerHome, "XDG_CACHE_HOME", ".cache")
+	xdgData, _ := env.XDGDir(lookup, callerHome, "XDG_DATA_HOME", ".local", "share")
 	gopath := pick("GOPATH", filepath.Join(callerHome, "go"))
 	return [][2]string{
 		{"GOPATH", gopath},

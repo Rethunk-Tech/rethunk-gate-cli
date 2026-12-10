@@ -71,17 +71,27 @@ func (e Env) UserHomeDir() (string, error) {
 	return "", errors.New("$" + name + " is not defined")
 }
 
-// UserCacheDir is os.UserCacheDir over e.
-func (e Env) UserCacheDir() (string, error) {
-	if dir := e.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(dir) {
+// XDGDir is the XDG base directory named by the variable name: its value when
+// absolute, which is all the spec lets a reader accept, else home joined with
+// rel. An empty home with no usable value is an error.
+func XDGDir(lookup func(string) string, home, name string, rel ...string) (string, error) {
+	if dir := lookup(name); filepath.IsAbs(dir) {
 		return dir, nil
 	}
-	home, err := e.UserHomeDir()
-	if err != nil {
-		return "", errors.New("neither $XDG_CACHE_HOME nor $HOME are defined")
+	if home == "" {
+		return "", errors.New("neither $" + name + " nor $HOME are defined")
 	}
-	return filepath.Join(home, ".cache"), nil
+	return filepath.Join(append([]string{home}, rel...)...), nil
 }
+
+// XDGDir is the package XDGDir over e's variables and home.
+func (e Env) XDGDir(name string, rel ...string) (string, error) {
+	home, _ := e.UserHomeDir()
+	return XDGDir(e.Getenv, home, name, rel...)
+}
+
+// UserCacheDir is os.UserCacheDir over e.
+func (e Env) UserCacheDir() (string, error) { return e.XDGDir("XDG_CACHE_HOME", ".cache") }
 
 // TempDir is os.TempDir over e.
 func (e Env) TempDir() string {
