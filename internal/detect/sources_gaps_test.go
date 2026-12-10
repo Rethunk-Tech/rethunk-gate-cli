@@ -1,6 +1,8 @@
 package detect
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -107,4 +109,17 @@ func TestTurboCaretDepBeforeARoleEdgeStillSerialises(t *testing.T) {
 	proj := detect(t, dir)
 	qt.Check(t, qt.IsTrue(gateNamed(t, proj, "test").Serial))
 	qt.Check(t, qt.IsTrue(gateNamed(t, proj, "typecheck").Serial))
+}
+
+func TestReadSmallRefusesNonRegularAndOversizeFiles(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.Write(t, dir, "big.json", strings.Repeat(" ", maxProjectFileBytes+1))
+	_, err := readSmall(filepath.Join(dir, "big.json"))
+	qt.Check(t, qt.IsNotNil(err))
+	if runtime.GOOS != "windows" {
+		qt.Assert(t, qt.IsNil(os.Symlink("/dev/zero", filepath.Join(dir, "package.json"))))
+		_, ok := ReadPackageJSON(filepath.Join(dir, "package.json"))
+		qt.Check(t, qt.IsFalse(ok))
+	}
 }

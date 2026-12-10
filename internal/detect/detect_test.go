@@ -798,6 +798,7 @@ func TestIgnoredScriptsAreNotTheProjectsOwn(t *testing.T) {
 	testutil.Write(t, dir, ".gitignore", "generated/\n")
 	testutil.Write(t, dir, "scripts/real.sh", "#!/bin/sh\ntrue\n")
 	testutil.Write(t, dir, "generated/built.sh", "#!/bin/sh\ntrue\n")
+	testutil.Write(t, dir, "vendor/dep/install.sh", "#!/bin/sh\ntrue\n")
 
 	proj, err := Detect(t.Context(), dir)
 	qt.Assert(t, qt.IsNil(err))
@@ -1671,4 +1672,19 @@ func TestNoWorkflowsGateForADirectoryWithoutYAML(t *testing.T) {
 
 	proj := detect(t, dir)
 	qt.Check(t, qt.IsFalse(slices.ContainsFunc(proj.Gates, func(g Gate) bool { return g.Name == "workflows" })))
+}
+
+func TestUnreadableDirectoryDoesNotHideTheWalk(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory permissions are not enforced")
+	}
+	dir := t.TempDir()
+	testutil.WriteExecutable(t, dir, filepath.Join("node_modules", ".bin", "shellcheck"))
+	testutil.Write(t, dir, "package.json", `{"name":"app"}`)
+	testutil.Write(t, dir, "aa/a.sh", "true\n")
+	testutil.Write(t, dir, "zz/z.sh", "true\n")
+	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(dir, "aa"), 0)))
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "aa"), 0o700) }) //nolint:gosec // a directory needs the execute bit
+	proj := detect(t, dir)
+	qt.Check(t, qt.DeepEquals(gateNamed(t, proj, "shell").Argv[2:], []string{"--", "zz/z.sh"}))
 }

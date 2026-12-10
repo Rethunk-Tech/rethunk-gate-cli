@@ -192,7 +192,7 @@ func makefileTargets(root string) map[string]bool {
 	if !ok {
 		return declared
 	}
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, name)))
+	data, err := readSmall(filepath.Join(root, name))
 	if err != nil {
 		return declared
 	}
@@ -256,7 +256,7 @@ func (p PackageJSON) hasWorkspaces() bool {
 }
 
 func ReadPackageJSON(path string) (PackageJSON, bool) {
-	data, err := os.ReadFile(filepath.Clean(path))
+	data, err := readSmall(path)
 	if err != nil {
 		return PackageJSON{}, false
 	}
@@ -545,7 +545,7 @@ func rustConventionGates(root string, proj *Project) (gates []Gate, skipped []Sk
 // cargoWorkspaceFlags are the flags that widen a command to every member of
 // the workspace at root: --workspace for build, test and clippy, --all for fmt.
 func cargoWorkspaceFlags(root string) (ws, all []string) {
-	body, err := os.ReadFile(filepath.Clean(filepath.Join(root, "Cargo.toml")))
+	body, err := readSmall(filepath.Join(root, "Cargo.toml"))
 	if err != nil || !regexp.MustCompile(`(?m)^\s*\[workspace\]`).Match(body) {
 		return nil, nil
 	}
@@ -783,7 +783,7 @@ func markdownConventionGates(root string, proj *Project) (gates []Gate, skipped 
 	}
 	argv := []string{bin, "**/*.md", "#node_modules"}
 	for _, c := range configs {
-		if body, err := os.ReadFile(filepath.Clean(c)); err == nil && strings.Contains(string(body), "globs") {
+		if body, err := readSmall(c); err == nil && strings.Contains(string(body), "globs") {
 			argv = argv[:1]
 		}
 	}
@@ -839,7 +839,7 @@ func canonConventionGates(root string, proj *Project) ([]Gate, []Skip) {
 
 func projectDeclaresCanonVerify(root string) bool {
 	if name, ok := makefileName(root); ok {
-		data, err := os.ReadFile(filepath.Clean(filepath.Join(root, name)))
+		data, err := readSmall(filepath.Join(root, name))
 		if err == nil && strings.Contains(string(data), "canon verify") {
 			return true
 		}
@@ -942,7 +942,7 @@ func hasDotnetTest(root string) bool {
 			return err
 		}
 		if d.IsDir() {
-			if path != "." && (d.Name() == "bin" || d.Name() == "obj" || d.Name() == ".git") {
+			if path != "." && (d.Name() == "bin" || d.Name() == "obj" || d.Name() == ".git" || nestedSkipped[d.Name()]) {
 				return fs.SkipDir
 			}
 			return nil
@@ -955,7 +955,7 @@ func hasDotnetTest(root string) bool {
 			found = true
 			return fs.SkipAll
 		}
-		data, err := fs.ReadFile(fsys, path)
+		data, err := readSmallFS(fsys, path)
 		if err == nil && strings.Contains(string(data), "Microsoft.NET.Test.Sdk") {
 			found = true
 			return fs.SkipAll
@@ -1007,7 +1007,9 @@ func gitScripts(ctx context.Context, root string) ([]string, bool) {
 	if !ok {
 		return nil, false
 	}
-	return slices.DeleteFunc(slices.Clone(all), func(name string) bool { return !strings.HasSuffix(name, ".sh") }), true
+	return slices.DeleteFunc(slices.Clone(all), func(name string) bool {
+		return !strings.HasSuffix(name, ".sh") || slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return scriptDirsSkipped[part] })
+	}), true
 }
 
 // gitFiles lists the files git tracks or would track under root,
@@ -1105,7 +1107,7 @@ func walkScripts(root string) []string {
 	var found []string
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return nil //nolint:nilerr // one unreadable directory must not hide the rest
 		}
 		if d.IsDir() {
 			if path != root && scriptDirsSkipped[d.Name()] {
@@ -1175,7 +1177,7 @@ type turboTask struct {
 
 // readTurboTasks reads turbo.json's tasks, under either spelling turbo has used.
 func readTurboTasks(dir string) (map[string]turboTask, bool) {
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "turbo.json")))
+	data, err := readSmall(filepath.Join(dir, "turbo.json"))
 	if err != nil {
 		return nil, false
 	}
@@ -1288,7 +1290,7 @@ func turboGates(workspace string, proj *Project) []Gate {
 // Textual, like declaresPytest: tsconfig is often JSONC, and a parser that
 // rejected comments would miss the file the compiler accepts.
 func tsconfigHasProjectReferences(root string) bool {
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, "tsconfig.json")))
+	data, err := readSmall(filepath.Join(root, "tsconfig.json"))
 	if err != nil {
 		return false
 	}
@@ -1300,7 +1302,7 @@ func tsconfigHasProjectReferences(root string) bool {
 // layout pytest discovers. Textual, like every other manifest read here.
 // declaresRuff is whether pyproject.toml configures ruff or lists it as a dependency.
 func declaresRuff(root string) bool {
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, "pyproject.toml")))
+	data, err := readSmall(filepath.Join(root, "pyproject.toml"))
 	return err == nil && strings.Contains(string(data), "ruff")
 }
 
@@ -1309,7 +1311,7 @@ func declaresRuff(root string) bool {
 // on disk, else "" when there is none.
 func pythonTool(root string, proj *Project, name string) string {
 	for _, file := range []string{"pyproject.toml", "uv.lock"} {
-		if data, err := os.ReadFile(filepath.Clean(filepath.Join(root, file))); err == nil && strings.Contains(string(data), name) {
+		if data, err := readSmall(filepath.Join(root, file)); err == nil && strings.Contains(string(data), name) {
 			return name
 		}
 	}
@@ -1323,7 +1325,7 @@ func declaresPytest(root string) bool {
 		}
 	}
 	for _, name := range []string{"pyproject.toml", "setup.cfg", "tox.ini"} {
-		if data, err := os.ReadFile(filepath.Clean(filepath.Join(root, name))); err == nil && strings.Contains(string(data), "pytest") {
+		if data, err := readSmall(filepath.Join(root, name)); err == nil && strings.Contains(string(data), "pytest") {
 			return true
 		}
 	}
@@ -1336,7 +1338,7 @@ func ciPackageDirs(root string) []string {
 	files := WorkflowFiles(root)
 	var dirs []string
 	for _, file := range files {
-		data, err := os.ReadFile(filepath.Clean(file))
+		data, err := readSmall(file)
 		if err != nil {
 			continue
 		}
@@ -1534,7 +1536,7 @@ func readMakeGraph(root string) (makeGraph, bool) {
 	if !ok {
 		return makeGraph{}, false
 	}
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, name)))
+	data, err := readSmall(filepath.Join(root, name))
 	if err != nil {
 		return makeGraph{}, false
 	}
@@ -1725,7 +1727,7 @@ func hasBunTests(root string) bool {
 	found := false
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return nil //nolint:nilerr // one unreadable directory must not hide the rest
 		}
 		if found {
 			return fs.SkipAll

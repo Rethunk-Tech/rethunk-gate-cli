@@ -3,11 +3,12 @@ package detect
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -26,7 +27,7 @@ var fuzzTarget = regexp.MustCompile(`(?m)^func (Fuzz\w+)\(\w+ \*testing\.F\)`)
 // package's testdata/fuzz, and go test prints that path in the failure. Output
 // is held until a package finishes so failures do not interleave.
 const fuzzScript = `[ -n "$GATE_FUZZ_STATE" ] && mkdir -p "${GATE_FUZZ_STATE%/*}"
-printf '%s\n' "$@" | awk -F: '{ if (!($1 in g)) o[++n] = $1; g[$1] = g[$1] (g[$1] == "" ? "" : ",") $2 } END { for (i = 1; i <= n; i++) print o[i] ":" g[o[i]] }' | xargs -P 4 -I{} sh -c '
+printf '%s\n' "$@" | awk -F: '{ if (!($1 in g)) o[++n] = $1; g[$1] = g[$1] (g[$1] == "" ? "" : ",") $2 } END { for (i = 1; i <= n; i++) print o[i] ":" g[o[i]] }' | tr '\n' '\000' | xargs -0 -P 4 -I{} sh -c '
 d=${1%%:*}; rc=0; all=
 for t in $(printf %s "${1#*:}" | tr , " "); do
 s=$(date +%s%3N)
@@ -60,12 +61,17 @@ func fuzzGates(root string) []Gate {
 		if !strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		body, err := fs.ReadFile(fsys, path)
+		body, err := readSmallFS(fsys, path)
 		if err != nil {
 			return nil //nolint:nilerr // an unreadable file holds no targets
 		}
 		for _, m := range fuzzTarget.FindAllSubmatch(body, -1) {
 			dir := "./" + filepath.Dir(path)
+			// The script splits "dir:Target" at the first colon and reads one
+			// directory per line.
+			if strings.ContainsAny(dir, ":\n") {
+				continue
+			}
 			targets[dir] = append(targets[dir], string(m[1]))
 		}
 		return nil
@@ -73,16 +79,12 @@ func fuzzGates(root string) []Gate {
 	if len(targets) == 0 {
 		return nil
 	}
-	dirs := make([]string, 0, len(targets))
-	for d := range targets {
-		dirs = append(dirs, d)
-	}
-	sort.Strings(dirs)
+	dirs := slices.Sorted(maps.Keys(targets))
 	script := strings.Replace(fuzzScript, "@PAR@", strconv.Itoa(FuzzParallel(0)), 1)
 	argv := []string{"sh", "-c", script, "sh"}
 	for _, d := range dirs {
 		ts := targets[d]
-		sort.Strings(ts)
+		slices.Sort(ts)
 		for _, t := range ts {
 			argv = append(argv, d+":"+t)
 		}

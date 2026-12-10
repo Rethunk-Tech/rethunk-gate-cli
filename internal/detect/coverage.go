@@ -2,7 +2,6 @@ package detect
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -106,7 +105,7 @@ func eachCIRunLine(root string, visit func(file string, number int, line string)
 		// can carry one line past bufio.Scanner's cap, and a truncated scan
 		// loses every `run:` after it without saying so -- exactly where
 		// doctor's authority rests on having read the file.
-		data, err := os.ReadFile(filepath.Clean(file))
+		data, err := readSmall(file)
 		if err != nil {
 			continue
 		}
@@ -268,7 +267,7 @@ func workspaceScripts(root string) string {
 			if strings.Contains(f, "node_modules") {
 				continue
 			}
-			if data, err := os.ReadFile(filepath.Clean(f)); err == nil {
+			if data, err := readSmall(f); err == nil {
 				b.Write(data)
 				b.WriteByte('\n')
 			}

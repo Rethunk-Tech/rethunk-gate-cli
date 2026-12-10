@@ -3,7 +3,6 @@ package detect
 import (
 	"context"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -44,7 +43,7 @@ func nestedCandidates(ctx context.Context, root string) []string {
 // they are modules the root's ./... never reaches. A go.work git ignores is
 // still read, since go itself honours it.
 func goWorkUses(root string) []string {
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, "go.work")))
+	data, err := readSmall(filepath.Join(root, "go.work"))
 	if err != nil {
 		return nil
 	}
@@ -76,7 +75,7 @@ func goWorkUses(root string) []string {
 // (a nested crate is checked for later): cargo's --workspace never reaches them.
 // Glob entries are not expanded.
 func cargoExcludes(root string) []string {
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, "Cargo.toml")))
+	data, err := readSmall(filepath.Join(root, "Cargo.toml"))
 	if err != nil {
 		return nil
 	}
@@ -117,7 +116,7 @@ func discoverNested(ctx context.Context, root string) []string {
 	} else {
 		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
-				return err
+				return nil //nolint:nilerr // one unreadable directory must not hide the rest
 			}
 			rel, relErr := filepath.Rel(root, path)
 			if relErr != nil {
@@ -224,7 +223,7 @@ func shadowedGate(root, chain string, parts []Gate, proj *Project) Gate {
 func embedsGenerated(root string) bool {
 	files, _ := filepath.Glob(filepath.Join(root, "*.go"))
 	for _, f := range files {
-		data, err := os.ReadFile(filepath.Clean(f))
+		data, err := readSmall(f)
 		if err == nil && strings.Contains(string(data), "//go:embed") {
 			return true
 		}

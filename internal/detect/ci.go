@@ -272,7 +272,7 @@ func ciScriptSteps(root string) []ciStep {
 	files := WorkflowFiles(root)
 	var steps []ciStep
 	for _, file := range files {
-		data, err := os.ReadFile(filepath.Clean(file))
+		data, err := readSmall(file)
 		if err != nil {
 			continue
 		}
