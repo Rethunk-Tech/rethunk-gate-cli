@@ -1585,12 +1585,18 @@ func openLog(e env.Env, res *gateResult, spec gateSpec) (*os.File, error) {
 	return f, nil
 }
 
-// pruneAge is how long a log stays. Long enough that a failure looked into
-// the following week still has its output, short enough that the directory
-// does not grow without bound: one operator's logs measured 811 files in two
-// days, and nothing else removes them. Linux clears /var/tmp at 30 days, but
-// the Windows and macOS temporary directories gate also writes to do not.
-const pruneAge = 7 * 24 * time.Hour
+// pruneAge is how long a log stays: a failure looked into the next day still
+// has its output. One operator's logs reached 58,000 files (452M) at 7 days,
+// so age alone does not bound the directory; maxLogs does.
+const pruneAge = 24 * time.Hour
+
+// maxLogs caps the logs kept. The newest are kept; the excess goes only when
+// older than liveLogAge, since a log written to within that window may belong
+// to a run in flight in another session.
+const (
+	maxLogs    = 2000
+	liveLogAge = time.Hour
+)
 
 func prepareLogDir(dir string) error {
 	if err := mkdirLogDir(dir); err != nil {
@@ -1631,19 +1637,36 @@ func pruneLogs(dir string) (removed int) {
 	if err != nil {
 		return 0
 	}
-	cutoff := time.Now().Add(-pruneAge)
+	type logFile struct {
+		name string
+		mod  time.Time
+	}
+	var kept []logFile
+	now := time.Now()
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
 			continue
 		}
 		info, err := e.Info()
-		if err != nil || info.ModTime().After(cutoff) {
+		if err != nil {
 			continue
 		}
 		// A removal that fails is not worth a word: housekeeping must never
 		// fail a run that passed, and the next sweep tries again.
-		if os.Remove(filepath.Join(dir, e.Name())) == nil {
-			removed++
+		if now.Sub(info.ModTime()) >= pruneAge {
+			if os.Remove(filepath.Join(dir, e.Name())) == nil {
+				removed++
+			}
+			continue
+		}
+		kept = append(kept, logFile{e.Name(), info.ModTime()})
+	}
+	if len(kept) > maxLogs {
+		slices.SortFunc(kept, func(a, b logFile) int { return b.mod.Compare(a.mod) })
+		for _, f := range kept[maxLogs:] {
+			if now.Sub(f.mod) >= liveLogAge && os.Remove(filepath.Join(dir, f.name)) == nil {
+				removed++
+			}
 		}
 	}
 	return removed

@@ -166,7 +166,7 @@ func TestSweepReportsItsCounts(t *testing.T) {
 	qt.Assert(t, qt.IsNil(os.Chtimes(stale, old, old)))
 	reportSweep(testEnv(t), &out, false)
 	qt.Check(t, qt.StringContains(out.String(), "1 go-build dir(s)"), qt.Commentf("line = %q", out.String()))
-	qt.Check(t, qt.StringContains(out.String(), "7 days"), qt.Commentf("line = %q", out.String()))
+	qt.Check(t, qt.StringContains(out.String(), "1 days"), qt.Commentf("line = %q", out.String()))
 
 	// --quiet's contract is that a passing run prints nothing at all, even
 	// when the sweep removed something.

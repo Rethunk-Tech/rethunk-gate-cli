@@ -2321,7 +2321,7 @@ func TestPruneRemovesOldLogsAndKeepsRecentOnes(t *testing.T) {
 	if err := os.WriteFile(stale, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	eightDays := time.Now().Add(-8 * 24 * time.Hour)
+	eightDays := time.Now().Add(-2 * pruneAge)
 	aged := time.Now().Add(-pruneAge - time.Hour)
 	for _, path := range []string{old, other} {
 		if err := os.Chtimes(path, aged, aged); err != nil {
@@ -2347,11 +2347,41 @@ func TestPruneKeepsALogOneDayInsideTheRetention(t *testing.T) {
 	dir := t.TempDir()
 	keep := filepath.Join(dir, "keep.log")
 	qt.Assert(t, qt.IsNil(os.WriteFile(keep, []byte("x"), 0o600)))
-	sixDays := time.Now().Add(-6 * 24 * time.Hour)
+	sixDays := time.Now().Add(-pruneAge + time.Hour)
 	qt.Assert(t, qt.IsNil(os.Chtimes(keep, sixDays, sixDays)))
 
 	qt.Check(t, qt.Equals(pruneLogs(dir), 0), qt.Commentf("count for a directory with nothing to remove"))
 	qt.Check(t, qt.IsTrue(exists(keep)))
+}
+
+// The count cap drops the oldest logs beyond maxLogs, but never one written
+// within liveLogAge: that may be a run in flight in another session.
+func TestPruneCapsLogCountButSparesLiveOnes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	base := time.Now().Add(-2 * liveLogAge)
+	for i := range maxLogs + 3 {
+		path := filepath.Join(dir, fmt.Sprintf("l%d.log", i))
+		qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte("x"), 0o600)))
+		mod := base.Add(time.Duration(i) * time.Second)
+		qt.Assert(t, qt.IsNil(os.Chtimes(path, mod, mod)))
+	}
+	live := filepath.Join(dir, "live.log")
+	qt.Assert(t, qt.IsNil(os.WriteFile(live, []byte("x"), 0o600)))
+
+	qt.Check(t, qt.Equals(pruneLogs(dir), 4))
+	left, err := os.ReadDir(dir)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(len(left), maxLogs))
+	qt.Check(t, qt.IsTrue(exists(live)))
+	qt.Check(t, qt.IsFalse(exists(filepath.Join(dir, "l0.log"))))
+
+	// Within liveLogAge nothing is removed, however many there are.
+	fresh := t.TempDir()
+	for i := range maxLogs + 3 {
+		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(fresh, fmt.Sprintf("l%d.log", i)), []byte("x"), 0o600)))
+	}
+	qt.Check(t, qt.Equals(pruneLogs(fresh), 0))
 }
 
 // A planted $TMPDIR/gate symlink is not chmod'd, written, or pruned through.

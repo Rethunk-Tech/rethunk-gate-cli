@@ -763,12 +763,12 @@ A run killed outright (`SIGKILL`) cannot remove its own directory, so each run
 sweeps first, and prints one line:
 
 ```text
-gate: removed 2 dead run dir(s), 1 go-build dir(s), 3 log(s) older than 7 days
+gate: removed 2 dead run dir(s), 1 go-build dir(s), 3 log(s) older than 1 days
 ```
 
 `gr-*` goes once its pid is gone and it is over an hour old; a
 `go-build<digits>` left loose in that parent goes after a day; logs in gate's own
-directory go after **7 days**. `--quiet` silences the line, not the sweep.
+directory go after **1 day**, and the oldest beyond 2000 (never one written within the hour). `--quiet` silences the line, not the sweep.
 `--log` paths are never swept.
 
 ## Result record
