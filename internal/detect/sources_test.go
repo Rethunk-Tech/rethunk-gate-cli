@@ -9,11 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
 
 func TestDotnetConvention(t *testing.T) {
+	t.Parallel()
 	sdk := `<Project Sdk="Microsoft.NET.Sdk"></Project>`
 	testSdk := `<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" /></ItemGroup></Project>`
 
@@ -115,6 +117,7 @@ func TestDotnetConvention(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			for name, body := range tt.files {
 				testutil.Write(t, root, name, body)
@@ -128,10 +131,10 @@ func TestDotnetConvention(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			t.Setenv("PATH", bin)
-			t.Setenv("GIT_DIR", filepath.Join(root, ".not-a-git-dir"))
+			ctx := withPath(t, bin)
+			ctx = withEnv(ctx, "GIT_DIR="+filepath.Join(root, ".not-a-git-dir"))
 
-			gates, skipped := conventionGates(t.Context(), root, &Project{Root: root})
+			gates, skipped := conventionGates(ctx, root, &Project{Root: root, env: env.From(ctx)})
 			var got [][]string
 			for _, g := range gates {
 				if g.Source != "convention: dotnet" {
@@ -255,7 +258,8 @@ func TestBunTestsAreFoundInEveryShapeBunCollects(t *testing.T) {
 }
 
 func TestDotnetFormatIsSkippedExactlyWhenBuildIs(t *testing.T) {
-	// Not parallel: PATH is set rather than trusted, so the machine's own SDK
+	t.Parallel()
+	// PATH is set rather than trusted, so the machine's own SDK
 	// cannot decide whether the gates exist.
 	for _, tc := range []struct {
 		name   string
@@ -265,6 +269,7 @@ func TestDotnetFormatIsSkippedExactlyWhenBuildIs(t *testing.T) {
 		{"missing", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			testutil.Write(t, root, "App.slnx", "")
 			testutil.Write(t, root, "src/App/App.csproj", `<Project Sdk="Microsoft.NET.Sdk"></Project>`)
@@ -276,10 +281,10 @@ func TestDotnetFormatIsSkippedExactlyWhenBuildIs(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			t.Setenv("PATH", bin)
-			t.Setenv("GIT_DIR", filepath.Join(root, ".not-a-git-dir"))
+			ctx := withPath(t, bin)
+			ctx = withEnv(ctx, "GIT_DIR="+filepath.Join(root, ".not-a-git-dir"))
 
-			gates, skipped := conventionGates(t.Context(), root, &Project{Root: root})
+			gates, skipped := conventionGates(ctx, root, &Project{Root: root, env: env.From(ctx)})
 			ran := func(role string) bool {
 				return slices.ContainsFunc(gates, func(g Gate) bool { return g.Name == role })
 			}
@@ -295,8 +300,9 @@ func TestDotnetFormatIsSkippedExactlyWhenBuildIs(t *testing.T) {
 }
 
 func TestWholeCIRoot(t *testing.T) {
+	t.Parallel()
 	// Convention gates for tools on PATH (canon, shellcheck) would join every bare run.
-	t.Setenv("PATH", t.TempDir())
+	ctx := withPath(t, t.TempDir())
 	dir := t.TempDir()
 	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"scripts":{"ci":"x"}}`), 0o600)))
 	mk := t.TempDir()
@@ -305,16 +311,16 @@ func TestWholeCIRoot(t *testing.T) {
 		"bun run ci": true, "npm run ci": true,
 		"bun run lint": false, "bun run verify": false, "bun run ci --x": false, "go test": false,
 	} {
-		_, ok := WholeCIRoot(t.Context(), dir, strings.Fields(argv))
+		_, ok := WholeCIRoot(ctx, dir, strings.Fields(argv))
 		qt.Check(t, qt.Equals(ok, want), qt.Commentf("%s", argv))
 	}
-	_, ok := WholeCIRoot(t.Context(), mk, []string{"make", "check"})
+	_, ok := WholeCIRoot(ctx, mk, []string{"make", "check"})
 	qt.Check(t, qt.IsTrue(ok))
 
 	// A bare run would also run lint, which the aggregate never reaches.
 	beside := t.TempDir()
 	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(beside, "Makefile"), []byte("ci:\n\ttrue\nlint:\n\ttrue\n"), 0o600)))
-	_, ok = WholeCIRoot(t.Context(), beside, []string{"make", "ci"})
+	_, ok = WholeCIRoot(ctx, beside, []string{"make", "ci"})
 	qt.Check(t, qt.IsFalse(ok))
 }
 

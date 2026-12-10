@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
@@ -16,9 +18,24 @@ import (
 // detect runs Detect and fails the test if it could not.
 func detect(t *testing.T, dir string) Project {
 	t.Helper()
-	proj, err := Detect(t.Context(), dir)
+	return detectCtx(t.Context(), t, dir)
+}
+
+func detectCtx(ctx context.Context, t *testing.T, dir string) Project {
+	t.Helper()
+	proj, err := Detect(ctx, dir)
 	qt.Assert(t, qt.IsNil(err))
 	return proj
+}
+
+// withEnv is ctx with one more KEY=VALUE for detection's child processes. It
+// stands in for t.Setenv, which would forbid t.Parallel.
+func withEnv(ctx context.Context, kv string) context.Context {
+	return env.With(ctx, append(slices.Clone(env.From(ctx)), kv))
+}
+
+func withPath(t *testing.T, path string) context.Context {
+	return withEnv(t.Context(), "PATH="+path)
 }
 
 func gateNamed(t *testing.T, proj Project, name string) Gate {
@@ -231,16 +248,17 @@ func TestTurboGatesRunTheResolvedBinary(t *testing.T) {
 // that cannot execute. The package scripts it would have orchestrated are
 // still there, so standing aside leaves a project that works.
 func TestTurboWithoutTheBinaryFallsBackToPackageScripts(t *testing.T) {
-	// Not parallel, and PATH is emptied rather than trusted: a developer with
+	t.Parallel()
+	// PATH is emptied rather than trusted: a developer with
 	// turbo installed globally would otherwise see this pass or fail by
 	// accident of their machine.
 	dir := t.TempDir()
-	t.Setenv("PATH", filepath.Join(dir, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(dir, "no-such-bin"))
 	testutil.Write(t, dir, "turbo.json", `{"tasks":{"test":{}}}`)
 	testutil.Write(t, dir, "package.json", `{"scripts":{"test":"vitest"}}`)
 	testutil.Write(t, dir, "bun.lock", "")
 
-	proj := detect(t, dir)
+	proj := detectCtx(ctx, t, dir)
 	qt.Check(t, qt.Equals(gateNamed(t, proj, "test").Display(), "bun run test"))
 	qt.Check(t, qt.IsTrue(hasNote(proj, "turbo is not installed")),
 		qt.Commentf("notes = %v", proj.Notes))
@@ -268,10 +286,11 @@ func TestADeclaredVulnTargetBeatsTheConvention(t *testing.T) {
 // tier that probes gets the same treatment or the listing is trustworthy in
 // one language and not another.
 func TestASkippedConventionGateIsNotedOnlyWhereTheRoleIsUnfilled(t *testing.T) {
-	// Not parallel: PATH is emptied rather than trusted, so whether the
+	t.Parallel()
+	// PATH is emptied rather than trusted, so whether the
 	// machine running the suite has govulncheck or clippy installed cannot
 	// decide which notes this reports.
-	t.Setenv("PATH", filepath.Join(t.TempDir(), "no-such-bin"))
+	ctx := withPath(t, filepath.Join(t.TempDir(), "no-such-bin"))
 
 	for _, tc := range []struct {
 		name     string
@@ -284,18 +303,19 @@ func TestASkippedConventionGateIsNotedOnlyWhereTheRoleIsUnfilled(t *testing.T) {
 		{"rust", [2]string{"Cargo.toml", "[package]\nname = \"demo\"\n"}, "lint", "lint", "rustup component add clippy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			declared := t.TempDir()
 			testutil.Write(t, declared, tc.manifest[0], tc.manifest[1])
 			testutil.Write(t, declared, "Makefile", tc.target+":\n\ttrue\n")
 
-			proj := detect(t, declared)
+			proj := detectCtx(ctx, t, declared)
 			qt.Check(t, qt.Equals(gateNamed(t, proj, tc.role).Display(), "make "+tc.target))
 			qt.Check(t, qt.IsFalse(hasNote(proj, tc.note)),
 				qt.Commentf("the %s gate is listed and reported skipped: notes = %v", tc.role, proj.Notes))
 
 			bare := t.TempDir()
 			testutil.Write(t, bare, tc.manifest[0], tc.manifest[1])
-			qt.Check(t, qt.IsTrue(hasNote(detect(t, bare), tc.note)),
+			qt.Check(t, qt.IsTrue(hasNote(detectCtx(ctx, t, bare), tc.note)),
 				qt.Commentf("nothing supplies the %s gate and nothing says so", tc.role))
 		})
 	}
@@ -402,11 +422,12 @@ func TestTheWorkflowLinterIsNamedWorkflowsAndCiIsNotAGate(t *testing.T) {
 
 // A gate that cannot run is a note naming its install, never a silent skip.
 func TestWorkflowsGateIsSkippedWithoutActionlint(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	t.Parallel()
+	ctx := withPath(t, t.TempDir())
 	dir := t.TempDir()
 	testutil.Write(t, dir, ".github/workflows/ci.yml", "jobs: {}\n")
 
-	proj, err := Detect(t.Context(), dir)
+	proj, err := Detect(ctx, dir)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsFalse(hasGate(proj, "workflows")),
 		qt.Commentf("a workflows gate was claimed with no actionlint to run it"))
@@ -433,16 +454,17 @@ func TestSupabaseIsSkippedWithAStatedReason(t *testing.T) {
 // of those and invoked by bare name lists cleanly and then exits 127. Both
 // arms of the pyrefly/mypy ladder carry the rule.
 func TestPythonTypecheckGateRunsTheResolvedBinary(t *testing.T) {
-	// Not parallel, and PATH is emptied rather than trusted: a developer with
+	t.Parallel()
+	// PATH is emptied rather than trusted: a developer with
 	// pyrefly installed globally would otherwise see this pass by accident.
 	dir := t.TempDir()
-	t.Setenv("PATH", filepath.Join(dir, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(dir, "no-such-bin"))
 	testutil.Write(t, dir, "pyproject.toml", "[project]\nname = \"demo\"\n")
 	pyrefly := testutil.WriteExecutable(t, dir, ".venv/bin/pyrefly")
 
 	// Stated as membership rather than as an index: the rule is that the file
 	// the probe accepted is the file argv names, whatever else wraps it.
-	typecheck := gateNamed(t, detect(t, dir), "typecheck")
+	typecheck := gateNamed(t, detectCtx(ctx, t, dir), "typecheck")
 	qt.Check(t, qt.IsTrue(slices.Contains(typecheck.Argv, pyrefly)),
 		qt.Commentf("typecheck = %q, want the resolved %q", typecheck.Display(), pyrefly))
 
@@ -450,7 +472,7 @@ func TestPythonTypecheckGateRunsTheResolvedBinary(t *testing.T) {
 	testutil.Write(t, fallbackDir, "pyproject.toml", "[project]\nname = \"demo\"\n")
 	mypy := testutil.WriteExecutable(t, fallbackDir, ".venv/bin/mypy")
 
-	fallback := gateNamed(t, detect(t, fallbackDir), "typecheck")
+	fallback := gateNamed(t, detectCtx(ctx, t, fallbackDir), "typecheck")
 	qt.Check(t, qt.IsTrue(slices.Contains(fallback.Argv, mypy)),
 		qt.Commentf("the mypy fallback kept the bare name: %q", fallback.Display()))
 }
@@ -458,10 +480,11 @@ func TestPythonTypecheckGateRunsTheResolvedBinary(t *testing.T) {
 // A checker the project declares is run by bare name, so uv provisions the
 // locked version in a fresh clone rather than the host's by absolute path.
 func TestPythonTypecheckGateUsesTheDeclaredChecker(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Setenv("PATH", filepath.Join(dir, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(dir, "no-such-bin"))
 	testutil.Write(t, dir, "pyproject.toml", "[project]\nname = \"demo\"\n[dependency-groups]\ndev = [\"pyrefly>=1.4.0\"]\n")
-	typecheck := gateNamed(t, detect(t, dir), "typecheck")
+	typecheck := gateNamed(t, detectCtx(ctx, t, dir), "typecheck")
 	qt.Check(t, qt.DeepEquals(typecheck.Argv, []string{"uv", "run", "pyrefly", "check"}))
 }
 
@@ -494,7 +517,8 @@ func TestDeclaredNamesStayASubsetOfGateOrder(t *testing.T) {
 // Cargo.toml project was reported as one inferred workflow linter and nothing
 // else, so its build, test and lint were unrun by the tool asked to gate it.
 func TestTheRustConventionTier(t *testing.T) {
-	// Not parallel, and PATH is set rather than trusted: whether the machine
+	t.Parallel()
+	// PATH is set rather than trusted: whether the machine
 	// running the suite has clippy or cargo-audit installed must not decide
 	// which gates this fixture reports.
 	dir := t.TempDir()
@@ -509,9 +533,9 @@ func TestTheRustConventionTier(t *testing.T) {
 		clippy += ".exe"
 	}
 	testutil.WriteExecutable(t, dir, filepath.Join("bin", clippy))
-	t.Setenv("PATH", filepath.Join(dir, "bin"))
+	ctx := withPath(t, filepath.Join(dir, "bin"))
 
-	proj := detect(t, dir)
+	proj := detectCtx(ctx, t, dir)
 	qt.Check(t, qt.Equals(gateNamed(t, proj, "build").Display(), "cargo build"))
 	qt.Check(t, qt.Equals(gateNamed(t, proj, "test").Display(), "cargo test"))
 	qt.Check(t, qt.Equals(gateNamed(t, proj, "lint").Display(), "cargo clippy"))
@@ -526,8 +550,8 @@ func TestTheRustConventionTier(t *testing.T) {
 
 	// Rust ships no vet-equivalent, so an absent clippy leaves a stated gap
 	// rather than a lesser linter standing in for one.
-	t.Setenv("PATH", filepath.Join(dir, "no-such-bin"))
-	bare := detect(t, dir)
+	ctx = withPath(t, filepath.Join(dir, "no-such-bin"))
+	bare := detectCtx(ctx, t, dir)
 	qt.Check(t, qt.IsFalse(hasGate(bare, "lint")), qt.Commentf("a lint gate was claimed with no clippy to run it"))
 	qt.Check(t, qt.IsTrue(hasNote(bare, "rustup component add clippy")),
 		qt.Commentf("notes = %v", bare.Notes))
@@ -536,7 +560,7 @@ func TestTheRustConventionTier(t *testing.T) {
 	declared := t.TempDir()
 	testutil.Write(t, declared, "Cargo.toml", "[package]\nname = \"demo\"\n")
 	testutil.Write(t, declared, "Makefile", "test:\n\tcargo nextest run\n")
-	qt.Check(t, qt.Equals(gateNamed(t, detect(t, declared), "test").Display(), "make test"),
+	qt.Check(t, qt.Equals(gateNamed(t, detectCtx(ctx, t, declared), "test").Display(), "make test"),
 		qt.Commentf("the convention beat the Makefile target it must never shadow"))
 }
 
@@ -689,12 +713,13 @@ func TestShellcheckTreatsDashNamedScriptsAsFiles(t *testing.T) {
 
 // A gate that cannot run is a note naming its install, never a lesser check.
 func TestShellGateIsSkippedWithoutShellcheck(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	t.Parallel()
+	ctx := withPath(t, t.TempDir())
 	dir := t.TempDir()
 	testutil.Write(t, dir, "package.json", `{"name":"app"}`)
 	testutil.Write(t, dir, "scripts/deploy.sh", "#!/bin/sh\ntrue\n")
 
-	proj, err := Detect(t.Context(), dir)
+	proj, err := Detect(ctx, dir)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsFalse(hasGate(proj, "shell")),
 		qt.Commentf("a shell gate was claimed with no shellcheck to run it"))
@@ -818,16 +843,17 @@ func TestScriptsAreWalkedOutsideARepository(t *testing.T) {
 // a fleet sweep of those would fail lint for holding the lock, not for
 // findings.
 func TestGoLintConventionAllowsParallelRunners(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	name := "golangci-lint"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	bin := testutil.WriteExecutable(t, dir, filepath.Join("bin", name))
-	t.Setenv("PATH", filepath.Join(dir, "bin"))
+	ctx := withPath(t, filepath.Join(dir, "bin"))
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 
-	lint := gateNamed(t, detect(t, dir), "lint")
+	lint := gateNamed(t, detectCtx(ctx, t, dir), "lint")
 	qt.Check(t, qt.DeepEquals(lint.Argv, []string{bin, "run", "--allow-parallel-runners", "./..."}),
 		qt.Commentf("lint = %v", lint.Argv))
 }
@@ -913,10 +939,11 @@ func TestCIPackageDirsReadsQuotedAndHashedValues(t *testing.T) {
 // A package that delegates to turbo keeps one turbo run, so turbo's own
 // concurrency and cache still apply.
 func TestCIRunPackageWithTurboIsOneTurboRun(t *testing.T) {
-	// Not parallel, and PATH is emptied rather than trusted: a runner with a
+	t.Parallel()
+	// PATH is emptied rather than trusted: a runner with a
 	// global tsc adds a typecheck role turbo does not declare.
 	root := t.TempDir()
-	t.Setenv("PATH", filepath.Join(root, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(root, "no-such-bin"))
 	testutil.Write(t, root, "go.mod", "module demo\n")
 	testutil.Write(t, root, ".github/workflows/ci.yml", "      - working-directory: web\n")
 	web := filepath.Join(root, "web")
@@ -925,7 +952,7 @@ func TestCIRunPackageWithTurboIsOneTurboRun(t *testing.T) {
 	testutil.Write(t, web, "turbo.json", `{"tasks":{"lint":{},"test":{}}}`)
 	turbo := testutil.WriteExecutable(t, web, "node_modules/.bin/turbo")
 
-	g := gateNamed(t, detect(t, root), "web")
+	g := gateNamed(t, detectCtx(ctx, t, root), "web")
 	qt.Check(t, qt.DeepEquals(g.Argv, []string{turbo, "run", "lint", "test"}))
 }
 
@@ -1035,8 +1062,9 @@ func TestCIRunGoModuleAMakeTargetEntersIsNotGated(t *testing.T) {
 // From inside it turbo runs only that package's tasks, all <NONEXISTENT>, so
 // those are no roles at all and the module's Go gates claim them.
 func TestCIRunGoModuleInsideATurboWorkspaceRunsItsGoGates(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
-	t.Setenv("PATH", filepath.Join(root, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(root, "no-such-bin"))
 	testutil.Write(t, root, "package.json", `{"workspaces":["apps/*"],"scripts":{"lint":"biome check ."}}`)
 	testutil.Write(t, root, "bun.lock", "")
 	testutil.Write(t, root, "turbo.json", `{"tasks":{"//#lint":{},"typecheck":{},"test":{}}}`)
@@ -1046,7 +1074,7 @@ func TestCIRunGoModuleInsideATurboWorkspaceRunsItsGoGates(t *testing.T) {
 	testutil.Write(t, root, "apps/cli/package.json", `{"name":"@app/cli","private":true}`)
 	testutil.Write(t, root, "apps/cli/go.mod", "module cli\n")
 
-	g := gateNamed(t, detect(t, root), "apps/cli")
+	g := gateNamed(t, detectCtx(ctx, t, root), "apps/cli")
 	qt.Check(t, qt.StringContains(g.Summary, "go test -race ./..."))
 	qt.Check(t, qt.Not(qt.StringContains(g.Summary, "turbo")))
 	qt.Check(t, qt.Not(qt.StringContains(g.Summary, "tsc")), qt.Commentf("no tsconfig.json, nothing to typecheck"))
@@ -1054,15 +1082,16 @@ func TestCIRunGoModuleInsideATurboWorkspaceRunsItsGoGates(t *testing.T) {
 
 // A member package that does have the script keeps turbo's task.
 func TestTurboFromAWorkspaceMemberClaimsOnlyItsOwnScripts(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
-	t.Setenv("PATH", filepath.Join(root, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(root, "no-such-bin"))
 	testutil.Write(t, root, "package.json", `{"workspaces":["apps/*"]}`)
 	testutil.Write(t, root, "bun.lock", "")
 	testutil.Write(t, root, "turbo.json", `{"tasks":{"//#lint":{},"test":{},"build":{}}}`)
 	turbo := testutil.WriteExecutable(t, root, "node_modules/.bin/turbo")
 	testutil.Write(t, root, "apps/web/package.json", `{"scripts":{"test":"vitest run"}}`)
 
-	proj := detect(t, filepath.Join(root, "apps", "web"))
+	proj := detectCtx(ctx, t, filepath.Join(root, "apps", "web"))
 	qt.Check(t, qt.DeepEquals(gateNamed(t, proj, "test").Argv, []string{turbo, "run", "test"}))
 	qt.Check(t, qt.IsFalse((hasGate(proj, "build") || hasGate(proj, "lint"))))
 }
@@ -1071,10 +1100,11 @@ func TestTurboFromAWorkspaceMemberClaimsOnlyItsOwnScripts(t *testing.T) {
 // aggregate runs beyond the roles. Each becomes a gate, serial behind build,
 // carrying its step's env; a step that needs CI's services or values is a note.
 func TestCIScriptStepsGateWhatNoRoleCovers(t *testing.T) {
-	// Not parallel, and PATH is emptied rather than trusted: a runner with a
+	t.Parallel()
+	// PATH is emptied rather than trusted: a runner with a
 	// global tsc adds a typecheck role this project does not declare.
 	root := t.TempDir()
-	t.Setenv("PATH", filepath.Join(root, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(root, "no-such-bin"))
 	testutil.Write(t, root, "package.json", `{"scripts":{
 		"build":"vite build","lint":"biome check .","test":"vitest run",
 		"ci":"turbo run lint test build validate && bun run pagefind",
@@ -1118,7 +1148,7 @@ jobs:
 `)
 	testutil.Write(t, root, ".github/workflows/manual.yml", "on: workflow_dispatch\njobs:\n  x:\n    steps:\n      - run: bun run manual\n")
 
-	proj := detect(t, root)
+	proj := detectCtx(ctx, t, root)
 	var names []string
 	for _, g := range proj.Gates {
 		if g.Name != "workflows" && g.Name != "canon" { // present only where actionlint / canon is installed
@@ -1253,8 +1283,9 @@ func TestSubmoduleDoesNotInstallItsSuperproject(t *testing.T) {
 // majordomo's Expo native-config check failed in CI while the local gate, blind to
 // it, stayed green.
 func TestCIFilteredWorkspaceScriptIsGated(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
-	t.Setenv("PATH", filepath.Join(root, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(root, "no-such-bin"))
 	testutil.Write(t, root, "package.json", `{"workspaces":["apps/*"],"scripts":{"lint":"biome check ."}}`)
 	testutil.Write(t, root, "bun.lock", "")
 	testutil.Write(t, root, "apps/mobile/package.json", `{"name":"@app/mobile","scripts":{"check:native-config":"expo-doctor"}}`)
@@ -1266,7 +1297,7 @@ jobs:
         run: bun run --filter '@app/mobile' check:native-config
 `)
 
-	g := gateNamed(t, detect(t, root), "check:native-config")
+	g := gateNamed(t, detectCtx(ctx, t, root), "check:native-config")
 	qt.Check(t, qt.DeepEquals(g.Argv, []string{"bun", "run", "--filter", "@app/mobile", "check:native-config"}))
 }
 
@@ -1274,8 +1305,9 @@ jobs:
 // role-named script cannot be dropped as already covered: the root either has
 // no test gate to cover it, or has a different one.
 func TestCIFilteredWorkspaceRoleScriptIsGated(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
-	t.Setenv("PATH", filepath.Join(root, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(root, "no-such-bin"))
 	testutil.Write(t, root, "package.json", `{"workspaces":["apps/*"],"scripts":{"build":"vite build","test":"vitest run"}}`)
 	testutil.Write(t, root, "bun.lock", "")
 	testutil.Write(t, root, "apps/mobile/package.json", `{"name":"mobile","scripts":{"test":"vitest run --root ."}}`)
@@ -1286,7 +1318,7 @@ jobs:
       - run: bun run --filter mobile test
 `)
 
-	proj := detect(t, root)
+	proj := detectCtx(ctx, t, root)
 	g := gateNamed(t, proj, "test:mobile")
 	qt.Check(t, qt.DeepEquals(g.Argv, []string{"bun", "run", "--filter", "mobile", "test"}))
 	qt.Check(t, qt.IsTrue(hasGate(proj, "test")), qt.Commentf("the root's own test gate is still there"))
@@ -1296,6 +1328,7 @@ jobs:
 // segment holding a flag stays one step no gate is named for, a quoted script
 // name is the script, and a resolved turbo path is turbo.
 func TestCIScriptStepsReadAChainAsWorkDoes(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		chain string
@@ -1308,8 +1341,9 @@ func TestCIScriptStepsReadAChainAsWorkDoes(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
-			t.Setenv("PATH", filepath.Join(root, "no-such-bin"))
+			ctx := withPath(t, filepath.Join(root, "no-such-bin"))
 			testutil.Write(t, root, "package.json", `{"scripts":{"build":"vite build","lint":"biome check .","test":"vitest run",
 				"validate":"tsx v.ts","pagefind":"pagefind","ci":"`+strings.ReplaceAll(c.chain, `"`, `\"`)+`"}}`)
 			testutil.Write(t, root, "bun.lock", "")
@@ -1321,7 +1355,7 @@ func TestCIScriptStepsReadAChainAsWorkDoes(t *testing.T) {
 			if len(want) > 0 && want[0] == "TURBO" {
 				want[0] = turbo
 			}
-			proj := detect(t, root)
+			proj := detectCtx(ctx, t, root)
 			i := slices.IndexFunc(proj.Gates, func(g Gate) bool { return g.Name == c.gate })
 			if want == nil {
 				qt.Assert(t, qt.IsTrue(i < 0), qt.Commentf("gates = %v", proj.Gates))
@@ -1354,12 +1388,13 @@ func TestMakefileRuleHeadsAreReadOnce(t *testing.T) {
 // for every gate that took a step before them, so a reader after build does
 // not race the dist build writes.
 func TestSplitAggregateLeftoversNeedEarlierChainGates(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
-	t.Setenv("PATH", filepath.Join(root, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(root, "no-such-bin"))
 	testutil.Write(t, root, "package.json", `{"scripts":{"X":"tool-x","build":"vite build","ci":"bun run X && bun run build && tool-reader"}}`)
 	testutil.Write(t, root, "bun.lock", "")
 
-	proj := detect(t, root)
+	proj := detectCtx(ctx, t, root)
 	g := gateNamed(t, proj, "ci")
 	qt.Check(t, qt.DeepEquals(g.Argv, []string{"sh", "-c", "tool-reader"}))
 	qt.Check(t, qt.DeepEquals(g.Needs, []string{"build"}))
@@ -1368,13 +1403,14 @@ func TestSplitAggregateLeftoversNeedEarlierChainGates(t *testing.T) {
 // A declined aggregate whose script pipes is one command: its parts are not
 // read, so no gate appears for what they would have run.
 func TestCIScriptStepsDoNotExpandPipelines(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
-	t.Setenv("PATH", filepath.Join(root, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(root, "no-such-bin"))
 	testutil.Write(t, root, "package.json", `{"scripts":{"build":"vite build","ci":"vite build | cat && bun run extra","extra":"x"}}`)
 	testutil.Write(t, root, "bun.lock", "")
 	testutil.Write(t, root, ".github/workflows/ci.yml", "on: [push, pull_request]\njobs:\n  a:\n    steps:\n      - run: bun run ci\n")
 
-	proj := detect(t, root)
+	proj := detectCtx(ctx, t, root)
 	qt.Check(t, qt.IsFalse(hasGate(proj, "extra")),
 		qt.Commentf("gates = %v", proj.Gates))
 }
@@ -1382,6 +1418,7 @@ func TestCIScriptStepsDoNotExpandPipelines(t *testing.T) {
 // A markdownlint-cli2 config is the project saying CI lints its markdown; the
 // config carries the globs, so the gate passes none.
 func TestMarkdownGateFollowsTheConfig(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name    string
 		files   map[string]string
@@ -1400,6 +1437,7 @@ func TestMarkdownGateFollowsTheConfig(t *testing.T) {
 		{name: "tool missing", files: map[string]string{".markdownlint-cli2.yaml": "{}\n"}, wantNot: "markdownlint-cli2 not installed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			for name, body := range c.files {
 				testutil.Write(t, dir, name, body)
@@ -1417,9 +1455,9 @@ func TestMarkdownGateFollowsTheConfig(t *testing.T) {
 				testutil.WriteExecutable(t, dir, filepath.Join("bin", name))
 				bin = filepath.Join(dir, "bin")
 			}
-			t.Setenv("PATH", bin)
+			ctx := withPath(t, bin)
 
-			proj := detect(t, dir)
+			proj := detectCtx(ctx, t, dir)
 			got := hasGate(proj, "markdown")
 			qt.Check(t, qt.Equals(got, c.want))
 			if c.want {
@@ -1436,6 +1474,7 @@ func TestMarkdownGateFollowsTheConfig(t *testing.T) {
 // inferred in every repository that has the binary, and nowhere that does
 // not -- a skip note on the latter would fire on almost every machine.
 func TestCanonVerifyGateWhenCanonIsOnPath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	testutil.Write(t, dir, "README.md", "demo\n")
 	name := "canon"
@@ -1443,25 +1482,27 @@ func TestCanonVerifyGateWhenCanonIsOnPath(t *testing.T) {
 		name += ".exe"
 	}
 	bin := testutil.WriteExecutable(t, dir, filepath.Join("bin", name))
-	t.Setenv("PATH", filepath.Join(dir, "bin"))
+	ctx := withPath(t, filepath.Join(dir, "bin"))
 
-	g := gateNamed(t, detect(t, dir), "canon")
+	g := gateNamed(t, detectCtx(ctx, t, dir), "canon")
 	qt.Check(t, qt.DeepEquals(g.Argv, []string{bin, "verify", "."}))
 	qt.Check(t, qt.Equals(g.Source, "convention: canon"))
 }
 
 func TestCanonVerifyGateIsSilentWhenCanonIsAbsent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	testutil.Write(t, dir, "README.md", "demo\n")
-	t.Setenv("PATH", filepath.Join(dir, "no-such-bin"))
+	ctx := withPath(t, filepath.Join(dir, "no-such-bin"))
 
-	proj := detect(t, dir)
+	proj := detectCtx(ctx, t, dir)
 	qt.Check(t, qt.IsFalse(hasGate(proj, "canon")), qt.Commentf("gates = %v", proj.Gates))
 	qt.Check(t, qt.IsFalse(hasNote(proj, "canon")), qt.Commentf("notes = %v", proj.Notes))
 }
 
 // Rethunk-Tech/canon already runs `canon verify` as one of its own gates.
 func TestCanonVerifyGateIsSkippedWhenAMakefileAlreadyRunsIt(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	testutil.Write(t, dir, "Makefile", "test:\n\tgo test ./...\n\tcanon verify .\n")
 	name := "canon"
@@ -1469,9 +1510,9 @@ func TestCanonVerifyGateIsSkippedWhenAMakefileAlreadyRunsIt(t *testing.T) {
 		name += ".exe"
 	}
 	testutil.WriteExecutable(t, dir, filepath.Join("bin", name))
-	t.Setenv("PATH", filepath.Join(dir, "bin"))
+	ctx := withPath(t, filepath.Join(dir, "bin"))
 
-	proj := detect(t, dir)
+	proj := detectCtx(ctx, t, dir)
 	qt.Check(t, qt.IsFalse(hasGate(proj, "canon")), qt.Commentf("gates = %v", proj.Gates))
 }
 
@@ -1577,12 +1618,13 @@ func TestNestedModulesBeyondTheDepthCapAndRoleNamedDirsAreGated(t *testing.T) {
 }
 
 func TestNestedProjectsKeepFormatAndTheirSkippedRoles(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	t.Parallel()
+	ctx := withPath(t, t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module root\n\ngo 1.22\n")
 	testutil.Write(t, root, "rs/Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.0.0\"\n")
 	testutil.WriteExecutable(t, root, "rs/node_modules/.bin/cargo-fmt")
-	proj := detect(t, root)
+	proj := detectCtx(ctx, t, root)
 	qt.Check(t, qt.StringContains(gateNamed(t, proj, "rs").Summary, "cargo fmt --check"))
 	qt.Check(t, qt.IsTrue(slices.ContainsFunc(proj.Skipped, func(s Skip) bool { return s.Gate == "rs" && (s.Role == "lint" || s.Role == "vuln") })),
 		qt.Commentf("skipped = %v", proj.Skipped))
@@ -1612,17 +1654,18 @@ func TestNestedProjectNoWorkflowNamedIsNotLabelledCI(t *testing.T) {
 // A nested project's vulnerability scan is its own gate, so a caller can run it
 // with a network and the chained rest without one.
 func TestNestedProjectVulnIsItsOwnGate(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
 	govulncheck := "govulncheck"
 	if runtime.GOOS == "windows" {
 		govulncheck += ".exe"
 	}
 	testutil.WriteExecutable(t, bin, govulncheck)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx := withPath(t, bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module root\n\ngo 1.22\n")
 	testutil.Write(t, root, "sub/go.mod", "module sub\n\ngo 1.22\n")
-	proj := detect(t, root)
+	proj := detectCtx(ctx, t, root)
 	scan := gateNamed(t, proj, "sub-vuln")
 	qt.Check(t, qt.StringContains(scan.Summary, "govulncheck"))
 	qt.Check(t, qt.StringContains(scan.Source, "nested project sub-vuln"))

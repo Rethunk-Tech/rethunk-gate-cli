@@ -9,10 +9,12 @@ import (
 
 	"github.com/go-quicktest/qt"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
 func TestCanonGateStaysWhenTheMakefileDoesNotRunCanonVerify(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	testutil.Write(t, dir, "Makefile", "test:\n\tgo test ./...\n")
 	name := "canon"
@@ -20,9 +22,9 @@ func TestCanonGateStaysWhenTheMakefileDoesNotRunCanonVerify(t *testing.T) {
 		name += ".exe"
 	}
 	testutil.WriteExecutable(t, dir, "bin/"+name)
-	t.Setenv("PATH", dir+"/bin")
+	ctx := withPath(t, dir+"/bin")
 	qt.Check(t, qt.IsFalse(projectDeclaresCanonVerify(dir)))
-	proj := detect(t, dir)
+	proj := detectCtx(ctx, t, dir)
 	qt.Check(t, qt.IsTrue(hasGate(proj, "canon")), qt.Commentf("gates = %v", proj.Gates))
 }
 
@@ -55,9 +57,10 @@ func TestMakeRecipesReachesDiamondPrereqsAndSpansBlankLines(t *testing.T) {
 }
 
 func TestNodeToolWithADeclaredDependencyAndNoInstallIsEmpty(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	t.Parallel()
 	pkg := PackageJSON{DevDeps: map[string]string{"biome": "1"}}
-	qt.Check(t, qt.Equals(nodeTool(t.TempDir(), &Project{}, pkg, "biome", "biome"), ""))
+	proj := &Project{env: env.Env{"PATH=" + t.TempDir()}}
+	qt.Check(t, qt.Equals(nodeTool(t.TempDir(), proj, pkg, "biome", "biome"), ""))
 }
 
 func TestNodeToolIgnoresALoneUvInstall(t *testing.T) {

@@ -52,11 +52,12 @@ func TestGoTestsCompileEverythingSpawnsNoGit(t *testing.T) {
 // that gate (the slow go list) is skipped: with no go on PATH the listing
 // would fail and add the gate.
 func TestGoListIsSkippedWhenAMakefileOwnsBuild(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	t.Parallel()
+	ctx := withPath(t, t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module x\n\ngo 1.22\n")
 	testutil.Write(t, root, "Makefile", "build:\n\tgo build ./...\n")
-	gates, _ := goConventionGates(t.Context(), root, &Project{Root: root})
+	gates, _ := goConventionGates(ctx, root, &Project{Root: root, env: env.From(ctx)})
 	for _, g := range gates {
 		qt.Check(t, qt.Not(qt.Equals(g.Name, "build")), qt.Commentf("convention build gate added"))
 	}
