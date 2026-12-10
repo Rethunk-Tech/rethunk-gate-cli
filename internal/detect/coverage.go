@@ -2,6 +2,7 @@ package detect
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -258,23 +259,66 @@ func gateCovers(step ciInvocation, text string) bool {
 	return false
 }
 
-// workspaceScripts is the text of every package.json under root up to two
-// levels down, for a turbo gate whose real commands live in the packages.
+// workspaceScripts is the text of the root package.json and of every package
+// matching its workspaces globs (or pnpm-workspace.yaml's), for a turbo gate
+// whose real commands live in the packages. A package.json outside the globs
+// is not part of the turbo graph and earns no credit.
 func workspaceScripts(root string) string {
+	files := []string{filepath.Join(root, "package.json")}
+	for _, pattern := range workspaceGlobs(root) {
+		// Go's glob has no `**`; one level per `*` is the common spelling.
+		pattern = strings.ReplaceAll(pattern, "**", "*")
+		matches, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(pattern), "package.json"))
+		files = append(files, matches...)
+	}
 	var b strings.Builder
-	for _, pattern := range []string{"package.json", "*/package.json", "*/*/package.json"} {
-		files, _ := filepath.Glob(filepath.Join(root, pattern))
-		for _, f := range files {
-			if rel, _ := filepath.Rel(root, f); slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(part string) bool { return scriptDirsSkipped[part] }) {
-				continue
-			}
-			if data, err := readSmall(f); err == nil {
-				b.Write(data)
-				b.WriteByte('\n')
-			}
+	for _, f := range files {
+		if rel, _ := filepath.Rel(root, f); slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(part string) bool { return scriptDirsSkipped[part] }) {
+			continue
+		}
+		if data, err := readSmall(f); err == nil {
+			b.Write(data)
+			b.WriteByte('\n')
 		}
 	}
 	return b.String()
+}
+
+// workspaceGlobs reads the positive workspace patterns from package.json
+// (an array or {packages: [...]}) and pnpm-workspace.yaml's packages list.
+func workspaceGlobs(root string) []string {
+	var globs []string
+	if data, err := readSmall(filepath.Join(root, "package.json")); err == nil {
+		var pkg struct {
+			Workspaces json.RawMessage `json:"workspaces"`
+		}
+		var list []string
+		var obj struct {
+			Packages []string `json:"packages"`
+		}
+		if json.Unmarshal(data, &pkg) == nil {
+			if json.Unmarshal(pkg.Workspaces, &list) == nil {
+				globs = append(globs, list...)
+			} else if json.Unmarshal(pkg.Workspaces, &obj) == nil {
+				globs = append(globs, obj.Packages...)
+			}
+		}
+	}
+	if data, err := readSmall(filepath.Join(root, "pnpm-workspace.yaml")); err == nil {
+		inPackages := false
+		for line := range strings.SplitSeq(string(data), "\n") {
+			trimmed := strings.TrimSpace(line)
+			switch {
+			case strings.HasPrefix(line, "packages:"):
+				inPackages = true
+			case inPackages && strings.HasPrefix(trimmed, "- "):
+				globs = append(globs, strings.Trim(strings.TrimSpace(trimmed[2:]), `"'`))
+			case inPackages && trimmed != "" && !strings.HasPrefix(trimmed, "#"):
+				inPackages = false
+			}
+		}
+	}
+	return slices.DeleteFunc(globs, func(g string) bool { return strings.HasPrefix(g, "!") })
 }
 
 // runsRaced reports whether one command in text matches tool and carries

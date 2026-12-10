@@ -75,6 +75,19 @@ func TestCIGapsCreditsTheScriptAGateRuns(t *testing.T) {
 	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, []string{text}), 0))
 }
 
+// A package.json outside the workspace globs is not part of the turbo graph.
+func TestCIGapsTurboCreditsOnlyWorkspacePackages(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, ".github/workflows/ci.yml", "      - run: go test -race ./...\n")
+	testutil.Write(t, root, "package.json", `{"workspaces":["packages/*"]}`)
+	testutil.Write(t, root, "stray/package.json", `{"scripts":{"t":"go test -race ./..."}}`)
+	turbo := []string{"turbo run test"}
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, turbo), 1))
+	testutil.Write(t, root, "packages/a/package.json", `{"scripts":{"t":"go test -race ./..."}}`)
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, turbo), 0))
+}
+
 // The global-ai-alliance shape: osv-scanner and govulncheck run in CI only.
 func TestCIGapsNamesScannersNoGateRuns(t *testing.T) {
 	t.Parallel()
