@@ -6,6 +6,14 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `--result FILE` writes one JSON object about that invocation (exit code, root, head, tree, an error when no gate ran, each gate's status) on every exit path. A bare `--list` or `--json` says when a bare run would reuse a stored pass (`reuse`).
+
+### Changed
+
+- `gate record` no longer writes: carrying a record to a commit of the same tree happens only during a run.
+
 ### Fixed
 
 - `gate doctor` reads workflow triggers, quoted `on` keys, job indentation, quoted and commented action refs, and `run-*: "false"` inputs the way detection does, and no longer warns `go-test-no-race` for a workflow that only runs `gate` or flags `blacklist` as `black`. `gate fix` writes through a temp file and acts only on the jobs and steps doctor judged. The allowed-actions check skips `uses:` text in block scalars, reads `{uses: X}` flow mappings, and survives a line over 64 KiB.
