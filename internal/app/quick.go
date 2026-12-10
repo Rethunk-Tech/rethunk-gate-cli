@@ -279,9 +279,7 @@ func filesUnder(root, dir string, files []string) []string {
 // excludes for a file named on the command line.
 func scopedArgv(argv []string, flag string, files []string) []string {
 	out := replacePathArgs(argv, nil)
-	if !slices.Contains(out, flag) {
-		out = append(out, flag)
-	}
+	out = detect.AppendUnique(out, flag)
 	return replacePathArgs(out, files)
 }
 

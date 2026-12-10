@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
@@ -75,9 +76,7 @@ func activeRootsValue(e env.Env, dirs ...string) string {
 		if err != nil {
 			abs = dir
 		}
-		if !slices.Contains(roots, abs) {
-			roots = append(roots, abs)
-		}
+		roots = detect.AppendUnique(roots, abs)
 	}
 	return strings.Join(roots, "\n")
 }

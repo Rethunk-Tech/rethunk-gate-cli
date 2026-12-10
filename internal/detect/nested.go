@@ -31,9 +31,7 @@ var nestedManifests = []string{"go.mod", "pyproject.toml", "Cargo.toml"}
 func nestedCandidates(ctx context.Context, root string) []string {
 	dirs := ciPackageDirs(root)
 	for _, rel := range slices.Concat(discoverNested(ctx, root), goWorkUses(root), cargoExcludes(root)) {
-		if !slices.Contains(dirs, rel) {
-			dirs = append(dirs, rel)
-		}
+		dirs = AppendUnique(dirs, rel)
 	}
 	slices.Sort(dirs)
 	return dirs

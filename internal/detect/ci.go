@@ -188,16 +188,16 @@ func aggregateRest(body string) (rest, earlier []string, whole bool) {
 	for _, seg := range segs {
 		if c, ok := parseRun(seg); ok && (c.scriptName() != "" || c.tasks() != nil) {
 			if name := c.scriptName(); name != "" {
-				before = appendUnique(before, name)
+				before = AppendUnique(before, name)
 			}
 			for _, task := range c.tasks() {
-				before = appendUnique(before, strings.TrimPrefix(task, "//#"))
+				before = AppendUnique(before, strings.TrimPrefix(task, "//#"))
 			}
 			continue
 		}
 		rest = append(rest, seg)
 		for _, name := range before {
-			earlier = appendUnique(earlier, name)
+			earlier = AppendUnique(earlier, name)
 		}
 	}
 	return rest, earlier, len(segs) == 1 && len(rest) == 1
@@ -209,7 +209,7 @@ func existingNeeds(gates []Gate, earlier []string) []string {
 	var out []string
 	for _, name := range earlier {
 		if slices.ContainsFunc(gates, func(g Gate) bool { return g.Name == name }) {
-			out = appendUnique(out, name)
+			out = AppendUnique(out, name)
 		}
 	}
 	return out
@@ -219,13 +219,14 @@ func (b *ciGateBuilder) knownNeeds(earlier []string) []string {
 	var out []string
 	for _, name := range earlier {
 		if b.have(name) {
-			out = appendUnique(out, name)
+			out = AppendUnique(out, name)
 		}
 	}
 	return out
 }
 
-func appendUnique(s []string, v string) []string {
+// AppendUnique appends v to s unless s already holds it.
+func AppendUnique(s []string, v string) []string {
 	if slices.Contains(s, v) {
 		return s
 	}
