@@ -73,6 +73,9 @@ type result struct {
 	// for a deliberate 0, not omitted.
 	Dir     string `json:"dir,omitempty"`
 	Timeout string `json:"timeout,omitempty"`
+
+	// Summary is the bounded output tail on a failed current-run stream line.
+	Summary []string `json:"summary,omitempty"`
 }
 
 // resultStream writes one JSON line per gate. Gates finish concurrently, so
@@ -102,6 +105,9 @@ func (s *resultStream) emit(res gateResult) {
 		return
 	}
 	rec := toResult(res)
+	if rec.Status != "ok" && rec.Status != "skipped" && res.tracker != nil {
+		rec.Summary = res.tracker.tail
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Encode ends every value with a newline, which is the whole of NDJSON.

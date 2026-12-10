@@ -3697,6 +3697,35 @@ func TestListingsMarkE2EGatesSkippedByDefault(t *testing.T) {
 	qt.Check(t, qt.Not(qt.StringContains(jsonOut, `"skipped"`)), qt.Commentf("json = %s", jsonOut))
 }
 
+func TestListingDistinguishesSkippedFuzz(t *testing.T) {
+	t.Parallel()
+	for _, e2e := range []bool{false, true} {
+		opts := options{skipE2E: !e2e, skipFuzz: true, gates: []gateSpec{
+			{role: "fuzz", fuzz: true},
+			{role: "e2e", e2e: true},
+		}}
+		var out bytes.Buffer
+		qt.Assert(t, qt.IsNil(writeListingJSON(&out, detect.Project{}, nil, opts)))
+		var got listing
+		qt.Assert(t, qt.IsNil(json.Unmarshal(out.Bytes(), &got)))
+		fuzz := listedNamed(t, got.Gates, "fuzz")
+		browser := listedNamed(t, got.Gates, "e2e")
+		qt.Check(t, qt.IsTrue(fuzz.Fuzz && fuzz.Skipped && !fuzz.E2E))
+		qt.Check(t, qt.IsTrue(browser.E2E && !browser.Fuzz && browser.Skipped != e2e))
+	}
+}
+
+func TestNDJSONIncludesBoundedFailureSummary(t *testing.T) {
+	t.Parallel()
+	stdout, _, code := runGateTest(t, "--ndjson", "--tail", "2", "--", "sh", "-c", "printf 'one\\ntwo\\nthree\\n'; exit 7")
+	qt.Assert(t, qt.Equals(code, Code(7)))
+	var got result
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)))
+	qt.Check(t, qt.DeepEquals(got.Summary, []string{"two", "three"}))
+	qt.Check(t, qt.Equals(got.Status, "fail"))
+	qt.Check(t, qt.IsTrue(got.Log != ""))
+}
+
 // A passing run over budget says so in one line naming the slowest gates, and
 // still passes. A failing run, a disabled budget, or a run within it is silent.
 func TestBudgetWarnsOnASlowPassOnly(t *testing.T) {

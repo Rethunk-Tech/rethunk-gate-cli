@@ -9,6 +9,7 @@ Notable changes to `gate`. The format follows
 ### Added
 
 - `--result FILE` writes one JSON object about that invocation (exit code, root, head, tree, an error when no gate ran, each gate's status) on every exit path. A bare `--list` or `--json` says when a bare run would reuse a stored pass (`reuse`).
+- JSON listings identify fuzz gates, and NDJSON failure lines include the bounded current-run output tail.
 
 ### Changed
 

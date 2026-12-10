@@ -101,6 +101,7 @@ type listedGate struct {
 	// not run it: a default run leaves e2e out unless --e2e or `run` asks.
 	// Both are absent for every other gate.
 	E2E     bool `json:"e2e,omitempty"`
+	Fuzz    bool `json:"fuzz,omitempty"`
 	Skipped bool `json:"skipped,omitempty"`
 
 	// Group is the scheduling group. Gates sharing a group run one after
@@ -151,6 +152,7 @@ func writeListingJSON(w io.Writer, project detect.Project, files []string, opts 
 				AllowFailure: spec.allowFailure,
 				Timeout:      spec.listTimeout(),
 				E2E:          spec.e2e,
+				Fuzz:         spec.fuzz,
 				Skipped:      (spec.e2e && opts.skipE2E) || (spec.fuzz && opts.skipFuzz),
 				Group:        group,
 				Serial:       spec.serial,

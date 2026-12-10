@@ -92,7 +92,7 @@ default`); `--json` marks `"e2e": true, "skipped": true` and drops `skipped`
 under `--e2e`. A project whose every gate is e2e refuses a bare run.
 
 The convention `fuzz` gate is opt-in the same way: a bare local `gate` skips it
-(`fuzz, skipped by default`, `"skipped": true`), `gate --fuzz` or `GATE_FUZZ=1`
+(`fuzz, skipped by default`, `"fuzz": true, "skipped": true`), `gate --fuzz` or `GATE_FUZZ=1`
 runs it under the fuzz budget, and a git pre-push hook and CI run it without
 asking. `gate run fuzz` runs it too. A pass with fuzz and one without are
 different gate sets, so neither stands in for the other.
@@ -144,8 +144,8 @@ stalled install is killed at the limit and reports 124 rather than hanging.
 
 `--json` is what *would* run. `--ndjson` writes one JSON line per gate as it
 finishes, **arrival order**. Text on stderr stays declaration order. Each line
-is the same object a result record stores under `gates`, so it has no
-`schema` of its own.
+has no `schema` of its own. Its fields match a result record's `gates`
+entries except for the current-run `summary`.
 
 `status` is a word, never a code: `ok`, `fail`, `timeout`, `interrupted`,
 `cancelled`, `not-found`, `error`, `skipped`. A command exiting 124 is not a timeout.
@@ -155,6 +155,11 @@ detail; `error` is gate's own failure beside the command's verdict. `cache` is
 `"cached"` or `"N/M cached"`, absent when unrecognised. `dir` and `timeout`
 are the listing's configured values (`off` for `0`), omitted where the listing
 omits them.
+On a non-passing line `summary` is the captured tail, omitted when empty:
+at most `--tail` lines (default 40), each capped at 8192 bytes. `log` names
+the complete log. For failure attribution ignore `allowed: true`, `cancelled`
+and `skipped`; if no relevant line was emitted, use the current stderr (an
+install may fail before any gate runs).
 
 stdout is the stream alone (`--quiet`). Cannot combine with `--json` or
 `--list`. Exit status is unchanged.
