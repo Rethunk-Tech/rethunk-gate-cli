@@ -255,6 +255,23 @@ func TestTreeIDDirtyWritesNoObjects(t *testing.T) {
 	qt.Check(t, qt.Equals(TreeID(t.Context(), repo, true), dirty))
 }
 
+func TestReadTreeHashesTheExecutableBitOfAnUntrackedFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no executable bit")
+	}
+	t.Parallel()
+	repo := t.TempDir()
+	git := gitFixture(t, repo)
+	testutil.Write(t, repo, "a", "a\n")
+	git("add", ".")
+	git("commit", "--quiet", "-m", "first")
+	testutil.Write(t, repo, "run.sh", "#!/bin/sh\n")
+	before := ReadTree(t.Context(), repo)
+	qt.Assert(t, qt.IsTrue(before.OK))
+	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(repo, "run.sh"), 0o755))) //nolint:gosec // the executable bit is what is under test
+	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, before.Status)))
+}
+
 func testutilWrite(t *testing.T, dir, name, body string) {
 	t.Helper()
 	path := filepath.Join(dir, name)

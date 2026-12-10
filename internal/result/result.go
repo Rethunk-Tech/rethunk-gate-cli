@@ -547,6 +547,10 @@ func hashChanged(root string, paths []string, git gitRead) ([]byte, bool) {
 		if handled := hashlessEntry(root, p, &buf); handled {
 			continue
 		}
+		// An untracked file has no index mode to carry its executable bit.
+		if fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p))); err == nil && fi.Mode().Perm()&0o111 != 0 {
+			buf.WriteString("x " + p + "\n")
+		}
 		if needsArgv(p) {
 			argv = append(argv, p)
 			continue
