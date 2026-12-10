@@ -84,7 +84,7 @@ var runKey = regexp.MustCompile(`^(\s*)(?:-\s+)?run:\s*(.*)$`)
 // shellSeparators split one `run:` line into the commands it chains.
 var shellSeparators = regexp.MustCompile(`&&|\|\||;|\|`)
 
-// ciSteps reads the `run:` steps of every workflow under root, textually, like
+// ciInvocations reads the `run:` steps of every workflow under root, textually, like
 // every other manifest read here, and returns the known tools they invoke.
 func ciInvocations(ctx context.Context, root string) []ciInvocation {
 	var steps []ciInvocation
@@ -138,7 +138,7 @@ func eachCIRunLine(ctx context.Context, root string, visit func(file string, num
 	}
 }
 
-// stepsIn returns the known tools one line of shell invokes.
+// invocationsIn returns the known tools one line of shell invokes.
 func invocationsIn(line, file string, number int) []ciInvocation {
 	if strings.Contains(line, "${{") || strings.HasPrefix(strings.TrimSpace(line), "#") {
 		return nil

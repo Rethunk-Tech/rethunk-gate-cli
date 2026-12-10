@@ -1303,9 +1303,6 @@ func tsconfigHasProjectReferences(root string) bool {
 	return strings.Contains(string(data), `"references"`)
 }
 
-// declaresPytest reports whether a Python project has asked for pytest: named
-// in a manifest (a dependency, a plugin, or its own config table), or given the
-// layout pytest discovers. Textual, like every other manifest read here.
 // declaresRuff is whether pyproject.toml configures ruff or lists it as a dependency.
 func declaresRuff(root string) bool {
 	data, err := readSmall(filepath.Join(root, "pyproject.toml"))
@@ -1324,6 +1321,9 @@ func pythonTool(root string, proj *Project, name string) string {
 	return resolve(root, proj, name)
 }
 
+// declaresPytest reports whether a Python project has asked for pytest: named
+// in a manifest (a dependency, a plugin, or its own config table), or given the
+// layout pytest discovers. Textual, like every other manifest read here.
 func declaresPytest(root string) bool {
 	for _, name := range []string{"pytest.ini", "conftest.py", "tests", "test"} {
 		if exists(filepath.Join(root, name)) {

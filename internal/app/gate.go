@@ -50,8 +50,6 @@ func activeRoots(e env.Env) []string {
 	return strings.Split(value, "\n")
 }
 
-// markRoot returns the child environment with dir added to the active roots.
-// os/exec keeps the last of duplicate keys, so appending is enough.
 // pinTempDir appends this run's private temp directory, when there is one,
 // after the inherited environment so it wins; a gate's own env is appended
 // later still, and activeRootsVar is appended last so neither config nor CI
@@ -106,6 +104,8 @@ func childEnviron(e env.Env) []string {
 	return out
 }
 
+// markRoot returns the child environment with dir added to the active roots.
+// os/exec keeps the last of duplicate keys, so appending is enough.
 func markRoot(e env.Env, dirs ...string) []string {
 	return append(childEnviron(e), activeRootsVar+"="+activeRootsValue(e, dirs...))
 }
@@ -1312,8 +1312,6 @@ func doubled(limit time.Duration) string {
 // and SIGKILL to its process group. A var so a test can shorten it.
 var stopGrace = 5 * time.Second
 
-// runOne runs a single gate, sending every byte it writes to a log file and
-// keeping only a bounded summary in memory.
 // isolatedHomeBase is where a throwaway HOME is made: on disk, as a runner's
 // /home/runner is, and outside the temp and runtime directories that tests of
 // sandboxing code refuse a HOME or workdir in. The temp dir is the fallback.
@@ -1327,6 +1325,8 @@ func isolatedHomeBase(e env.Env) string {
 	return cmp.Or(childTempDir(e), e.TempDir())
 }
 
+// runOne runs a single gate, sending every byte it writes to a log file and
+// keeping only a bounded summary in memory.
 func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	opts = opts.withEnv(ctx)
 	res := gateResult{spec: spec, logPath: opts.logPath, ran: true}

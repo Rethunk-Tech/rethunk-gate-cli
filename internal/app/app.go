@@ -1507,14 +1507,6 @@ func runInstall(ctx context.Context, install detect.Install, root string, stderr
 	return resolveCode(err), stopped
 }
 
-// resolveGateDir turns a gate's configured directory into the absolute path
-// that gate will run in. Relative paths resolve against the project root --
-// the same base a detected gate runs at -- so the file says where the gate
-// belongs rather than where the caller happened to stand.
-//
-// A missing or non-directory value refuses the run: falling back to the
-// project root would run the gate somewhere its author did not choose, and
-// say nothing about it.
 // configEnters names the configured gate that already works in a detected
 // CI package's directory, by a `run` that changes into it or a `dir` set to
 // it, or returns "". The package gate beside it would run the same build in
@@ -1556,6 +1548,14 @@ func peelJSON(args []string, jsonList *bool) []string {
 	return out
 }
 
+// resolveGateDir turns a gate's configured directory into the absolute path
+// that gate will run in. Relative paths resolve against the project root --
+// the same base a detected gate runs at -- so the file says where the gate
+// belongs rather than where the caller happened to stand.
+//
+// A missing or non-directory value refuses the run: falling back to the
+// project root would run the gate somewhere its author did not choose, and
+// say nothing about it.
 func resolveGateDir(value, root string) (string, error) {
 	if !filepath.IsAbs(value) {
 		value = filepath.Join(root, value)
