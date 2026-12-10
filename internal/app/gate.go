@@ -1621,8 +1621,10 @@ const (
 )
 
 func prepareLogDir(dir string) error {
-	if err := mkdirLogDir(dir); err != nil {
-		return err
+	if _, err := os.Lstat(dir); os.IsNotExist(err) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {
@@ -1635,14 +1637,6 @@ func prepareLogDir(dir string) error {
 		return fmt.Errorf("%s is not a directory", dir)
 	}
 	return secureLogDir(dir)
-}
-
-func mkdirLogDir(dir string) error {
-	_, err := os.Lstat(dir)
-	if err == nil || !os.IsNotExist(err) {
-		return err
-	}
-	return os.MkdirAll(dir, 0o700)
 }
 
 // pruneLogs removes gate's own logs once they are older than pruneAge, and
