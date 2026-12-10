@@ -51,7 +51,7 @@ func TestIsolatedGateSeesNoPersonalHOMEOrGitConfig(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
 
 	out := readLog(t, log)
-	got := strings.TrimSpace(strings.SplitN(out, "\n", 1)[0])
+	got, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
 	isolated := strings.TrimPrefix(got, "home=")
 	qt.Check(t, qt.Not(qt.Equals(isolated, home)), qt.Commentf("the gate read this machine's HOME"))
 	// On disk under the user cache, as a runner's /home/runner is, never in a temp or runtime directory.
