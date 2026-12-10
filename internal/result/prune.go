@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,7 +15,9 @@ import (
 // durations and fuzz siblings, once the record is older than maxAge. The age
 // leaves a scratch checkout that is deleted and recreated, or a drive that is
 // briefly unmounted, its history. A record naming no root cannot be tied to a
-// directory and is treated as gone. It returns how many records it removed.
+// directory and is treated as gone. Beyond maxGoneRecords such records per
+// directory the oldest go whatever their age, so abandoned scratch checkouts
+// cannot pile up until the age binds. It returns how many records it removed.
 func Prune(e env.Env, maxAge time.Duration) (removed int) {
 	state, err := StateDir(e)
 	if err != nil {
@@ -26,10 +29,26 @@ func Prune(e env.Env, maxAge time.Duration) (removed int) {
 	return removed
 }
 
+// maxGoneRecords bounds the records kept for roots that no longer exist.
+const maxGoneRecords = 500
+
 func pruneDir(dir string, maxAge time.Duration) (removed int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0
+	}
+	type goneRecord struct {
+		stem string
+		mod  time.Time
+	}
+	var gone []goneRecord
+	drop := func(stem string) bool {
+		if os.Remove(filepath.Join(dir, stem+".json")) != nil {
+			return false
+		}
+		_ = os.Remove(filepath.Join(dir, stem+".durations.json"))
+		_ = os.Remove(filepath.Join(dir, stem+".fuzz.tsv"))
+		return true
 	}
 	for _, e := range entries {
 		name := e.Name()
@@ -38,7 +57,7 @@ func pruneDir(dir string, maxAge time.Duration) (removed int) {
 			continue
 		}
 		info, err := e.Info()
-		if err != nil || time.Since(info.ModTime()) < maxAge {
+		if err != nil {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // a name read from the results dir
@@ -56,12 +75,21 @@ func pruneDir(dir string, maxAge time.Duration) (removed int) {
 				continue
 			}
 		}
-		if os.Remove(filepath.Join(dir, name)) != nil {
+		if time.Since(info.ModTime()) >= maxAge {
+			if drop(stem) {
+				removed++
+			}
 			continue
 		}
-		removed++
-		_ = os.Remove(filepath.Join(dir, stem+".durations.json"))
-		_ = os.Remove(filepath.Join(dir, stem+".fuzz.tsv"))
+		gone = append(gone, goneRecord{stem, info.ModTime()})
+	}
+	if len(gone) > maxGoneRecords {
+		slices.SortFunc(gone, func(a, b goneRecord) int { return b.mod.Compare(a.mod) })
+		for _, g := range gone[maxGoneRecords:] {
+			if drop(g.stem) {
+				removed++
+			}
+		}
 	}
 	return removed
 }
