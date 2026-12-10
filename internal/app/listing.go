@@ -282,18 +282,22 @@ func firstLine(text string) string {
 	return first + " (+" + strconv.Itoa(strings.Count(rest, "\n")+1) + " lines)"
 }
 
+func countGates(gates []gateSpec, match func(gateSpec) bool) int {
+	n := 0
+	for _, g := range gates {
+		if match(g) {
+			n++
+		}
+	}
+	return n
+}
+
 // skippedFuzz counts the fuzz gates this invocation leaves out.
 func skippedFuzz(opts options) int {
 	if !opts.skipFuzz {
 		return 0
 	}
-	n := 0
-	for _, g := range opts.gates {
-		if g.fuzz {
-			n++
-		}
-	}
-	return n
+	return countGates(opts.gates, func(g gateSpec) bool { return g.fuzz })
 }
 
 // skippedE2E counts the e2e gates this invocation leaves out.
@@ -301,13 +305,7 @@ func skippedE2E(opts options) int {
 	if !opts.skipE2E {
 		return 0
 	}
-	n := 0
-	for _, g := range opts.gates {
-		if g.e2e {
-			n++
-		}
-	}
-	return n
+	return countGates(opts.gates, func(g gateSpec) bool { return g.e2e })
 }
 
 // listDir reports a configured gate directory for the listing, and nothing
