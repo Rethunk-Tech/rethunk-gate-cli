@@ -906,9 +906,7 @@ func TestStaleRefIsOneFindingPerFileAndRef(t *testing.T) {
 	dir := t.TempDir()
 	testutil.BunWorkflow(t, dir)
 	path := filepath.Join(dir, ".github/workflows/ci.yml")
-	data, err := os.ReadFile(filepath.Clean(path))
-	qt.Assert(t, qt.IsNil(err))
-	body := strings.ReplaceAll(string(data), "@main", "@v1.2")
+	body := strings.ReplaceAll(testutil.Read(t, path), "@main", "@v1.2")
 	var use string
 	for line := range strings.SplitSeq(body, "\n") {
 		if strings.Contains(line, "setup-bun") {
@@ -956,9 +954,7 @@ func TestClippyOffCountsADirectStepAndPrefersTheGatingWorkflow(t *testing.T) {
 	dir := t.TempDir()
 	testutil.BunWorkflow(t, dir)
 	testutil.Write(t, dir, "Cargo.toml", "[package]\nname = \"demo\"\n")
-	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
-	qt.Assert(t, qt.IsNil(err))
-	rust := strings.ReplaceAll(string(data), "setup-bun", "setup-rust")
+	rust := strings.ReplaceAll(testutil.Read(t, filepath.Join(dir, ".github/workflows/ci.yml")), "setup-bun", "setup-rust")
 	testutil.Write(t, dir, ".github/workflows/audit.yml", "on:\n  schedule:\n    - cron: '0 0 * * 1'\n"+rust)
 	testutil.Write(t, dir, ".github/workflows/ci.yml", "on:\n  push:\n"+rust)
 
@@ -1063,7 +1059,6 @@ func TestCommentedActionRefIsNotAUse(t *testing.T) {
 			"      - uses: Rethunk-Tech/gh-actions/setup-bun@3d3c42e5aac5ba805825da76410c181273ba90b1 # v9.9\n")
 	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "actions-floating-ref")), qt.Commentf("%v", checkNames(findings)))
-	body, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".github/workflows/ci.yml")))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(len(actionRefs(string(body))), 1))
+	body := testutil.Read(t, filepath.Join(dir, ".github/workflows/ci.yml"))
+	qt.Check(t, qt.Equals(len(actionRefs(body)), 1))
 }
