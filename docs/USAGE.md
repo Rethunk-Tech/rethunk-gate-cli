@@ -230,7 +230,7 @@ machine. Absent, the run's answer stands; `--isolate` does not override it.
 Gates that never ran are omitted. Refused beside `--list`, `--json`, `doctor`,
 `fix`, or `record`.
 
-A pass over budget still exits 0 and names the three slowest. Default 10s, or
+A pass over budget still exits 0 and names the three slowest. Default 45s, or
 2m when an e2e gate ran. `--budget D` or top-level `budget = "15s"` replaces
 it (flag wins); `0` silences it. A named command has no budget. Time spent waiting for load before the first gate is not counted; the line says `(waited Ns for load)` and the record keeps `load_wait_ms`.
 

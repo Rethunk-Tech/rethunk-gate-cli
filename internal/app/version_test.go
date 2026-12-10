@@ -47,7 +47,7 @@ func TestVersionSettingsLineReflectsOverrides(t *testing.T) {
 		{name: "default timeout", timeout: defaultTimeout, budget: defaultBudget, want: "timeout 1m"},
 		{name: "overridden timeout", timeout: 5 * time.Minute, budget: defaultBudget, want: "timeout 5m"},
 		{name: "disabled timeout", timeout: 0, budget: defaultBudget, want: "timeout off"},
-		{name: "default budget", timeout: defaultTimeout, budget: defaultBudget, want: "budget 10s"},
+		{name: "default budget", timeout: defaultTimeout, budget: defaultBudget, want: "budget 45s"},
 		{name: "overridden budget", timeout: defaultTimeout, budget: 15 * time.Second, want: "budget 15s"},
 		{name: "disabled budget", timeout: defaultTimeout, budget: 0, want: "budget off"},
 	} {

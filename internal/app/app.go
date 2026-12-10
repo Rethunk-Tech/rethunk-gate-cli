@@ -39,10 +39,10 @@ const defaultTail = 40
 const defaultTimeout = time.Minute
 
 // defaultBudget and e2eBudget are the fleet's local gate budgets: a run
-// without browser e2e finishes in 10s warm, and one with it in under two
+// without browser e2e finishes in 45s warm, and one with it in under two
 // minutes. Past them gate warns and still passes; CI runs everything anyway.
 const (
-	defaultBudget = 10 * time.Second
+	defaultBudget = 45 * time.Second
 	e2eBudget     = 2 * time.Minute
 )
 
@@ -100,7 +100,7 @@ Flags:
                 CI set and not false/0, or GITHUB_ACTIONS=true); logs unchanged
   --no-stream   never stream, even in CI (streaming is off under --json/--ndjson)
   --profile     after the run, print wall time, summed gate time, and slowest gates
-  --budget D    warn when a passing run takes longer than D (default 10s, 0
+  --budget D    warn when a passing run takes longer than D (default 45s, 0
                 disables; 2m when e2e gates run; .gate.toml: budget = "15s")
   --force-cache re-run turbo, go test, and make targets rather than serve them
                 from their own cache (also sets TURBO_FORCE=1, GOFLAGS=-count=1,
