@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -265,11 +267,21 @@ func gateCovers(step ciInvocation, text string) bool {
 // is not part of the turbo graph and earns no credit.
 func workspaceScripts(root string) string {
 	files := []string{filepath.Join(root, "package.json")}
-	for _, pattern := range workspaceGlobs(root) {
-		// Go's glob has no `**`; one level per `*` is the common spelling.
-		pattern = strings.ReplaceAll(pattern, "**", "*")
-		matches, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(pattern), "package.json"))
-		files = append(files, matches...)
+	globs := workspaceGlobs(root)
+	if len(globs) > 0 {
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() || p == root {
+				return nil //nolint:nilerr // an unreadable directory is simply not credited
+			}
+			if scriptDirsSkipped[d.Name()] || d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			rel, _ := filepath.Rel(root, p)
+			if workspaceMatch(globs, filepath.ToSlash(rel)) {
+				files = append(files, filepath.Join(p, "package.json"))
+			}
+			return nil
+		})
 	}
 	var b strings.Builder
 	for _, f := range files {
@@ -284,7 +296,43 @@ func workspaceScripts(root string) string {
 	return b.String()
 }
 
-// workspaceGlobs reads the positive workspace patterns from package.json
+// workspaceMatch reports whether dir is in the workspace: some positive glob
+// matches it and no `!` glob does.
+func workspaceMatch(globs []string, dir string) bool {
+	in := false
+	for _, g := range globs {
+		neg := strings.HasPrefix(g, "!")
+		g = strings.Trim(strings.TrimPrefix(g, "!"), "/")
+		g = strings.TrimPrefix(g, "./")
+		if (neg || !in) && globSegments(strings.Split(g, "/"), strings.Split(dir, "/")) {
+			in = !neg
+		}
+	}
+	return in
+}
+
+// globSegments matches path segments against pattern segments, `**` standing
+// for any number of directories (none included).
+func globSegments(pat, parts []string) bool {
+	if len(pat) == 0 {
+		return len(parts) == 0
+	}
+	if pat[0] == "**" {
+		for i := 0; i <= len(parts); i++ {
+			if globSegments(pat[1:], parts[i:]) {
+				return true
+			}
+		}
+		return false
+	}
+	if len(parts) == 0 {
+		return false
+	}
+	ok, _ := path.Match(pat[0], parts[0])
+	return ok && globSegments(pat[1:], parts[1:])
+}
+
+// workspaceGlobs reads the workspace patterns, `!` exclusions included, from package.json
 // (an array or {packages: [...]}) and pnpm-workspace.yaml's packages list.
 func workspaceGlobs(root string) []string {
 	var globs []string
@@ -318,7 +366,7 @@ func workspaceGlobs(root string) []string {
 			}
 		}
 	}
-	return slices.DeleteFunc(globs, func(g string) bool { return strings.HasPrefix(g, "!") })
+	return globs
 }
 
 // runsRaced reports whether one command in text matches tool and carries

@@ -88,6 +88,19 @@ func TestCIGapsTurboCreditsOnlyWorkspacePackages(t *testing.T) {
 	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, turbo), 0))
 }
 
+// `**` spans directories and `!` excludes.
+func TestCIGapsWorkspaceGlobsSpanAndExclude(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, ".github/workflows/ci.yml", "      - run: go test -race ./...\n")
+	testutil.Write(t, root, "package.json", `{"workspaces":["packages/**","!packages/**/skip"]}`)
+	turbo := []string{"turbo run test"}
+	testutil.Write(t, root, "packages/a/skip/package.json", `{"scripts":{"t":"go test -race ./..."}}`)
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, turbo), 1))
+	testutil.Write(t, root, "packages/a/b/deep/package.json", `{"scripts":{"t":"go test -race ./..."}}`)
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, turbo), 0))
+}
+
 // The global-ai-alliance shape: osv-scanner and govulncheck run in CI only.
 func TestCIGapsNamesScannersNoGateRuns(t *testing.T) {
 	t.Parallel()
