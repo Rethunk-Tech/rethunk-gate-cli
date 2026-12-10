@@ -127,20 +127,7 @@ func packageScratch(e env.Env, pattern string) (string, error) {
 // git config that cannot reach the developer's own.
 func committedRepo(t *testing.T, root string) string {
 	t.Helper()
-	git := func(args ...string) string {
-		cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...) //nolint:gosec // test repository commands are fixed git operations
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-		out, err := cmd.Output()
-		if err != nil {
-			t.Skipf("git %v: %v", args, err)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("init", "--quiet")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
-	return git("rev-parse", "HEAD")
+	return testutil.CommitAll(t, root)
 }
 
 func readRecord(t *testing.T, root string) record {
@@ -1006,12 +993,8 @@ func mutateRecord(t *testing.T, root string, mutate func(*record)) {
 
 func commitAll(t *testing.T, root, msg string) {
 	t.Helper()
-	for _, args := range [][]string{{"add", "."}, {"commit", "--quiet", "-m", msg}} {
-		cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...) //nolint:gosec // test repository commands are fixed git operations
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-		qt.Assert(t, qt.IsNil(cmd.Run()))
-	}
+	gitIn(t, root, "add", ".")
+	gitIn(t, root, "commit", "--quiet", "-m", msg)
 }
 
 // Every way a second run must not replay the first. A stricter --timeout is a

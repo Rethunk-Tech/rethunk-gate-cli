@@ -3,7 +3,6 @@ package result
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -186,22 +185,11 @@ func TestIndexFlagsSelectsSkipWorktreeAndAssumeUnchanged(t *testing.T) {
 // than failing on it.
 func gitFixture(t *testing.T, dir string) func(args ...string) string {
 	t.Helper()
-	run := func(args ...string) string {
+	testutil.Git(t, dir, "init", "--quiet")
+	return func(args ...string) string {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...) //nolint:gosec // test repository commands are fixed git operations
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			if errors.Is(err, exec.ErrNotFound) {
-				t.Skipf("git %v: %v", args, err)
-			}
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
+		return testutil.Git(t, dir, args...)
 	}
-	run("init", "--quiet")
-	return run
 }
 
 // A dirty tree's id must be readable through a required filter driver and
@@ -250,24 +238,8 @@ func committedFixture(t *testing.T, files map[string]string) (string, func(args 
 
 func TestReadTreeDoesNotRunGITExternalDiff(t *testing.T) {
 	root := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...) //nolint:gosec // test repository commands are fixed git operations
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			if errors.Is(err, exec.ErrNotFound) {
-				t.Skipf("git %v: %v", args, err)
-			}
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git("init", "--quiet")
-	if err := os.WriteFile(filepath.Join(root, "note"), []byte("a"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
+	testutil.Write(t, root, "note", "a")
+	testutil.CommitAll(t, root)
 	if err := os.WriteFile(filepath.Join(root, "note"), []byte("b"), 0o600); err != nil {
 		t.Fatal(err)
 	}

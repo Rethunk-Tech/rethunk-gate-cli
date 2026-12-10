@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -98,10 +97,7 @@ func TestWorktreeScopeKeepsWorktreesApart(t *testing.T) {
 	testutil.Write(t, root, ".gate.toml", "[lock]\nscope = \"worktree\"\n\n[gates.g0]\nrun = \"true\"\n")
 	committedRepo(t, root)
 	other := filepath.Join(t.TempDir(), "wt")
-	cmd := exec.CommandContext(testCtx(t), "git", "-C", root, "worktree", "add", "--quiet", "--detach", other) //nolint:gosec // fixed git argv in a test
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Skipf("git worktree: %v: %s", err, out)
-	}
+	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
 	release, ok := acquireWorkspaceLock(testCtx(t), root, "worktree", &bytes.Buffer{})
 	qt.Assert(t, qt.IsTrue(ok))
 	defer release()
@@ -119,8 +115,7 @@ func TestFullRunsInTwoWorktreesTakeTurns(t *testing.T) {
 	release := filepath.Join(t.TempDir(), "release")
 	root := lockTestRepo(t, "echo start >> "+events+"; while [ ! -f "+release+" ]; do sleep 0.01; done; echo end >> "+events)
 	other := filepath.Join(t.TempDir(), "other")
-	out, err := exec.CommandContext(testCtx(t), "git", "-C", root, "worktree", "add", "--quiet", "--detach", other).CombinedOutput() //nolint:gosec // test fixture paths
-	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
+	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
 	blocked := make(chan struct{})
 	prev := onLockWait
 	onLockWait = func() { close(blocked) }
@@ -177,9 +172,7 @@ func TestWrappedCommandTakesTheConfiguredRepoLock(t *testing.T) {
 	testutil.Write(t, root, ".gate.toml", "[lock]\nscope = \"repo\"\n")
 	committedRepo(t, root)
 	other := filepath.Join(t.TempDir(), "wt")
-	if out, err := exec.CommandContext(testCtx(t), "git", "-C", root, "worktree", "add", "--quiet", "--detach", other).CombinedOutput(); err != nil { //nolint:gosec // fixed git argv in a test
-		t.Skipf("git worktree: %v: %s", err, out)
-	}
+	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
 	release, ok := acquireWorkspaceLock(testCtx(t), root, "repo", &bytes.Buffer{})
 	qt.Assert(t, qt.IsTrue(ok))
 
@@ -266,8 +259,7 @@ func TestActiveRootsExemptsTheParentsRepoLockFromAnotherWorktree(t *testing.T) {
 	t.Parallel()
 	root := lockTestRepo(t, "true")
 	other := filepath.Join(t.TempDir(), "other")
-	out, err := exec.CommandContext(testCtx(t), "git", "-C", root, "worktree", "add", "--quiet", "--detach", other).CombinedOutput() //nolint:gosec // test fixture paths
-	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
+	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
 	release, ok := acquireWorkspaceLock(testCtx(t), root, "repo", &bytes.Buffer{})
 	qt.Assert(t, qt.IsTrue(ok))
 	defer release()
@@ -385,8 +377,7 @@ func TestRepoScopeSerialisesTwoWorktrees(t *testing.T) {
 	t.Parallel()
 	root := lockTestRepo(t, "true")
 	other := filepath.Join(t.TempDir(), "other")
-	out, err := exec.CommandContext(testCtx(t), "git", "-C", root, "worktree", "add", "--quiet", "--detach", other).CombinedOutput() //nolint:gosec // test fixture paths
-	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
+	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
 	for _, scope := range []string{"", "repo"} {
 		release, ok := acquireWorkspaceLock(testCtx(t), root, scope, &bytes.Buffer{})
 		qt.Assert(t, qt.IsTrue(ok))

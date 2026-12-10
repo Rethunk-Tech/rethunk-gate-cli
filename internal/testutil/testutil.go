@@ -9,8 +9,10 @@ package testutil
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -127,4 +129,32 @@ func writeFile(t *testing.T, path, body string, perm os.FileMode) {
 func awaitForks() {
 	syscall.ForkLock.Lock()
 	syscall.ForkLock.Unlock() //nolint:staticcheck // the lock is the barrier; nothing runs inside it
+}
+
+// Git runs git in dir under a config that cannot reach the developer's own and
+// returns its trimmed combined output. A machine with no git skips the test;
+// any other failure fails it, so a broken fixture is never a silent skip.
+func Git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	full := append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always"}, args...)
+	cmd := exec.CommandContext(t.Context(), "git", full...) //nolint:gosec // fixed git operations on a test repository
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			t.Skipf("git %v: %v", args, err)
+		}
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// CommitAll makes dir a repository with every file committed and returns HEAD.
+func CommitAll(t *testing.T, dir string) string {
+	t.Helper()
+	Git(t, dir, "init", "--quiet")
+	Git(t, dir, "add", ".")
+	Git(t, dir, "commit", "--quiet", "-m", "first")
+	return Git(t, dir, "rev-parse", "HEAD")
 }

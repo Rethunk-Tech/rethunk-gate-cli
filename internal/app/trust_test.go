@@ -2,7 +2,6 @@ package app
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -34,9 +33,8 @@ func foreignClone(t *testing.T, origin string) string {
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
 	testutil.Write(t, root, "package.json", `{"name":"x"}`)
 	testutil.Write(t, root, "package-lock.json", "{}")
-	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", origin}} {
-		qt.Assert(t, qt.IsNil(exec.CommandContext(testCtx(t), "git", append([]string{"-C", root}, args...)...).Run())) //nolint:gosec // fixed git arguments against the temp repo
-	}
+	gitIn(t, root, "init", "-q")
+	gitIn(t, root, "remote", "add", "origin", origin)
 	return root
 }
 

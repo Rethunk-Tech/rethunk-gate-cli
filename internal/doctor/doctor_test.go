@@ -3,7 +3,6 @@ package doctor
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -690,7 +689,7 @@ func TestStaleResultIsAFindingAndAFreshOneIsNot(t *testing.T) {
 	dir := t.TempDir()
 	testutil.Write(t, dir, "Makefile", "test:\n\ttrue\n")
 	testutil.Write(t, dir, ".github/workflows/ci.yml", "name: CI\njobs:\n  a:\n    steps:\n      - run: true\n")
-	commitFixture(t, dir)
+	testutil.CommitAll(t, dir)
 	state := result.ReadTree(t.Context(), dir)
 	qt.Assert(t, qt.IsTrue(state.OK))
 
@@ -763,22 +762,6 @@ func writeFixtureRecord(t *testing.T, root string, rec map[string]any) {
 	data, err := json.Marshal(rec)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(os.WriteFile(path, append(data, '\n'), 0o600)))
-}
-
-func commitFixture(t *testing.T, root string) {
-	t.Helper()
-	git := func(args ...string) {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...) //nolint:gosec // test repository commands are fixed git operations
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Skipf("git %v: %v: %s", args, err, out)
-		}
-	}
-	git("init", "--quiet")
-	git("add", ".")
-	git("commit", "--quiet", "-m", "first")
 }
 
 func TestParseTag(t *testing.T) {

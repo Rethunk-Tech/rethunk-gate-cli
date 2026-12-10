@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,10 +18,8 @@ func actionsRepo(t *testing.T, remote string) string {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	dir := t.TempDir()
 	testutil.Write(t, dir, ".github/workflows/ci.yml", "jobs:\n  a:\n    steps:\n      - uses: EndBug/label-sync@v2\n")
-	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", remote}} {
-		cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // test fixture argv
-		qt.Assert(t, qt.IsNil(cmd.Run()))
-	}
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "remote", "add", "origin", remote)
 	return dir
 }
 

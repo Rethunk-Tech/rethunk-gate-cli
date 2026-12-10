@@ -378,10 +378,8 @@ func TestChangedFilesErrorsOnAnUnbornHead(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "a.go", "package a\n")
-	cmd := exec.CommandContext(testCtx(t), "git", "-C", root, "init", "--quiet") //nolint:gosec // fixed fixture argv
-	qt.Assert(t, qt.IsNil(cmd.Run()))
-	cmd = exec.CommandContext(testCtx(t), "git", "-C", root, "add", "a.go") //nolint:gosec // fixed fixture argv
-	qt.Assert(t, qt.IsNil(cmd.Run()))
+	gitIn(t, root, "init", "--quiet")
+	gitIn(t, root, "add", "a.go")
 	_, err := changedFiles(testCtx(t), root)
 	qt.Check(t, qt.IsNotNil(err))
 }
@@ -395,10 +393,7 @@ func TestChangedFilesSkipsUninitialisedAndFailsOnBrokenSubmodules(t *testing.T) 
 	head := committedRepo(t, root)
 	link := func(path string) {
 		t.Helper()
-		cmd := exec.CommandContext(testCtx(t), "git", "-C", root, "update-index", "--add", "--cacheinfo", "160000,"+head+","+path) //nolint:gosec // fixed fixture argv
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-		out, err := cmd.CombinedOutput()
-		qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
+		gitIn(t, root, "update-index", "--add", "--cacheinfo", "160000,"+head+","+path)
 	}
 	link("gone")
 	_, err := changedFiles(testCtx(t), root)
@@ -429,13 +424,9 @@ func TestChangedFilesListsInsideInitialisedSubmodules(t *testing.T) {
 	root := filepath.Join(base, "proj")
 	testutil.Write(t, root, "main.go", "package a\n")
 	committedRepo(t, root)
-	env := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-C", root}, args...)...) //nolint:gosec // fixed fixture git argv
-		cmd.Env = env
-		out, err := cmd.CombinedOutput()
-		qt.Assert(t, qt.IsNil(err), qt.Commentf("git %v: %s", args, out))
+		gitIn(t, root, args...)
 	}
 	run("submodule", "add", "--quiet", sub, "vendor/sub")
 	run("commit", "--quiet", "-m", "add sub")
@@ -452,13 +443,9 @@ func TestChangedFilesListsInsideInitialisedSubmodules(t *testing.T) {
 func TestChangedFilesCountsUnrecordedSubmoduleCommits(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
-	env := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	run := func(dir string, args ...string) {
 		t.Helper()
-		cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-C", dir}, args...)...) //nolint:gosec // fixed fixture git argv
-		cmd.Env = env
-		out, err := cmd.CombinedOutput()
-		qt.Assert(t, qt.IsNil(err), qt.Commentf("git %v: %s", args, out))
+		gitIn(t, dir, args...)
 	}
 	inner := filepath.Join(base, "innersrc")
 	testutil.Write(t, inner, "i.ts", "export {}\n")
