@@ -287,6 +287,9 @@ type options struct {
 	// --failed run, whose record merges into the same tree's.
 	fullRoles []string
 	fullHoles bool
+	// fullGates are those roles' gates: a merged record that completes the
+	// pass is fingerprinted over them, as a bare run would be.
+	fullGates []gateSpec
 
 	// tempDir is this run's private TMPDIR and GOTMPDIR, empty when no base
 	// was available to make one under. runGates fills it in and removes it.
@@ -731,7 +734,12 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 		rec.Gates = append(rec.Gates, toResult(res))
 	}
 	if old, err := loadRecord(opts.environ(), rec.Root); err == nil && rec.Partial {
-		rec, _ = mergeRecord(old, rec, opts.fullRoles, opts.fullHoles)
+		var merged bool
+		if rec, merged = mergeRecord(old, rec, opts.fullRoles, opts.fullHoles); merged && !rec.Partial && opts.fullGates != nil {
+			full := opts
+			full.gates = opts.fullGates
+			rec.Fingerprint, rec.PortableFingerprint = gateFingerprints(ctx, full)
+		}
 	}
 	if !rec.Partial || rec.Exit != 0 || !freshFullPass(opts.environ(), rec.Root, state) {
 		if err := writeRecord(opts.environ(), rec); err != nil {
