@@ -32,6 +32,17 @@ func Prune(e env.Env, maxAge time.Duration) (removed int) {
 // maxGoneRecords bounds the records kept for roots that no longer exist.
 const maxGoneRecords = 500
 
+// dropRecord removes a record and the sibling files kept under its stem.
+func dropRecord(dir, stem string) bool {
+	if os.Remove(filepath.Join(dir, stem+".json")) != nil {
+		return false
+	}
+	for _, ext := range siblingExts {
+		_ = os.Remove(filepath.Join(dir, stem+ext))
+	}
+	return true
+}
+
 func pruneDir(dir string, maxAge time.Duration) (removed int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -42,14 +53,6 @@ func pruneDir(dir string, maxAge time.Duration) (removed int) {
 		mod  time.Time
 	}
 	var gone []goneRecord
-	drop := func(stem string) bool {
-		if os.Remove(filepath.Join(dir, stem+".json")) != nil {
-			return false
-		}
-		_ = os.Remove(filepath.Join(dir, stem+".durations.json"))
-		_ = os.Remove(filepath.Join(dir, stem+".fuzz.tsv"))
-		return true
-	}
 	for _, e := range entries {
 		name := e.Name()
 		stem, ok := strings.CutSuffix(name, ".json")
@@ -76,7 +79,7 @@ func pruneDir(dir string, maxAge time.Duration) (removed int) {
 			}
 		}
 		if time.Since(info.ModTime()) >= maxAge {
-			if drop(stem) {
+			if dropRecord(dir, stem) {
 				removed++
 			}
 			continue
@@ -86,7 +89,7 @@ func pruneDir(dir string, maxAge time.Duration) (removed int) {
 	if len(gone) > maxGoneRecords {
 		slices.SortFunc(gone, func(a, b goneRecord) int { return b.mod.Compare(a.mod) })
 		for _, g := range gone[maxGoneRecords:] {
-			if drop(g.stem) {
+			if dropRecord(dir, g.stem) {
 				removed++
 			}
 		}

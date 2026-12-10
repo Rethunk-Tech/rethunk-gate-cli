@@ -9,6 +9,10 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
+// siblingExts are the files kept beside a record under its stem; prune
+// removes them with it.
+var siblingExts = []string{durationsExt, ".fuzz.tsv"}
+
 // SiblingPath is where root's file of one kind lives beside its record:
 // ext replaces the record's ".json", as in ".durations.json".
 func SiblingPath(e env.Env, root, ext string) (string, error) {
