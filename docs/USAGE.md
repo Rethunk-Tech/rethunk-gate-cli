@@ -32,24 +32,31 @@ by itself, so it reuses only a pass that was isolated too. `rgit land` gates
 with `--isolate` in a repo that has a pre-push hook, which is what lets the
 push's hook run return at once instead of running everything a second time.
 
-The stored run also keys on what it ran with: the version of each toolchain a
-detected gate invokes (`go`, `bun`/`bunx`, `node`/`npm`/`npx`/`pnpm`/`yarn`,
-`cargo`/`rustc`, `uv`, `python`) and of the toolchain each manifest in the
-root names (so a gate behind `make` or `sh -c` is covered), the path, size and modification time of
-the file each gate's program resolves to, the content of the `.env*` files, `go.work` and `go.work.sum` in the root,
-in each gate's directory, and anywhere beneath the root that git ignores (so
-the tree hash misses them), and these environment variables: `GOFLAGS`,
-`GOWORK`, `GOENV`, `MAKEFLAGS`,
-`CGO_ENABLED`, `GOOS`, `GOARCH`, `GOEXPERIMENT`, `GOTOOLCHAIN`, `NODE_ENV`,
-`NODE_OPTIONS`, `RUSTFLAGS`, `CC`, `CXX`, `CARGO_*`, plus any `env` a gate
-declares in `.gate.toml`, and the limit each gate runs under (`--timeout`, a
-`.gate.toml` `timeout`, or `off`). A change to any of them runs the gates.
+The stored run also keys on what it ran with. A change to any of these runs
+the gates:
+
+- the version of each toolchain a detected gate invokes (`go`, `bun`/`bunx`,
+  `node`/`npm`/`npx`/`pnpm`/`yarn`, `cargo`/`rustc`, `uv`, `python`) and of
+  the toolchain each manifest in the root names, so a gate behind `make` or
+  `sh -c` is covered
+- the path, size and modification time of the file each gate's program
+  resolves to
+- the content of the `.env*` files, `go.work` and `go.work.sum` in the root,
+  in each gate's directory, and anywhere beneath the root that git ignores
+  (the tree hash misses those)
+- these environment variables: `GOFLAGS`, `GOWORK`, `GOENV`, `MAKEFLAGS`,
+  `CGO_ENABLED`, `GOOS`, `GOARCH`, `GOEXPERIMENT`, `GOTOOLCHAIN`, `NODE_ENV`,
+  `NODE_OPTIONS`, `RUSTFLAGS`, `CC`, `CXX`, `CARGO_*`, plus any `env` a gate
+  declares in `.gate.toml`
+- the limit each gate runs under (`--timeout`, a `.gate.toml` `timeout`, or
+  `off`)
 
 A clean tree also takes the pass of another worktree of the same repository:
 a full, clean, exit-0 run of this HEAD younger than 10 minutes, of the same
 gates, whose keys above match this root's once the root's own path is taken
 out of them. That pass becomes this root's record (so `gate record` is fresh)
 and the run prints `gate: reused the pass from <other root> for <short sha>`.
+
 Each repository keeps its newest such pass per project under
 `$XDG_STATE_HOME/gate/repos/`, keyed by the common git dir and the project's
 path in the worktree, so it outlives a removed worktree. This is what lets
@@ -500,7 +507,9 @@ MDBOOK_VERSION = "0.4"
 ```
 
 Gate keys: `run`, `serial`, `needs`, `timeout`, `dir`, `env`, `allow-failure`, `e2e`, `isolate`.
-Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `trusted-orgs` ([`--trust`](#--trust)), `max-load`, `max-load-wait` ([Load wait](#load-wait)), `[detect] exclude`, `[lock] scope` ([`Concurrent runs`](#concurrent-runs)), `[limits] memory` ([Memory cap](#memory-cap)), `[quick] gates` ([`gate quick`](#gate-quick)). `run` is a shell string (`sh` / `cmd`). It runs under `sh -c` without `-e`, so in a multi-line `run` only the last command's status counts: guard earlier lines with `|| exit 1`, or start the string with `set -e`.
+Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `trusted-orgs` ([`--trust`](#--trust)), `max-load`, `max-load-wait` ([Load wait](#load-wait)), `[detect] exclude`, `[lock] scope` ([`Concurrent runs`](#concurrent-runs)), `[limits] memory` ([Memory cap](#memory-cap)), `[quick] gates` ([`gate quick`](#gate-quick)).
+
+`run` is a shell string (`sh` / `cmd`). It runs under `sh -c` without `-e`, so in a multi-line `run` only the last command's status counts: guard earlier lines with `|| exit 1`, or start the string with `set -e`.
 `timeout` is the same grammar as `--timeout` (`5m`, `90s`, `1m30s`, `0`).
 `jobs` is an integer >= 1 (no cap when absent, unless the 1-minute loadavg
 exceeds nproc, then nproc/2). `fail-fast` is a bool
@@ -675,13 +684,19 @@ any install, as
 followed by its own argv (`CPUQuota` and `TasksMax` restate the tightest enclosing
 `cpu.max` and `pids.max`, the quota rounded down to two decimals, and appear only
 under such a limit), so every parallel gate shares one cgroup. Display,
-logs and exit codes are the command's. `<SIZE>` is bytes or a number with an
+logs and exit codes are the command's.
+
+`<SIZE>` is bytes or a number with an
 uppercase `K`, `M`, `G`, `T`, `P` or `E` (`24G`); systemd takes no `g` or
-`GiB`, so gate refuses them. Where `systemd-run --user` is missing (CI, macOS,
+`GiB`, so gate refuses them.
+
+Where `systemd-run --user` is missing (CI, macOS,
 containers) the run is not capped and prints one `gate: memory cap <SIZE>
 unused: systemd-run --user is unavailable` line; that is not a failure. A gate
 started directly in a systemd service's cgroup is not re-exec'd, so
-`systemctl stop` still reaches it, and says so. Under an existing memory cap on
+`systemctl stop` still reaches it, and says so.
+
+Under an existing memory cap on
 the process's cgroup or an ancestor, gate adds no scope for the default, and prints a note when an explicit `--mem`
 (on a wrapped command too) or `[limits] memory` differs from the cap in force
 (the default stays silent). An explicit size below the enclosing cap gets its
