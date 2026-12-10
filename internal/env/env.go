@@ -87,7 +87,7 @@ func (e Env) TempDir() string {
 	if dir := e.Getenv("TMPDIR"); dir != "" {
 		return dir
 	}
-	return "/tmp"
+	return fallbackTempDir()
 }
 
 // LookPath is exec.LookPath against e's PATH. A name with a separator is
