@@ -436,3 +436,30 @@ func TestAcquireReopensALockFileUnlinkedUnderIt(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("the winner holds an unlinked file"))
 	qt.Check(t, qt.StringContains(string(data), strconv.Itoa(os.Getpid())))
 }
+
+// A lock directory that cannot be made, or a lock file that cannot be opened,
+// skips the lock: the run proceeds and never claims a wait.
+func TestAcquireSkipsTheLockWhenItsDirectoryIsUnusable(t *testing.T) {
+	root := lockTestRepo(t, "true")
+	blocker := filepath.Join(t.TempDir(), "file")
+	qt.Assert(t, qt.IsNil(os.WriteFile(blocker, nil, 0o600)))
+	key := lockKey(testCtx(t), root, "")
+
+	// MkdirAll fails: the cache directory sits beneath a regular file.
+	setenv(t, "XDG_CACHE_HOME", filepath.Join(blocker, "cache"))
+	var stderr bytes.Buffer
+	release, ok := acquireWorkspaceLock(testCtx(t), root, "", &stderr)
+	qt.Assert(t, qt.IsTrue(ok))
+	release()
+
+	// OpenFile fails: the lock file's own path is a directory.
+	cache := t.TempDir()
+	setenv(t, "XDG_CACHE_HOME", cache)
+	path, err := lockPath(testEnv(t), key)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsNil(os.Mkdir(path, 0o700)))
+	release, ok = acquireWorkspaceLock(testCtx(t), root, "", &stderr)
+	qt.Assert(t, qt.IsTrue(ok))
+	release()
+	qt.Check(t, qt.Equals(stderr.String(), ""))
+}

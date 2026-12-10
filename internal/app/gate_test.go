@@ -2362,7 +2362,7 @@ func TestPruneCapsLogCountButSparesLiveOnes(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	base := time.Now().Add(-2 * liveLogAge)
-	for i := range maxLogs + 3 {
+	for i := range 2003 {
 		path := filepath.Join(dir, fmt.Sprintf("l%d.log", i))
 		qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte("x"), 0o600)))
 		mod := base.Add(time.Duration(i) * time.Second)
@@ -2374,13 +2374,13 @@ func TestPruneCapsLogCountButSparesLiveOnes(t *testing.T) {
 	qt.Check(t, qt.Equals(pruneLogs(dir), 4))
 	left, err := os.ReadDir(dir)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(len(left), maxLogs))
+	qt.Check(t, qt.Equals(len(left), 2000))
 	qt.Check(t, qt.IsTrue(exists(live)))
 	qt.Check(t, qt.IsFalse(exists(filepath.Join(dir, "l0.log"))))
 
 	// Within liveLogAge nothing is removed, however many there are.
 	fresh := t.TempDir()
-	for i := range maxLogs + 3 {
+	for i := range 2003 {
 		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(fresh, fmt.Sprintf("l%d.log", i)), []byte("x"), 0o600)))
 	}
 	qt.Check(t, qt.Equals(pruneLogs(fresh), 0))
@@ -2402,6 +2402,17 @@ func TestDefaultLogDirRefusesASymlink(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, Fatal), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.StringContains(stderr, "symlink"))
 	qt.Check(t, qt.IsTrue(exists(keep)), qt.Commentf("prune followed the symlink"))
+}
+
+func TestDefaultLogDirRefusesARegularFile(t *testing.T) {
+	t.Parallel()
+	setenv(t, "TMPDIR", t.TempDir())
+	qt.Assert(t, qt.IsNil(os.WriteFile(logDir(testEnv(t)), []byte("x"), 0o600)))
+
+	_, stderr, code := runGateTest(t, "-C", t.TempDir(), "true")
+	qt.Assert(t, qt.Equals(code, Fatal), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.StringContains(stderr, "not a directory"))
+	qt.Check(t, qt.Not(qt.StringContains(stderr, "symlink")))
 }
 
 func TestPruneLogsDoesNotFollowASymlink(t *testing.T) {

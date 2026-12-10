@@ -73,11 +73,11 @@ func TestLoadWaiterCeilingAndBound(t *testing.T) {
 		name, env        string
 		configured, want time.Duration
 	}{
-		{"default", "", 0, loadWaitBound},
+		{"default", "", 0, 2 * time.Minute},
 		{"config", "", 30 * time.Minute, 30 * time.Minute},
 		{"env beats config", "5m", 30 * time.Minute, 5 * time.Minute},
 		{"junk env falls back to config", "soon", 30 * time.Minute, 30 * time.Minute},
-		{"zero env falls back to default", "0s", 0, loadWaitBound},
+		{"zero env falls back to default", "0s", 0, 2 * time.Minute},
 	} {
 		setenv(t, loadBoundEnv, tc.env)
 		qt.Check(t, qt.Equals(loadBound(testEnv(t), tc.configured), tc.want), qt.Commentf(tc.name))
