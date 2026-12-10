@@ -527,11 +527,11 @@ func blockEnd(lines []string, i int) int {
 	return j
 }
 
-// children maps each key directly under line i to its line, in the order a
-// range over the returned function visits them.
-func children(lines []string, i int) func(func(string, int) bool) {
-	return func(yield func(string, int) bool) {
-		end, depth := blockEnd(lines, i), -1
+// entries yields the index of each line in (i, end) that sits at the block's
+// own depth, the indent of its first non-blank line.
+func entries(lines []string, i, end int) func(func(int) bool) {
+	return func(yield func(int) bool) {
+		depth := -1
 		for j := i + 1; j < end; j++ {
 			if blank(lines[j]) {
 				continue
@@ -539,9 +539,18 @@ func children(lines []string, i int) func(func(string, int) bool) {
 			if depth < 0 {
 				depth = indent(lines[j])
 			}
-			if indent(lines[j]) != depth {
-				continue
+			if indent(lines[j]) == depth && !yield(j) {
+				return
 			}
+		}
+	}
+}
+
+// children maps each key directly under line i to its line, in the order a
+// range over the returned function visits them.
+func children(lines []string, i int) func(func(string, int) bool) {
+	return func(yield func(string, int) bool) {
+		for j := range entries(lines, i, blockEnd(lines, i)) {
 			key, _, ok := strings.Cut(strings.TrimSpace(lines[j]), ":")
 			key = unquote(key)
 			if ok && yamlKey.MatchString(key) && !yield(key, j) {
@@ -555,15 +564,8 @@ func children(lines []string, i int) func(func(string, int) bool) {
 // i, ending at end.
 func listItems(lines []string, i, end int) [][2]int {
 	var items [][2]int
-	depth := -1
-	for j := i + 1; j < end; j++ {
-		if blank(lines[j]) {
-			continue
-		}
-		if depth < 0 {
-			depth = indent(lines[j])
-		}
-		if indent(lines[j]) == depth && strings.HasPrefix(strings.TrimSpace(lines[j]), "- ") {
+	for j := range entries(lines, i, end) {
+		if strings.HasPrefix(strings.TrimSpace(lines[j]), "- ") {
 			if n := len(items); n > 0 {
 				items[n-1][1] = j
 			}
