@@ -308,13 +308,19 @@ func packageRunner(workspace string) []string {
 	case IsBunWorkspace(workspace):
 		return []string{"bun", "run"}
 	case exists(filepath.Join(workspace, "yarn.lock")):
-		return []string{"yarn"}
-	case exists(filepath.Join(workspace, "package-lock.json")):
+		return []string{"yarn", "run"}
+	case npmLocked(workspace):
 		return []string{"npm", "run"}
 	case exists(filepath.Join(workspace, "pnpm-lock.yaml")):
 		return []string{"pnpm", "run"}
 	}
 	return []string{"bun", "run"}
+}
+
+// npmLocked reports an npm lockfile in dir; a shrinkwrap is npm's
+// publishable package-lock.json.
+func npmLocked(dir string) bool {
+	return exists(filepath.Join(dir, "package-lock.json")) || exists(filepath.Join(dir, "npm-shrinkwrap.json"))
 }
 
 // frozenInstall is the install that brings node_modules in line with the
@@ -1784,7 +1790,7 @@ func roleNames(gates []Gate) []string {
 func WholeCIRoot(ctx context.Context, dir string, argv []string) (string, bool) {
 	var name string
 	switch {
-	case len(argv) == 3 && argv[1] == "run" && slices.Contains([]string{"npm", "pnpm", "bun"}, argv[0]):
+	case len(argv) == 3 && argv[1] == "run" && slices.Contains([]string{"npm", "pnpm", "bun", "yarn"}, argv[0]):
 		name = argv[len(argv)-1]
 	case len(argv) == 2 && (argv[0] == "yarn" || argv[0] == "make"):
 		name = argv[1]

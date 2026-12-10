@@ -475,7 +475,7 @@ func quickTokens(g gateSpec) (tokens []string, viaScript bool) {
 	}
 	var script string
 	switch {
-	case len(g.argv) == 3 && g.argv[1] == "run" && slices.Contains([]string{"bun", "npm", "pnpm"}, g.argv[0]):
+	case len(g.argv) == 3 && g.argv[1] == "run" && slices.Contains([]string{"bun", "npm", "pnpm", "yarn"}, g.argv[0]):
 		script = g.argv[2]
 	case len(g.argv) == 2 && g.argv[0] == "yarn":
 		script = g.argv[1]
