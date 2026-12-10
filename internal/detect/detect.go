@@ -425,7 +425,7 @@ func NodeLockfiles(dir string) []NodeLock {
 	var out []NodeLock
 	for _, m := range nodeManagers {
 		for _, name := range m.locks {
-			if exists(filepath.Join(dir, name)) {
+			if Exists(filepath.Join(dir, name)) {
 				out = append(out, NodeLock{m.name, name})
 			}
 		}
@@ -466,7 +466,7 @@ var uvLockNames = []string{"uv.lock"}
 // own lockfile must not install, or gate, its superproject.
 func findUp(dir string, names []string) (string, bool) {
 	return findUpFunc(dir, func(d string) bool {
-		return slices.ContainsFunc(names, func(name string) bool { return exists(filepath.Join(d, name)) })
+		return slices.ContainsFunc(names, func(name string) bool { return Exists(filepath.Join(d, name)) })
 	})
 }
 
@@ -486,7 +486,7 @@ func findUpFunc(dir string, found func(string) bool) (string, bool) {
 		if found(dir) {
 			return dir, true
 		}
-		if exists(filepath.Join(dir, ".git")) {
+		if Exists(filepath.Join(dir, ".git")) {
 			return "", false
 		}
 		parent := filepath.Dir(dir)
@@ -497,8 +497,8 @@ func findUpFunc(dir string, found func(string) bool) (string, bool) {
 	}
 }
 
-// exists reports whether a path is present.
-func exists(path string) bool {
+// Exists reports whether a path is present.
+func Exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }

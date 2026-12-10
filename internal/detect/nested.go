@@ -160,15 +160,15 @@ func nestedAllowed(rel string) bool {
 // that is one too is taken for a workspace member.
 func nestedProject(root, dir string) bool {
 	switch {
-	case exists(filepath.Join(dir, "package.json")) && frozenInstall(dir) != nil:
+	case Exists(filepath.Join(dir, "package.json")) && frozenInstall(dir) != nil:
 		return true
-	case exists(filepath.Join(dir, "go.mod")):
+	case Exists(filepath.Join(dir, "go.mod")):
 		return true
-	case exists(filepath.Join(dir, "pyproject.toml")):
-		return !exists(filepath.Join(root, "pyproject.toml"))
-	case exists(filepath.Join(dir, "Cargo.toml")):
+	case Exists(filepath.Join(dir, "pyproject.toml")):
+		return !Exists(filepath.Join(root, "pyproject.toml"))
+	case Exists(filepath.Join(dir, "Cargo.toml")):
 		rel, err := filepath.Rel(root, dir)
-		return !exists(filepath.Join(root, "Cargo.toml")) || (err == nil && slices.Contains(cargoExcludes(root), filepath.ToSlash(rel)))
+		return !Exists(filepath.Join(root, "Cargo.toml")) || (err == nil && slices.Contains(cargoExcludes(root), filepath.ToSlash(rel)))
 	}
 	return false
 }

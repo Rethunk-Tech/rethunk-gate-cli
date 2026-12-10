@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -317,7 +316,7 @@ func initialisedGitlinks(dir string, entries []string) [][2]string {
 		if !ok || len(fields) < 2 || fields[0] != "160000" {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(path), ".git")); err == nil {
+		if detect.Exists(filepath.Join(dir, filepath.FromSlash(path), ".git")) {
 			out = append(out, [2]string{path, fields[1]})
 		}
 	}

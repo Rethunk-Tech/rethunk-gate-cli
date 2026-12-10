@@ -78,7 +78,7 @@ func Collect(root string) ([]Use, error) {
 			if strings.HasPrefix(u.Ref, "./") {
 				dir := filepath.Join(root, filepath.FromSlash(u.Ref))
 				for _, name := range []string{"action.yml", "action.yaml"} {
-					if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+					if detect.Exists(filepath.Join(dir, name)) {
 						files = append(files, filepath.Join(dir, name))
 					}
 				}

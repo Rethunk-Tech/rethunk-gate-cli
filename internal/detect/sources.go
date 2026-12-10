@@ -80,7 +80,7 @@ func makeRuleHead(line string) (targets []string, prereqs string, ok bool) {
 // then Makefile, which is make's own precedence.
 func makefileName(root string) (string, bool) {
 	for _, name := range []string{"GNUmakefile", "makefile", "Makefile"} {
-		if exists(filepath.Join(root, name)) {
+		if Exists(filepath.Join(root, name)) {
 			return name, true
 		}
 	}
@@ -328,7 +328,7 @@ func frozenInstall(workspace string) []string {
 // yarnBerry reports whether workspace uses Yarn 2 or newer, by its
 // packageManager pin, a .yarnrc.yml, or a vendored .yarn/releases.
 func yarnBerry(workspace string) bool {
-	if exists(filepath.Join(workspace, ".yarnrc.yml")) || exists(filepath.Join(workspace, ".yarn", "releases")) {
+	if Exists(filepath.Join(workspace, ".yarnrc.yml")) || Exists(filepath.Join(workspace, ".yarn", "releases")) {
 		return true
 	}
 	pkg, _ := ReadPackageJSON(filepath.Join(workspace, "package.json"))
@@ -345,7 +345,7 @@ func yarnBerry(workspace string) bool {
 // dir, or nil where there is none. It does not rewrite the lockfile.
 // A Node lockfile in the same tree still owns frozenInstall; both run.
 func uvInstall(dir string) []string {
-	if !exists(filepath.Join(dir, "uv.lock")) {
+	if !Exists(filepath.Join(dir, "uv.lock")) {
 		return nil
 	}
 	return []string{"uv", "sync", "--locked"}
@@ -392,7 +392,7 @@ func conventionGates(ctx context.Context, root string, proj *Project) ([]Gate, [
 		gates, skipped = append(gates, g...), append(skipped, sk...)
 	}
 
-	if exists(filepath.Join(root, "supabase")) {
+	if Exists(filepath.Join(root, "supabase")) {
 		// Deliberately no gate. Supabase commands show up often in this
 		// fleet, but none of them is an unambiguous pass/fail check of the
 		// working tree, and inventing one would report a verdict nobody
@@ -442,7 +442,7 @@ func goTestsCompileEverything(ctx context.Context, root string) bool {
 }
 
 func goConventionGates(ctx context.Context, root string, proj *Project) (gates []Gate, skipped []Skip) {
-	if exists(filepath.Join(root, "go.mod")) {
+	if Exists(filepath.Join(root, "go.mod")) {
 		// A Makefile build target outranks this gate, so the listing that would
 		// decide it is skipped: it costs most of a detection in a large module.
 		if !makefileTargets(root)["build"] && !goTestsCompileEverything(ctx, root) {
@@ -483,7 +483,7 @@ func goConventionGates(ctx context.Context, root string, proj *Project) (gates [
 }
 
 func rustConventionGates(root string, proj *Project) (gates []Gate, skipped []Skip) {
-	if exists(filepath.Join(root, "Cargo.toml")) {
+	if Exists(filepath.Join(root, "Cargo.toml")) {
 		// Bare cargo commands in a workspace cover only its default-members;
 		// the flag is added only where a [workspace] exists, since a package
 		// without one rejects it.
@@ -571,7 +571,7 @@ func dotnetConventionGates(root string, proj *Project) (gates []Gate, skipped []
 }
 
 func pythonConventionGates(root string, proj *Project) (gates []Gate, skipped []Skip) {
-	if exists(filepath.Join(root, "pyproject.toml")) {
+	if Exists(filepath.Join(root, "pyproject.toml")) {
 		// Deliberately unprobed. `uv run` provisions the environment from the
 		// project's own declarations before executing, so a declared pytest or
 		// ruff that is not on disk yet exists by the time the gate runs.
@@ -627,7 +627,7 @@ func pythonConventionGates(root string, proj *Project) (gates []Gate, skipped []
 		// experimental. An unrecognised feature name is itself a warning and
 		// not an error, so this keeps working if uv stabilises audit and drops
 		// the name.
-		if exists(filepath.Join(root, "uv.lock")) {
+		if Exists(filepath.Join(root, "uv.lock")) {
 			gates = append(gates, Gate{
 				Name: "vuln", Argv: []string{"uv", "audit", "--preview-features", "audit-command"},
 				Source: "convention: python",
@@ -656,7 +656,7 @@ func nodeConventionGates(root string, proj *Project) (gates []Gate, skipped []Sk
 		// Without a tsconfig.json tsc has no project to check and exits
 		// printing its usage, so a package with no TypeScript -- a Go module
 		// that carries a package.json for its workspace -- has no typecheck.
-		if bin := nodeTool(root, proj, pkg, "tsc", "typescript"); bin != "" && exists(filepath.Join(root, "tsconfig.json")) {
+		if bin := nodeTool(root, proj, pkg, "tsc", "typescript"); bin != "" && Exists(filepath.Join(root, "tsconfig.json")) {
 			// Bare tsc loads tsconfig.json. A solution-style file
 			// (files: [] plus references) typechecked without -b exits 0
 			// having checked nothing -- a pass covering work that never
@@ -714,7 +714,7 @@ func bunAuditGate(root string, proj *Project) []Gate {
 	switch {
 	case bin == "":
 		return nil
-	case exists(AuditBunScript):
+	case Exists(AuditBunScript):
 		return []Gate{{Name: "vuln", Argv: []string{bin, AuditBunScript}, Source: "convention: bun (audit-bun)"}}
 	}
 	return []Gate{{Name: "vuln", Argv: []string{bin, "audit"}, Source: "convention: bun (bun audit)"}}
@@ -1059,7 +1059,7 @@ func listGitFiles(ctx context.Context, root string) ([]string, bool) {
 		// --cached lists a tracked file deleted from the worktree but not yet
 		// staged, and a caller that hands it to a program fails on a path that
 		// is not there.
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(slash))); err != nil {
+		if !Exists(filepath.Join(root, filepath.FromSlash(slash))) {
 			continue
 		}
 		found = append(found, slash)
@@ -1304,7 +1304,7 @@ func pythonTool(root string, proj *Project, name string) string {
 // layout pytest discovers. Textual, like every other manifest read here.
 func declaresPytest(root string) bool {
 	for _, name := range []string{"pytest.ini", "conftest.py", "tests", "test"} {
-		if exists(filepath.Join(root, name)) {
+		if Exists(filepath.Join(root, name)) {
 			return true
 		}
 	}
@@ -1395,7 +1395,7 @@ func gateNestedPackage(ctx context.Context, proj *Project, rel string) {
 	// A Go module is outside the root's ./..., so what a root gate that
 	// enters it never runs (CI's golangci-lint, govulncheck) is run beside
 	// it. Anything else a root gate enters is its own, whole.
-	if entered != "" && !exists(filepath.Join(dir, "go.mod")) {
+	if entered != "" && !Exists(filepath.Join(dir, "go.mod")) {
 		proj.Notes = append(proj.Notes, "CI runs "+name+"/, and "+enteredBy+" already enters it; not gated twice")
 		return
 	}

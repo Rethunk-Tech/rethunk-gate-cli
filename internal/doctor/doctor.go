@@ -214,11 +214,6 @@ func hasConfiguredGate(cfg config.Config) bool {
 	return false
 }
 
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
 // checkSupersededTooling flags tools the fleet has already moved off.
 //
 // The direction is set by usage, not taste: pyrefly 99 invocations against
@@ -271,7 +266,7 @@ func wholeWord(word string) *regexp.Regexp {
 // checkGoVuln covers both halves of the govulncheck gap: not installed
 // locally, and not switched on in CI.
 func checkGoVuln(root string, proj detect.Project, cfg config.Config, add func(Finding)) {
-	if !exists(filepath.Join(root, "go.mod")) {
+	if !detect.Exists(filepath.Join(root, "go.mod")) {
 		return
 	}
 	if !hasNamedGate(proj, cfg, "vuln") {
@@ -300,7 +295,7 @@ func hasNamedGate(proj detect.Project, cfg config.Config, name string) bool {
 // supplies that gate, so the local finding stays quiet there; CI is the
 // remaining half.
 func checkPythonAudit(root string, proj detect.Project, cfg config.Config, add func(Finding)) {
-	if !exists(filepath.Join(root, "pyproject.toml")) {
+	if !detect.Exists(filepath.Join(root, "pyproject.toml")) {
 		return
 	}
 	if hasNamedGate(proj, cfg, "vuln") {
@@ -340,7 +335,7 @@ func cargoClippyArgv(argv []string) bool {
 // checkRustClippy looks at argv, not the vuln role: cargo audit already
 // occupies vuln, and clippy is the lint command.
 func checkRustClippy(root string, proj detect.Project, cfg config.Config, add func(Finding)) {
-	if !exists(filepath.Join(root, "Cargo.toml")) {
+	if !detect.Exists(filepath.Join(root, "Cargo.toml")) {
 		return
 	}
 	if hasCargoClippy(proj, cfg) {
@@ -419,7 +414,7 @@ func definesGoTest(body string, declaresGate bool) bool {
 // that runs it. The repository root is read as well as the module, since CI
 // and the Makefile usually live there.
 func checkGoRace(root string, proj detect.Project, cfg config.Config, add func(Finding)) {
-	if !exists(filepath.Join(root, "go.mod")) {
+	if !detect.Exists(filepath.Join(root, "go.mod")) {
 		return
 	}
 	// A convention gate does not satisfy -race. A declared gate whose argv
@@ -549,7 +544,7 @@ func checkNoCI(proj detect.Project, cfg config.Config, add func(Finding)) {
 		filepath.Join(".azuredevops", "pipelines"),
 		"azure-pipelines.yml",
 	} {
-		if exists(filepath.Join(repo, ci)) {
+		if detect.Exists(filepath.Join(repo, ci)) {
 			return
 		}
 	}
@@ -568,7 +563,7 @@ func checkNoCI(proj detect.Project, cfg config.Config, add func(Finding)) {
 // a worktree, so its kind is not checked.
 func repoRoot(dir string) (string, bool) {
 	for {
-		if exists(filepath.Join(dir, ".git")) {
+		if detect.Exists(filepath.Join(dir, ".git")) {
 			return dir, true
 		}
 		parent := filepath.Dir(dir)
@@ -910,7 +905,7 @@ func StepHasProject(lines []string, i int, bases, markers []string) bool {
 	}
 	for _, base := range bases {
 		for _, m := range markers {
-			if exists(filepath.Join(base, wd, m)) {
+			if detect.Exists(filepath.Join(base, wd, m)) {
 				return true
 			}
 		}
@@ -1223,7 +1218,7 @@ func checkNpxInPackageScripts(root string, proj detect.Project, add func(Finding
 
 // checkDeclaredGates reports roles a project simply has no check for.
 func checkDeclaredGates(root string, proj detect.Project, add func(Finding)) {
-	if !exists(filepath.Join(root, "package.json")) {
+	if !detect.Exists(filepath.Join(root, "package.json")) {
 		return
 	}
 	for _, missing := range []struct{ name, why string }{

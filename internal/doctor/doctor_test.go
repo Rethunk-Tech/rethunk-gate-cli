@@ -553,7 +553,7 @@ func TestFindingsShareOneBase(t *testing.T) {
 		if f.Where == "" {
 			continue
 		}
-		qt.Check(t, qt.IsTrue(exists(filepath.Join(repo, f.Where))),
+		qt.Check(t, qt.IsTrue(detect.Exists(filepath.Join(repo, f.Where))),
 			qt.Commentf("%s names %q, which does not resolve from the repository root", f.Check, f.Where))
 	}
 }
