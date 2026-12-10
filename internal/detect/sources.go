@@ -1692,7 +1692,9 @@ func nodeTool(root string, proj *Project, pkg PackageJSON, name, dep string) str
 	}
 	_, inDeps := pkg.Dependencies[dep]
 	_, inDev := pkg.DevDeps[dep]
-	if (inDeps || inDev) && len(proj.Installs) > 0 {
+	// The Node install, when there is one, is listed first; a lone uv
+	// install never creates node_modules.
+	if (inDeps || inDev) && len(proj.Installs) > 0 && proj.Installs[0].Argv[0] != "uv" {
 		return filepath.Join(proj.Installs[0].Dir, "node_modules", ".bin", name)
 	}
 	return ""
