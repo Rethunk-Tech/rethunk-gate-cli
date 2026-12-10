@@ -1908,29 +1908,13 @@ func TestConcurrentGatesEachRunInTheirOwnDirectory(t *testing.T) {
 	qt.Check(t, qt.IsTrue(exists(filepath.Join(second, "from-second"))), qt.Commentf("second gate ran elsewhere"))
 }
 
-// helpFlags pulls every flag the help text documents out of its own indented
-// flag lines, so the check below cannot drift out of date with the help.
-func helpFlags(help string) []string {
-	var flags []string
-	for line := range strings.SplitSeq(help, "\n") {
-		trimmed := strings.TrimLeft(line, " ")
-		if len(line)-len(trimmed) != 2 || !strings.HasPrefix(trimmed, "-") {
-			continue
-		}
-		flags = append(flags, strings.FieldsFunc(trimmed, func(r rune) bool {
-			return r == ' ' || r == ','
-		})[0])
-	}
-	return flags
-}
-
 // Help that promises a flag the parser rejects is worse than no help. This
 // reads the flags out of the help itself and puts each one through the real
 // parser.
 func TestHelpDocumentsOnlyFlagsTheParserAccepts(t *testing.T) {
 	t.Parallel()
 
-	flags := helpFlags(gateHelp)
+	flags := helpFlagTokens(gateHelp)
 	if len(flags) < 8 {
 		t.Fatalf("only found %d flags in the help; the extractor is broken: %v", len(flags), flags)
 	}
