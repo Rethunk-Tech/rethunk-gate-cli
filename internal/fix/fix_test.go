@@ -47,6 +47,17 @@ func applyNamed(t *testing.T, dir, check string, dryRun bool) doctor.Finding {
 	return f
 }
 
+// applyOK applies f to the file at path, requires it to apply, and returns the
+// file's new body.
+func applyOK(t *testing.T, path string, f doctor.Finding) string {
+	t.Helper()
+	f.Path = path
+	r, err := Apply(f, false)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("reason = %q", r.Reason))
+	return testutil.Read(t, path)
+}
+
 // testSHA stands for the commit the known-good tag resolves to.
 const testSHA = "0123456789abcdef0123456789abcdef01234567"
 
@@ -196,15 +207,10 @@ func TestApplySplicesRunAuditOnTheNamedActionOnly(t *testing.T) {
 		"      - uses: Rethunk-Tech/gh-actions/setup-bun@v1.16",
 	}, "\n")+"\n")
 
-	r, err := Apply(doctor.Finding{
+	body := applyOK(t, path, doctor.Finding{
 		Check: "ci-python-audit-off",
-		Path:  path,
 		Fix:   `set run-audit: "true" on the setup-python step`,
-	}, false)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("reason = %q", r.Reason))
-
-	body := testutil.Read(t, path)
+	})
 	qt.Check(t, qt.StringContains(body, "setup-python@v1.16\n        with:\n          run-audit: \"true\""),
 		qt.Commentf("body = %q", body))
 	qt.Check(t, qt.Not(qt.StringContains(body, "setup-bun@v1.16\n        with:")),
@@ -245,21 +251,16 @@ func TestFlowStyleWithGetsTheKey(t *testing.T) {
 	testutil.Write(t, dir, "ci.yml",
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.14\n        with: { cache: true }\n")
 
-	r, err := Apply(doctor.Finding{
+	body := applyOK(t, path, doctor.Finding{
 		Check: "ci-govulncheck-off",
-		Path:  path,
 		Fix:   govulncheckFix,
-	}, false)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(r.Outcome, Applied), qt.Commentf("reason = %q", r.Reason))
-
-	body := testutil.Read(t, path)
+	})
 	qt.Check(t, qt.StringContains(body, `with: { cache: true, run-govulncheck: "true" }`),
 		qt.Commentf("body = %q", body))
 
 	// And the second run is a skip, not a second key: the finding is already
 	// in its named post-state.
-	r, err = Apply(doctor.Finding{
+	r, err := Apply(doctor.Finding{
 		Check: "ci-govulncheck-off",
 		Path:  path,
 		Fix:   govulncheckFix,
@@ -395,16 +396,11 @@ func TestShaPinDropsTheStaleHint(t *testing.T) {
 	testutil.Write(t, dir, "ci.yml",
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@"+sha+" # v1.7\n")
 
-	r, err := Apply(doctor.Finding{
+	body := applyOK(t, path, doctor.Finding{
 		Check: "actions-stale-ref",
-		Path:  path,
 		What:  "shared action pinned to " + sha,
 		Fix:   "bump to " + testKnownGood + " or newer",
-	}, false)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(r.Outcome, Applied))
-
-	body := testutil.Read(t, path)
+	})
 	qt.Check(t, qt.StringContains(body, "@"+testSHA+" # "+testKnownGood))
 	qt.Check(t, qt.Not(qt.StringContains(body, sha)))
 	qt.Check(t, qt.Not(qt.StringContains(body, "v1.7")))
@@ -423,15 +419,10 @@ func TestGovulncheckJoinsAnExistingWithBlock(t *testing.T) {
 		"          cache: true",
 	}, "\n")+"\n")
 
-	r, err := Apply(doctor.Finding{
+	body := applyOK(t, path, doctor.Finding{
 		Check: "ci-govulncheck-off",
-		Path:  path,
 		Fix:   govulncheckFix,
-	}, false)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(r.Outcome, Applied))
-
-	body := testutil.Read(t, path)
+	})
 	qt.Check(t, qt.StringContains(body, "cache: true"))
 	qt.Check(t, qt.StringContains(body, `run-govulncheck: "true"`))
 }
@@ -837,16 +828,11 @@ func TestPinKeepsACommentThatIsNotOnlyTheOldTag(t *testing.T) {
 	testutil.Write(t, dir, "ci.yml",
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@"+sha+" # v1.7 keep\n")
 
-	r, err := Apply(doctor.Finding{
+	body := applyOK(t, path, doctor.Finding{
 		Check: "actions-stale-ref",
-		Path:  path,
 		What:  "shared action pinned to " + sha,
 		Fix:   "bump to " + testKnownGood + " or newer",
-	}, false)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(r.Outcome, Applied))
-
-	body := testutil.Read(t, path)
+	})
 	qt.Check(t, qt.StringContains(body, "@"+testSHA+" # "+testKnownGood+" # v1.7 keep"))
 	qt.Check(t, qt.Not(qt.StringContains(body, sha)))
 }
@@ -982,15 +968,11 @@ func TestPinLeavesAnotherActionAtTheSameRef(t *testing.T) {
 	testutil.Write(t, dir, "ci.yml",
 		"jobs:\n  a:\n    steps:\n"+other+"      - uses: Rethunk-Tech/gh-actions/setup-go@"+sha+"\n")
 
-	r, err := Apply(doctor.Finding{
+	body := applyOK(t, path, doctor.Finding{
 		Check: "actions-stale-ref",
-		Path:  path,
 		What:  "shared action pinned to " + sha,
 		Fix:   "bump to " + testKnownGood + " or newer",
-	}, false)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(r.Outcome, Applied))
-	body := testutil.Read(t, path)
+	})
 	qt.Check(t, qt.StringContains(body, other))
 	qt.Check(t, qt.StringContains(body, "setup-go@"+testSHA))
 }
@@ -1149,15 +1131,10 @@ func TestCommentedSetupStepIsNotTheStepToEdit(t *testing.T) {
 		"        uses: Rethunk-Tech/gh-actions/setup-go@v1.14",
 	}, "\n")+"\n")
 
-	r, err := Apply(doctor.Finding{
+	body := applyOK(t, path, doctor.Finding{
 		Check: "ci-govulncheck-off",
-		Path:  path,
 		Fix:   govulncheckFix,
-	}, false)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(r.Outcome, Applied))
-
-	body := testutil.Read(t, path)
+	})
 	qt.Check(t, qt.Equals(body, strings.Join([]string{
 		"jobs:",
 		"  a:",
