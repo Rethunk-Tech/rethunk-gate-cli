@@ -198,7 +198,7 @@ func TestWalkForPrePushHookFindsARealAncestor(t *testing.T) {
 		exe, err := os.Executable()
 		qt.Assert(t, qt.IsNil(err))
 		child := exec.CommandContext(t.Context(), exe, "-test.run=^TestWalkForPrePushHookFindsARealAncestor$") //nolint:gosec // this test binary
-		child.Env = append(os.Environ(), walkHelperEnv+"=child")
+		child.Env = append(os.Environ(), walkHelperEnv+"=child", "GORACE=atexit_sleep_ms=0")
 		out, err := child.CombinedOutput()
 		qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
 		return
@@ -211,7 +211,8 @@ func TestWalkForPrePushHookFindsARealAncestor(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "git")
 	qt.Assert(t, qt.IsNil(os.Symlink(exe, link)))
 	cmd := exec.CommandContext(t.Context(), link, "-test.run=^TestWalkForPrePushHookFindsARealAncestor$", "push") //nolint:gosec // symlink to this test binary
-	cmd.Env = append(os.Environ(), walkHelperEnv+"=parent")
+	// Each re-exec of a -race binary would otherwise sleep a second on exit.
+	cmd.Env = append(os.Environ(), walkHelperEnv+"=parent", "GORACE=atexit_sleep_ms=0")
 	out, err := cmd.CombinedOutput()
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
 }
