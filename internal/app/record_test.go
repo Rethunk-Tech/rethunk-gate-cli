@@ -246,17 +246,10 @@ func TestNamedWholeCIWritesAFullRecord(t *testing.T) {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	// Only make on PATH: a convention gate for a tool the host has (canon)
 	// would join the bare run and make this a partial pass.
-	makeBin, err := testEnv(t).LookPath("make")
-	qt.Assert(t, qt.IsNil(err))
-	bin := t.TempDir()
-	qt.Assert(t, qt.IsNil(os.Symlink(makeBin, filepath.Join(bin, "make"))))
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "check:\n\t@:\n")
 	committedRepo(t, root)
-	gitBin, err := testEnv(t).LookPath("git")
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.IsNil(os.Symlink(gitBin, filepath.Join(bin, "git"))))
-	setenv(t, "PATH", bin)
+	pathWith(t, "make", "git")
 
 	_, stderr, code := runGateTest(t, "-C", root, "make", "check")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("%q", stderr))
@@ -995,6 +988,17 @@ func mutateRecord(t *testing.T, root string, mutate func(*record)) {
 	qt.Assert(t, qt.IsNil(writeRecord(testEnv(t), rec)))
 }
 
+// mutateRepoPass is mutateRecord for the repository's shared clean pass.
+func mutateRepoPass(t *testing.T, root string, mutate func(*record)) {
+	t.Helper()
+	path, ok := repoPassPath(testCtx(t), root)
+	qt.Assert(t, qt.IsTrue(ok))
+	rec, err := readRecordAt(path)
+	qt.Assert(t, qt.IsNil(err))
+	mutate(&rec)
+	qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
+}
+
 func commitAll(t *testing.T, root, msg string) {
 	t.Helper()
 	testutil.Git(t, root, "add", ".")
@@ -1127,15 +1131,8 @@ func TestFailedNamesGatesTheSelectionDropped(t *testing.T) {
 func TestNamedWholeCIWithAConfigGateWritesAPartialRecord(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	makeBin, err := testEnv(t).LookPath("make")
-	qt.Assert(t, qt.IsNil(err))
-	bin := t.TempDir()
-	qt.Assert(t, qt.IsNil(os.Symlink(makeBin, filepath.Join(bin, "make"))))
 	root := project(t, "check:\n\t@:\n", "[gates.extra]\nrun = \"false\"\n", true)
-	gitBin, err := testEnv(t).LookPath("git")
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.IsNil(os.Symlink(gitBin, filepath.Join(bin, "git"))))
-	setenv(t, "PATH", bin)
+	pathWith(t, "make", "git")
 
 	_, stderr, code := runGateTest(t, "-C", root, "make", "check")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("%q", stderr))

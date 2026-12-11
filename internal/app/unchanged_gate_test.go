@@ -149,16 +149,7 @@ func TestSameRunGatesComparesCountAndRoles(t *testing.T) {
 func TestQuickDoesNotReportMissingToolsForRolesItSkips(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	var dirs []string
-	for _, d := range filepath.SplitList(getenv(t, "PATH")) {
-		if _, err := os.Stat(filepath.Join(d, "govulncheck")); err != nil {
-			dirs = append(dirs, d)
-		}
-	}
-	setenv(t, "PATH", strings.Join(dirs, string(os.PathListSeparator)))
-	if _, err := testEnv(t).LookPath("govulncheck"); err == nil {
-		t.Skip("govulncheck shares a directory with tools the gates need")
-	}
+	pathWithout(t, "govulncheck")
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module demo\n\ngo 1.22\n")
 	testutil.Write(t, root, "main.go", "package main\n\nfunc main() {}\n")

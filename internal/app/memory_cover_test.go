@@ -102,10 +102,7 @@ func TestAnnounceMemoryCapSkipsAndNotes(t *testing.T) {
 // is the one in force; the default is not, or every run under a small cap would
 // repeat it.
 func TestMemFlagOnAWrappedCommandNamesALowerEnclosingCap(t *testing.T) {
-	origWrap, origAvail, origLimit := applyMemoryWrap, systemdAvailable, cgroupLimit
-	t.Cleanup(func() { applyMemoryWrap, systemdAvailable, cgroupLimit = origWrap, origAvail, origLimit })
-	applyMemoryWrap, systemdAvailable = true, func(env.Env) bool { return true }
-	cgroupLimit = func() (uint64, bool) { return 24 << 30, true }
+	stubMemory(t, 24<<30)
 	stubUnit(t, false)
 
 	var stderr bytes.Buffer
@@ -115,10 +112,7 @@ func TestMemFlagOnAWrappedCommandNamesALowerEnclosingCap(t *testing.T) {
 }
 
 func TestAnnounceMemoryCapNamesALowerEnclosingCapWhenAsked(t *testing.T) {
-	origWrap, origAvail, origLimit := applyMemoryWrap, systemdAvailable, cgroupLimit
-	t.Cleanup(func() { applyMemoryWrap, systemdAvailable, cgroupLimit = origWrap, origAvail, origLimit })
-	applyMemoryWrap, systemdAvailable = true, func(env.Env) bool { return true }
-	cgroupLimit = func() (uint64, bool) { return 24 << 30, true }
+	stubMemory(t, 24<<30)
 	stubUnit(t, false)
 
 	var buf bytes.Buffer

@@ -8,7 +8,6 @@ import (
 
 	"github.com/go-quicktest/qt"
 
-	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
@@ -124,11 +123,7 @@ func TestResultFileIsWrittenByTheReExecdChildOnly(t *testing.T) {
 	testutil.WriteScript(t, bin, "systemd-run", "#!/bin/sh\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	stubUnit(t, false)
-	origWrap, origAvail, origCapped, origExec := applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace
-	t.Cleanup(func() {
-		applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace = origWrap, origAvail, origCapped, origExec
-	})
-	applyMemoryWrap, systemdAvailable, cgroupLimit = true, func(env.Env) bool { return true }, func() (uint64, bool) { return 0, false }
+	stubMemory(t, 0)
 	path := filepath.Join(t.TempDir(), "result.json")
 	execs, existedAtExec := 0, true
 	execReplace = func(string, []string, []string) error {

@@ -26,12 +26,7 @@ func TestUserInterruptBeatsAFailFastFailure(t *testing.T) {
 	testutil.Write(t, root, ".gate.toml", "[gates.fast]\nrun = 'while [ ! -f "+started+" ]; do sleep 0.01; done; touch "+failed+"; exit 7'\n\n"+
 		"[gates.slow]\nrun = 'trap \"sleep 0.15; exit 0\" INT; touch "+started+"; while :; do sleep 0.01; done'\n")
 
-	ctx, cancel := context.WithCancel(testCtx(t))
-	var out, errBuf bytes.Buffer
-	done := make(chan Code, 1)
-	go func() {
-		done <- Run(ctx, "v0.0.0-test", []string{"-C", root, "--timeout", "0", "--fail-fast"}, &out, &errBuf)
-	}()
+	cancel, done, _, errBuf := startRun(t, "-C", root, "--timeout", "0", "--fail-fast")
 	waitFor(t, failed)
 	time.Sleep(20 * time.Millisecond)
 	cancel()
@@ -53,12 +48,7 @@ func TestUserStopRecordsInterruptedNotCancelled(t *testing.T) {
 		"[gates.slow]\nrun = 'trap \"sleep 0.15; exit 0\" INT; touch "+started+"; while :; do sleep 0.01; done'\n")
 	committedRepo(t, root)
 
-	ctx, cancel := context.WithCancel(testCtx(t))
-	var errBuf, ndjson bytes.Buffer
-	done := make(chan Code, 1)
-	go func() {
-		done <- Run(ctx, "v0.0.0-test", []string{"-C", root, "--timeout", "0", "--fail-fast", "--ndjson"}, &ndjson, &errBuf)
-	}()
+	cancel, done, ndjson, errBuf := startRun(t, "-C", root, "--timeout", "0", "--fail-fast", "--ndjson")
 	waitFor(t, failed)
 	time.Sleep(20 * time.Millisecond)
 	cancel()

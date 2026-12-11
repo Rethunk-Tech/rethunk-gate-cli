@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+	"github.com/go-quicktest/qt"
 )
 
 // testEnvs holds what each test changed in the environment gate runs with,
@@ -191,4 +192,33 @@ func testCtx(t *testing.T) context.Context {
 		})
 	}
 	return withPrePushHook(ctx, probe)
+}
+
+// pathWith makes PATH one directory holding only the named tools, so a
+// convention gate for anything else the host has cannot join the run.
+func pathWith(t *testing.T, tools ...string) {
+	t.Helper()
+	bin := t.TempDir()
+	for _, tool := range tools {
+		path, err := testEnv(t).LookPath(tool)
+		qt.Assert(t, qt.IsNil(err))
+		qt.Assert(t, qt.IsNil(os.Symlink(path, filepath.Join(bin, tool))))
+	}
+	setenv(t, "PATH", bin)
+}
+
+// pathWithout drops every PATH directory that holds tool, and skips the test
+// where the tools the gates need live beside it.
+func pathWithout(t *testing.T, tool string) {
+	t.Helper()
+	var dirs []string
+	for _, d := range filepath.SplitList(getenv(t, "PATH")) {
+		if _, err := os.Stat(filepath.Join(d, tool)); err != nil {
+			dirs = append(dirs, d)
+		}
+	}
+	setenv(t, "PATH", strings.Join(dirs, string(os.PathListSeparator)))
+	if _, err := testEnv(t).LookPath(tool); err == nil {
+		t.Skip(tool + " shares a directory with tools the gates need")
+	}
 }

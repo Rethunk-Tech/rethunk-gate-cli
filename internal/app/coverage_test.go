@@ -2,8 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -108,16 +106,7 @@ func TestExcludedNestedPackageSkipDoesNotMakeThePassPartial(t *testing.T) {
 	t.Parallel()
 	// PATH without govulncheck's directory, so the nested module's vuln role
 	// is the one left empty, on any machine.
-	var dirs []string
-	for _, d := range filepath.SplitList(getenv(t, "PATH")) {
-		if _, err := os.Stat(filepath.Join(d, "govulncheck")); err != nil {
-			dirs = append(dirs, d)
-		}
-	}
-	setenv(t, "PATH", strings.Join(dirs, string(os.PathListSeparator)))
-	if _, err := testEnv(t).LookPath("govulncheck"); err == nil {
-		t.Skip("govulncheck shares a directory with tools the gates need")
-	}
+	pathWithout(t, "govulncheck")
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
 	testutil.Write(t, root, "nested/go.mod", "module nested\n\ngo 1.22\n")

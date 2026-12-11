@@ -33,6 +33,17 @@ func holdLock(t *testing.T, ctx context.Context, dir string) (release func()) {
 	return release
 }
 
+// heldWorktree adds a second worktree of root and takes the repository's lock
+// from root, which is the one a gate in that worktree has to wait for.
+func heldWorktree(t *testing.T, root string) (other string, release func()) {
+	t.Helper()
+	other = filepath.Join(t.TempDir(), "other")
+	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
+	release, ok := acquireWorkspaceLock(testCtx(t), root, "repo", &bytes.Buffer{})
+	qt.Assert(t, qt.IsTrue(ok))
+	return other, release
+}
+
 // runWithin20s runs gate with a deadline, for a test that holds a lock the
 // run must not wait on.
 func runWithin20s(t *testing.T, args ...string) (Code, string) {
@@ -63,7 +74,7 @@ func TestConcurrentRunsSerializeAndShareTheResult(t *testing.T) {
 
 	qt.Check(t, qt.Equals(firstCode, Success))
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.StringContains(stderr, "for another gate in "+lockRepo(lockKey(testCtx(t), root, ""))+" (pid "+strconv.Itoa(os.Getpid())+")"))
+	qt.Check(t, qt.StringContains(stderr, "for "+lockHolder(t, root)))
 	qt.Check(t, qt.StringContains(stdout, "gate: ok (unchanged since "))
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 1))
 }
@@ -129,8 +140,8 @@ func TestFullRunsInTwoWorktreesTakeTurns(t *testing.T) {
 
 	qt.Check(t, qt.Equals(firstCode, Success))
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.Matches(stderr, `(?s).*gate: waiting for another gate in `+regexp.QuoteMeta(lockRepo(lockKey(testCtx(t), root, "")))+` \(pid `+strconv.Itoa(os.Getpid())+`\)\n.*`))
-	qt.Check(t, qt.Matches(stderr, `(?s).*gate: waited \d+s for another gate in `+regexp.QuoteMeta(lockRepo(lockKey(testCtx(t), root, "")))+` \(pid `+strconv.Itoa(os.Getpid())+`\)\n.*`))
+	qt.Check(t, qt.Matches(stderr, `(?s).*gate: waiting for `+regexp.QuoteMeta(lockHolder(t, root))+`\n.*`))
+	qt.Check(t, qt.Matches(stderr, `(?s).*gate: waited \d+s for `+regexp.QuoteMeta(lockHolder(t, root))+`\n.*`))
 	data, err := os.ReadFile(events) //nolint:gosec // the test's own file
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(string(data), "start\nend\nstart\nend\n"), qt.Commentf("the two runs' gates overlapped"))
@@ -162,10 +173,7 @@ func TestWrappedCommandTakesTheConfiguredRepoLock(t *testing.T) {
 	t.Parallel()
 	setenv(t, activeRootsVar, "")
 	root := project(t, "", "[lock]\nscope = \"repo\"\n", true)
-	other := filepath.Join(t.TempDir(), "wt")
-	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
-	release, ok := acquireWorkspaceLock(testCtx(t), root, "repo", &bytes.Buffer{})
-	qt.Assert(t, qt.IsTrue(ok))
+	other, release := heldWorktree(t, root)
 
 	done := make(chan Code, 1)
 	go func() {
@@ -249,16 +257,13 @@ func TestActiveRootsExemptsTheParentBelowTopOrThroughASymlink(t *testing.T) {
 func TestActiveRootsExemptsTheParentsRepoLockFromAnotherWorktree(t *testing.T) {
 	t.Parallel()
 	root := lockTestRepo(t, "true")
-	other := filepath.Join(t.TempDir(), "other")
-	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
-	release, ok := acquireWorkspaceLock(testCtx(t), root, "repo", &bytes.Buffer{})
-	qt.Assert(t, qt.IsTrue(ok))
+	other, release := heldWorktree(t, root)
 	defer release()
 
 	setenv(t, activeRootsVar, activeRootsValue(testEnv(t), root))
 	ctx, cancel := context.WithTimeout(testCtx(t), 5*time.Second)
 	defer cancel()
-	_, ok = acquireWorkspaceLock(ctx, other, "repo", &bytes.Buffer{})
+	_, ok := acquireWorkspaceLock(ctx, other, "repo", &bytes.Buffer{})
 	qt.Check(t, qt.IsTrue(ok), qt.Commentf("a child in another worktree waited on its parent's repo lock"))
 }
 
@@ -472,4 +477,10 @@ func TestAcquireSkipsTheLockWhenItsDirectoryIsUnusable(t *testing.T) {
 	qt.Assert(t, qt.IsTrue(ok))
 	release()
 	qt.Check(t, qt.Equals(stderr.String(), ""))
+}
+
+// lockHolder is how a waiting run names this process holding root's lock.
+func lockHolder(t *testing.T, root string) string {
+	t.Helper()
+	return "another gate in " + lockRepo(lockKey(testCtx(t), root, "")) + " (pid " + strconv.Itoa(os.Getpid()) + ")"
 }

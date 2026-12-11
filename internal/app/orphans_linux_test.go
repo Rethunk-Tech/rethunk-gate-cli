@@ -66,14 +66,9 @@ func TestInstallKillsASetsidChildItLeftBehind(t *testing.T) {
 // even when its environment carries the run's entry.
 func TestKillOrphansSkipsProcessesOlderThanTheCommand(t *testing.T) {
 	entry := "GATE_TEST_ORPHAN=" + t.Name()
-	cmd := exec.CommandContext(testCtx(t), "sleep", "300")
-	cmd.Env = append(os.Environ(), entry)
-	qt.Assert(t, qt.IsNil(cmd.Start()))
-	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
-	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+	pid, done := startSleeper(t, entry)
 
-	start := processStart(cmd.Process.Pid)
+	start := processStart(pid)
 	qt.Assert(t, qt.Not(qt.Equals(start, uint64(0))))
 
 	killOrphans(entry, start+1000)
@@ -153,10 +148,7 @@ func TestKillDeadRunOrphansSkipsAnOwnerFromAnotherPIDNamespace(t *testing.T) {
 // A gate in another pid namespace has a pid that means nothing to the sweeper,
 // so its children are not orphans however free that number is here.
 func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
-	unshare := []string{"--user", "--map-root-user", "--pid", "--fork", "--kill-child", "--mount-proc"}
-	if err := exec.CommandContext(testCtx(t), "unshare", append(unshare, "true")...).Run(); err != nil { //nolint:gosec // fixed argv
-		t.Skipf("no unprivileged pid namespaces: %v", err)
-	}
+	unshare := needUserPIDNS(t)
 	dead := exec.CommandContext(testCtx(t), "true")
 	qt.Assert(t, qt.IsNil(dead.Run()))
 	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
@@ -200,10 +192,7 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 // pid namespace: they are still its orphans, found by the namespace the gate
 // recorded rather than the child's own.
 func TestKillDeadRunOrphansKillsANamespacedChildOfADeadOwner(t *testing.T) {
-	unshare := []string{"--user", "--map-root-user", "--pid", "--fork", "--kill-child", "--mount-proc"}
-	if err := exec.CommandContext(testCtx(t), "unshare", append(unshare, "true")...).Run(); err != nil { //nolint:gosec // fixed argv
-		t.Skipf("no unprivileged pid namespaces: %v", err)
-	}
+	unshare := needUserPIDNS(t)
 	dead := exec.CommandContext(testCtx(t), "true")
 	qt.Assert(t, qt.IsNil(dead.Run()))
 	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
@@ -245,4 +234,15 @@ func foreignEntryDir(entry string) string {
 		}
 	}
 	return ""
+}
+
+// needUserPIDNS returns the unshare flags that start a command in a pid
+// namespace of its own, and skips the test where the host forbids one.
+func needUserPIDNS(t *testing.T) []string {
+	t.Helper()
+	unshare := []string{"--user", "--map-root-user", "--pid", "--fork", "--kill-child", "--mount-proc"}
+	if err := exec.CommandContext(testCtx(t), "unshare", append(unshare, "true")...).Run(); err != nil { //nolint:gosec // fixed argv
+		t.Skipf("no unprivileged pid namespaces: %v", err)
+	}
+	return unshare
 }

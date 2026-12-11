@@ -66,28 +66,13 @@ func TestPassFromAnotherWorktreeIsNotReused(t *testing.T) {
 		}},
 		{name: "partial pass", first: []string{"run", "g0"}},
 		{name: "full-set pass with a hole", before: func(t *testing.T, other, _ string) {
-			path, ok := repoPassPath(testCtx(t), other)
-			qt.Assert(t, qt.IsTrue(ok))
-			rec, err := readRecordAt(path)
-			qt.Assert(t, qt.IsNil(err))
-			rec.Partial = true
-			qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
+			mutateRepoPass(t, other, func(rec *record) { rec.Partial = true })
 		}},
 		{name: "failed pass", before: func(t *testing.T, other, _ string) {
-			path, ok := repoPassPath(testCtx(t), other)
-			qt.Assert(t, qt.IsTrue(ok))
-			rec, err := readRecordAt(path)
-			qt.Assert(t, qt.IsNil(err))
-			rec.Exit = 1
-			qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
+			mutateRepoPass(t, other, func(rec *record) { rec.Exit = 1 })
 		}},
 		{name: "stale schema", before: func(t *testing.T, other, _ string) {
-			path, ok := repoPassPath(testCtx(t), other)
-			qt.Assert(t, qt.IsTrue(ok))
-			rec, err := readRecordAt(path)
-			qt.Assert(t, qt.IsNil(err))
-			rec.Schema = recordSchema - 1
-			qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
+			mutateRepoPass(t, other, func(rec *record) { rec.Schema = recordSchema - 1 })
 		}},
 		{name: "force", second: []string{"--force"}},
 	} {

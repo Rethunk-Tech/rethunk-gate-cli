@@ -166,11 +166,7 @@ func TestScopeRunHappensBeforeTempDirs(t *testing.T) {
 	base := t.TempDir()
 	stubUnit(t, false)
 	t.Setenv("GATE_TMPDIR", base)
-	origWrap, origAvail, origCapped, origExec := applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace
-	t.Cleanup(func() {
-		applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace = origWrap, origAvail, origCapped, origExec
-	})
-	applyMemoryWrap, systemdAvailable, cgroupLimit = true, func(env.Env) bool { return true }, func() (uint64, bool) { return 0, false }
+	stubMemory(t, 0)
 	var seen []os.DirEntry
 	execed := false
 	execReplace = func(string, []string, []string) error {
@@ -280,6 +276,34 @@ func stubUnit(t *testing.T, v bool) {
 	startedByUnit = func() bool { return v }
 }
 
+// stubMemory turns the memory wrap on with systemd-run present and an
+// enclosing cap of limit bytes (0 for none), and restores every seam the wrap
+// reads, exec included, when the test ends.
+func stubMemory(t *testing.T, limit uint64) {
+	t.Helper()
+	origWrap, origAvail, origLimit, origExec := applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace
+	t.Cleanup(func() {
+		applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace = origWrap, origAvail, origLimit, origExec
+	})
+	applyMemoryWrap, systemdAvailable = true, func(env.Env) bool { return true }
+	cgroupLimit = func() (uint64, bool) { return limit, limit > 0 }
+}
+
+// fakeCgroup points the cgroup readers at a tree where this process sits in
+// the cgroup at path, and returns that cgroup's directory.
+func fakeCgroup(t *testing.T, path string) string {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, path)
+	qt.Assert(t, qt.IsNil(os.MkdirAll(dir, 0o750)))
+	proc := filepath.Join(t.TempDir(), "cgroup")
+	qt.Assert(t, qt.IsNil(os.WriteFile(proc, []byte("0::/"+path+"\n"), 0o600)))
+	origProc, origFS := procSelfCgroup, cgroupFS
+	t.Cleanup(func() { procSelfCgroup, cgroupFS = origProc, origFS })
+	procSelfCgroup, cgroupFS = proc, root
+	return dir
+}
+
 func TestScopeRunSkipsAUnitsProcess(t *testing.T) {
 	origWrap, origAvail, origLimit, origUnit := applyMemoryWrap, systemdAvailable, cgroupLimit, startedByUnit
 	origProc, origFS := procSelfCgroup, cgroupFS
@@ -321,14 +345,7 @@ func TestSizeRoundTrip(t *testing.T) {
 // oom_kill is a lifetime count: a cgroup that was killed in before this run
 // must not label this run's 137.
 func TestOOMCountIsReadFromMemoryEvents(t *testing.T) {
-	root := t.TempDir()
-	scope := filepath.Join(root, "run.scope")
-	qt.Assert(t, qt.IsNil(os.MkdirAll(scope, 0o750)))
-	proc := filepath.Join(t.TempDir(), "cgroup")
-	qt.Assert(t, qt.IsNil(os.WriteFile(proc, []byte("0::/run.scope\n"), 0o600)))
-	origProc, origFS := procSelfCgroup, cgroupFS
-	t.Cleanup(func() { procSelfCgroup, cgroupFS = origProc, origFS })
-	procSelfCgroup, cgroupFS = proc, root
+	scope := fakeCgroup(t, "run.scope")
 
 	events := func(n string) {
 		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(scope, "memory.events"), []byte("low 0\noom 2\noom_kill "+n+"\n"), 0o600)))
@@ -343,16 +360,9 @@ func TestOOMCountIsReadFromMemoryEvents(t *testing.T) {
 
 // A kill under sh -c is a plain exit 1 to gate; the run still says the cap fired.
 func TestRunReportsAnOOMKillWhateverTheExitCode(t *testing.T) {
-	root := t.TempDir()
-	scope := filepath.Join(root, "run.scope")
-	qt.Assert(t, qt.IsNil(os.MkdirAll(scope, 0o750)))
+	scope := fakeCgroup(t, "run.scope")
 	events := filepath.Join(scope, "memory.events")
 	qt.Assert(t, qt.IsNil(os.WriteFile(events, []byte("oom_kill 3\n"), 0o600)))
-	proc := filepath.Join(t.TempDir(), "cgroup")
-	qt.Assert(t, qt.IsNil(os.WriteFile(proc, []byte("0::/run.scope\n"), 0o600)))
-	origProc, origFS := procSelfCgroup, cgroupFS
-	t.Cleanup(func() { procSelfCgroup, cgroupFS = origProc, origFS })
-	procSelfCgroup, cgroupFS = proc, root
 
 	_, stderr, code := runGateTest(t, "--mem", "24G", "sh", "-c", "echo 'oom_kill 5' > "+events+"; exit 1")
 	qt.Check(t, qt.Equals(code, Code(1)))
@@ -433,12 +443,7 @@ func TestSystemdRunVersionIsAskedOncePerBinary(t *testing.T) {
 }
 
 func TestWrappedCommandTakesTheRepoMemoryCap(t *testing.T) {
-	origWrap, origAvail, origLimit, origExec := applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace
-	t.Cleanup(func() {
-		applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace = origWrap, origAvail, origLimit, origExec
-	})
-	applyMemoryWrap, systemdAvailable = true, func(env.Env) bool { return true }
-	cgroupLimit = func() (uint64, bool) { return 0, false }
+	stubMemory(t, 0)
 	stubUnit(t, false)
 	t.Setenv("GATE_MEMORY_SCOPE", "")
 

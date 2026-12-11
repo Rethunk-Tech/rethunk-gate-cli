@@ -14,42 +14,31 @@ import (
 func TestRotateFuzzFuzzesEveryTargetInCIAndAFitLocally(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	argv := []string{"sh", "-c", "x", "sh"}
-	for _, n := range []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"} {
-		argv = append(argv, "./p"+n+":Fuzz"+n)
-	}
-	g := detect.Gate{Name: "fuzz", Argv: argv, Source: "convention: go (Fuzz targets)"}
-	mkenv := func(m map[string]string) env.Env {
-		e := testEnv(t)
-		for k, v := range m {
-			e = append(e, k+"="+v)
-		}
-		return e
-	}
+	g := fuzzTargets(10)
 
-	local, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(nil))
+	local, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(t, nil))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(len(local.Argv[4:]) < 10), qt.Commentf("%d targets", len(local.Argv[4:])))
 
-	ci, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(map[string]string{"CI": "true"}))
+	ci, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(t, map[string]string{"CI": "true"}))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.HasLen(ci.Argv[4:], 10))
 
 	// The env var beats the config key.
 	cfg := config.Config{FuzzBudget: time.Hour, HasFuzzBudget: true}
-	all, err := rotateFuzz(g, cfg, t.TempDir(), 0, mkenv(nil))
+	all, err := rotateFuzz(g, cfg, t.TempDir(), 0, mkenv(t, nil))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.HasLen(all.Argv[4:], 10))
-	few, err := rotateFuzz(g, cfg, t.TempDir(), 0, mkenv(map[string]string{"GATE_FUZZ_BUDGET": "1s"}))
+	few, err := rotateFuzz(g, cfg, t.TempDir(), 0, mkenv(t, map[string]string{"GATE_FUZZ_BUDGET": "1s"}))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.IsTrue(len(few.Argv[4:]) < 10))
 
-	_, err = rotateFuzz(g, cfg, t.TempDir(), 0, mkenv(map[string]string{"GATE_FUZZ_BUDGET": "soon"}))
+	_, err = rotateFuzz(g, cfg, t.TempDir(), 0, mkenv(t, map[string]string{"GATE_FUZZ_BUDGET": "soon"}))
 	qt.Check(t, qt.ErrorMatches(err, `GATE_FUZZ_BUDGET .*`))
 
 	// A CI step that is only named fuzz has no target list to rotate.
 	script := detect.Gate{Name: "fuzz", Argv: []string{"npm", "run", "fuzz"}, Source: "ci: .github/workflows/ci.yml"}
-	same, err := rotateFuzz(script, cfg, t.TempDir(), 2, mkenv(nil))
+	same, err := rotateFuzz(script, cfg, t.TempDir(), 2, mkenv(t, nil))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.DeepEquals(same, script))
 }
@@ -57,29 +46,18 @@ func TestRotateFuzzFuzzesEveryTargetInCIAndAFitLocally(t *testing.T) {
 func TestRotateFuzzTimeoutScalesWithTheTargetsRun(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	argv := []string{"sh", "-c", "x", "sh"}
-	for _, n := range []string{"A", "B", "C", "D", "E", "F", "G", "H", "I"} {
-		argv = append(argv, "./p"+n+":Fuzz"+n)
-	}
-	g := detect.Gate{Name: "fuzz", Argv: argv, Source: "convention: go (Fuzz targets)"}
-	mkenv := func(m map[string]string) env.Env {
-		e := testEnv(t)
-		for k, v := range m {
-			e = append(e, k+"="+v)
-		}
-		return e
-	}
+	g := fuzzTargets(9)
 
 	// Nine packages over four lanes is three waves of 2s + 60s.
-	ci, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(map[string]string{"CI": "true"}))
+	ci, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(t, map[string]string{"CI": "true"}))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(ci.Timeout, 3*(62*time.Second)))
 
 	// Locally only the targets that fit the budget count.
-	local, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(nil))
+	local, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(t, nil))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(local.Timeout, detect.FuzzTimeout(local.Argv[4:], 2*time.Second, defaultTimeout)))
-	all, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(map[string]string{"GATE_FUZZ_BUDGET": "0"}))
+	all, err := rotateFuzz(g, config.Config{}, t.TempDir(), 0, mkenv(t, map[string]string{"GATE_FUZZ_BUDGET": "0"}))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(all.Timeout, 3*(62*time.Second)))
 
@@ -112,4 +90,24 @@ func TestFuzzRotationLowersParallelUnderAJobsCap(t *testing.T) {
 	got, err = rotateFuzz(g, config.Config{}, t.TempDir(), 0, nil)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(got.Env["GATE_FUZZ_PARALLEL"], ""))
+}
+
+// fuzzTargets is the convention fuzz gate over n packages of one target each.
+func fuzzTargets(n int) detect.Gate {
+	argv := []string{"sh", "-c", "x", "sh"}
+	for i := range n {
+		name := string(rune('A' + i))
+		argv = append(argv, "./p"+name+":Fuzz"+name)
+	}
+	return detect.Gate{Name: "fuzz", Argv: argv, Source: "convention: go (Fuzz targets)"}
+}
+
+// mkenv is the test's environment plus m.
+func mkenv(t *testing.T, m map[string]string) env.Env {
+	t.Helper()
+	e := testEnv(t)
+	for k, v := range m {
+		e = append(e, k+"="+v)
+	}
+	return e
 }

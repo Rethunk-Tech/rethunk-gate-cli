@@ -82,9 +82,7 @@ func TestATimedOutStepsTempDirIsRemovedToo(t *testing.T) {
 	dir := strings.TrimSpace(output)
 	qt.Assert(t, qt.Not(qt.Equals(dir, "")), qt.Commentf("log = %q", output))
 	qt.Check(t, qt.IsFalse(exists(dir)), qt.Commentf("the timed-out step's temp dir survived: %q", dir))
-	entries, err := os.ReadDir(base)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.HasLen(entries, 0), qt.Commentf("left in %s: %v", base, entries))
+	checkEmptyDir(t, base)
 }
 
 // The same when gate itself is signalled, which is the other way a run ends
@@ -267,9 +265,7 @@ func TestSweepAndRunEndRemoveReadOnlyTrees(t *testing.T) {
 	setenv(t, "TMPDIR", t.TempDir())
 	_, stderr, code := runGateTest(t, "--log", tempLog(t), "sh", "-c", `mkdir -p "$TMPDIR/ro" && touch "$TMPDIR/ro/f" && chmod 555 "$TMPDIR/ro"`)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	entries, err := os.ReadDir(base)
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.HasLen(entries, 0), qt.Commentf("left in %s: %v", base, entries))
+	checkEmptyDir(t, base)
 }
 
 // Only the names the Go tool makes (go-build and digits) are its work dirs; a
@@ -307,4 +303,11 @@ func TestSweepKeepsRecentGoBuildAndPidlessRunDirs(t *testing.T) {
 	qt.Check(t, qt.IsTrue(exists(recentBuild)))
 	qt.Check(t, qt.IsTrue(exists(pidless)))
 	qt.Check(t, qt.IsTrue(exists(named)))
+}
+
+func checkEmptyDir(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.HasLen(entries, 0), qt.Commentf("left in %s: %v", dir, entries))
 }

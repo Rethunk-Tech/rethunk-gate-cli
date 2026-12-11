@@ -186,6 +186,26 @@ func runGateTest(t *testing.T, args ...string) (stdout, stderr string, code Code
 	return out.String(), errBuf.String(), code
 }
 
+// startRun runs gate in the background and returns what stops it, its exit
+// code, and its two streams, which are safe to read once the code arrives.
+func startRun(t *testing.T, args ...string) (cancel context.CancelFunc, done <-chan Code, stdout, stderr *bytes.Buffer) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(testCtx(t))
+	t.Cleanup(cancel)
+	stdout, stderr = &bytes.Buffer{}, &bytes.Buffer{}
+	codes := make(chan Code, 1)
+	go func() { codes <- Run(ctx, "v0.0.0-test", args, stdout, stderr) }()
+	return cancel, codes, stdout, stderr
+}
+
+// checkMode reports a file or directory whose permission bits are not want.
+func checkMode(t *testing.T, path string, want os.FileMode) {
+	t.Helper()
+	info, err := os.Stat(path)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(info.Mode().Perm(), want), qt.Commentf("mode of %s", path))
+}
+
 func tempLog(t *testing.T) string {
 	t.Helper()
 	return filepath.Join(t.TempDir(), "gate.log")
@@ -1284,20 +1304,12 @@ func TestAnInterruptedGateIsStoppedNotFailedAndKeepsItsLog(t *testing.T) {
 	started := filepath.Join(dir, "child-started")
 	log := tempLog(t)
 
-	ctx, cancel := context.WithCancel(testCtx(t))
 	// The background child's pid is the proof: asserting on a file it writes
 	// after a sleep races the cancel under load.
 	script := "echo before-the-interrupt; sleep 30 & echo $! > " + started + ".tmp && mv " +
 		started + ".tmp " + started + "; wait"
 
-	var out, errBuf bytes.Buffer
-	done := make(chan Code, 1)
-	go func() {
-		done <- Run(ctx, "v0.0.0-test", []string{
-			"--timeout", "0", "--log", log,
-			"sh", "-c", script,
-		}, &out, &errBuf)
-	}()
+	cancel, done, _, errBuf := startRun(t, "--timeout", "0", "--log", log, "sh", "-c", script)
 
 	waitFor(t, started)
 	cancel()
@@ -1339,13 +1351,7 @@ func TestGatesNotStartedWhenInterruptedSayTheRunWasInterrupted(t *testing.T) {
 	t.Parallel()
 
 	root := gateProject(t, "sleep 10", "true")
-	ctx, cancel := context.WithCancel(testCtx(t))
-	var out, errBuf bytes.Buffer
-	done := make(chan Code, 1)
-	go func() {
-		done <- Run(ctx, "v0.0.0-test",
-			[]string{"-C", root, "--serial", "--timeout", "0"}, &out, &errBuf)
-	}()
+	cancel, done, _, errBuf := startRun(t, "-C", root, "--serial", "--timeout", "0")
 
 	time.Sleep(40 * time.Millisecond)
 	cancel()
@@ -1536,23 +1542,11 @@ func TestLogsArePrivate(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
 
 	gateDir := logDir(testEnv(t))
-	info, err := os.Stat(gateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o700 {
-		t.Errorf("log directory mode = %o, want 700", perm)
-	}
+	checkMode(t, gateDir, 0o700)
 
 	fields := strings.Fields(strings.TrimSpace(stdout))
 	logPath := fields[len(fields)-1]
-	logInfo, err := os.Stat(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := logInfo.Mode().Perm(); perm != 0o600 {
-		t.Errorf("log mode = %o, want 600", perm)
-	}
+	checkMode(t, logPath, 0o600)
 }
 
 // MkdirAll leaves an existing directory's mode alone, so a looser one has to
@@ -1567,13 +1561,7 @@ func TestExistingLooseLogDirectoryIsTightened(t *testing.T) {
 	_, stderr, code := runGateTest(t, "true")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
 
-	info, err := os.Stat(gateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o700 {
-		t.Errorf("pre-existing log directory left at %o, want 700", perm)
-	}
+	checkMode(t, gateDir, 0o700)
 }
 
 // gate's own log directory is created on use, however deep it sits.
@@ -2276,12 +2264,7 @@ func TestNDJSONNamesInterruptedCancelledNotFoundAndTimedOut(t *testing.T) {
 	// A user stop reads "interrupted", never "cancelled".
 	marker := filepath.Join(t.TempDir(), "started")
 	solo := project(t, "", "[gates.g]\nrun = \"touch "+marker+"; sleep 30\"\n", false)
-	ctx, cancel := context.WithCancel(testCtx(t))
-	var out, errBuf bytes.Buffer
-	done := make(chan Code, 1)
-	go func() {
-		done <- Run(ctx, "v0.0.0-test", []string{"-C", solo, "--ndjson", "--timeout", "0"}, &out, &errBuf)
-	}()
+	cancel, done, out, _ := startRun(t, "-C", solo, "--ndjson", "--timeout", "0")
 	waitFor(t, marker)
 	cancel()
 	<-done
