@@ -22,19 +22,6 @@ jobs:
       actions: write # setup-go deletes the cache entry it superseded
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Makefile targets, not restated argv: local `gate` runs these too,
-          # and `make build` stamps main.version. ubuntu-latest ships gcc,
-          # which the race detector's cgo needs.
-          # -parallel defaults to GOMAXPROCS (4 here), and most app tests
-          # wait on child processes, not CPU.
-          - name: test
-            run: GOFLAGS=-parallel=16 make test
-          - name: build
-            run: make build
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,8 +32,17 @@ jobs:
           # The lint and windows jobs already run both.
           run-govulncheck: "false"
           run-windows-compile: "false"
-      - name: ${{ matrix.name }}
-        run: ${{ matrix.run }}
+      # Makefile targets, not restated argv: local `gate` runs these too, and
+      # `make build` stamps main.version. ubuntu-latest ships gcc, which the
+      # race detector's cgo needs.
+      - name: build
+        run: make build
+      # !cancelled so a failed build still runs the tests. -parallel defaults
+      # to GOMAXPROCS (4 here), and most app tests wait on child processes,
+      # not CPU.
+      - name: test
+        if: ${{ !cancelled() }}
+        run: GOFLAGS=-parallel=16 make test
 
   lint:
     permissions:
