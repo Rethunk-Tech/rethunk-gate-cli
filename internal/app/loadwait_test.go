@@ -2,10 +2,12 @@ package app
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
 
@@ -157,6 +159,45 @@ func TestPoll1ReturnsHowLongItWaited(t *testing.T) {
 	qt.Check(t, qt.IsTrue(w.waitedFor() >= 10*time.Millisecond))
 	var nilWaiter *loadWaiter
 	qt.Check(t, qt.Equals(nilWaiter.waitedFor(), time.Duration(0)))
+}
+
+// editOnWait is a stderr that edits the tree when gate reports its load wait
+// over, which is before any gate has started.
+type editOnWait struct {
+	t      *testing.T
+	root   string
+	edited bool
+}
+
+func (w *editOnWait) Write(p []byte) (int, error) {
+	if !w.edited && bytes.Contains(p, []byte("gate: waited ")) {
+		w.edited = true
+		testutil.Write(w.t, w.root, "edited.txt", "x")
+	}
+	return len(p), nil
+}
+
+// The gates run on the tree as the load wait left it, so that is the tree the
+// record names.
+func TestAnEditDuringTheLoadWaitIsPartOfThePass(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	setenv(t, loadWaitOffEnv, "")
+	setenv(t, loadMaxEnv, "0.000001")
+	setenv(t, loadBoundEnv, "1s")
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n")
+	committedRepo(t, root)
+
+	stderr := &editOnWait{t: t, root: root}
+	code := Run(testCtx(t), "v0.0.0-test", []string{"-C", root}, io.Discard, stderr)
+	qt.Assert(t, qt.Equals(code, Success))
+	if !stderr.edited {
+		t.Skip("no load average to wait on here")
+	}
+
+	_, errs, code := runGateTest(t, "-C", root, "record")
+	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", errs))
 }
 
 func TestWaitedNote(t *testing.T) {

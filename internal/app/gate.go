@@ -631,6 +631,10 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 		tree                  stored.State
 		fingerprint, portable string
 	}
+	// The load wait comes first: an edit made while the run sat waiting is
+	// part of what the gates run on, so the record must name it.
+	loads := newLoadWaiter(opts, stderr)
+	loads.wait(ctx)
 	if opts.root != "" {
 		at := opts
 		before.Go(func() { start.tree = readTreeWithID(ctx, at.root) })
@@ -639,7 +643,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	before.Wait()
 	_, _ = stderr.Write(sweepLine.Bytes())
 	announceMemoryCap(stderr, opts)
-	sc := groupRun{userStopped: func() bool { return ctx.Err() != nil }, loads: newLoadWaiter(opts, stderr), opts: opts, results: results, stream: stream, needed: resolveNeeds(opts.gates), done: make([]chan struct{}, len(opts.gates))}
+	sc := groupRun{userStopped: func() bool { return ctx.Err() != nil }, loads: loads, opts: opts, results: results, stream: stream, needed: resolveNeeds(opts.gates), done: make([]chan struct{}, len(opts.gates))}
 	for i := range sc.done {
 		sc.done[i] = make(chan struct{})
 	}
