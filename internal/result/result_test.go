@@ -898,3 +898,25 @@ func TestReadTreeFlaggedGitlinkSymlinkToTop(t *testing.T) {
 
 	readTreeOK(t, repo)
 }
+
+// A same-size edit whose stat still matches the index entry is caught only by
+// git's racy-clean check, which compares entries against the index file's own
+// mtime: the scratch copy must keep it.
+func TestTreeIDDirtySeesARacilyCleanEdit(t *testing.T) {
+	t.Parallel()
+	repo, git := committedFixture(t, map[string]string{"edit": "a\n"})
+	git("config", "core.trustctime", "false")
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	path := filepath.Join(repo, "edit")
+	qt.Assert(t, qt.IsNil(os.Chtimes(path, at, at)))
+	git("update-index", "--refresh")
+	testutil.Write(t, repo, "edit", "b\n")
+	qt.Assert(t, qt.IsNil(os.Chtimes(path, at, at)))
+	index := filepath.Join(repo, ".git", "index")
+	qt.Assert(t, qt.IsNil(os.Chtimes(index, at, at)))
+
+	dirty := TreeID(t.Context(), repo, true)
+	git("add", "-A")
+	git("commit", "--quiet", "-m", "second")
+	qt.Check(t, qt.Equals(dirty, git("rev-parse", "HEAD^{tree}")))
+}

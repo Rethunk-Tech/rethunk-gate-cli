@@ -91,6 +91,11 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 		if os.WriteFile(tmp, data, 0o600) != nil { //nolint:gosec // a fresh private temp dir
 			return ""
 		}
+		// git judges a racily clean entry against the index file's mtime; a
+		// fresh one would pass a same-size edit as unchanged.
+		if info, err := os.Stat(index); err != nil || os.Chtimes(tmp, info.ModTime(), info.ModTime()) != nil {
+			return ""
+		}
 	}
 	add := []string{"-c", "core.autocrlf=false"}
 	drivers, _ := git(nil, "config", "--name-only", "--get-regexp", `^filter\..*\.(clean|process|required)$`)
