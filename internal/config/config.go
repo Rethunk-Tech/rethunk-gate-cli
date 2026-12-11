@@ -159,6 +159,8 @@ type Config struct {
 	// want gated: patterns for the name of a nested or CI-run gate (its
 	// directory), layered user file first. See Excluded.
 	Exclude []string
+	// excludeFrom is the file each Exclude entry came from, index for index.
+	excludeFrom []string
 
 	// TrustedOrgs replaces DefaultTrustedOrgs when HasTrustedOrgs: the
 	// GitHub orgs and Azure DevOps namespaces whose repos a bare run may
@@ -408,7 +410,11 @@ func (c *Config) merge(path string, data []byte) error {
 	// Collected rather than returned at the first one, so a file with two bad
 	// durations is fixed in one pass -- the same reason unknown keys are
 	// reported all at once.
+	before := len(c.Exclude)
 	unusable := c.mergeSettings(f)
+	for range c.Exclude[before:] {
+		c.excludeFrom = append(c.excludeFrom, path)
+	}
 
 	for name, g := range f.Gates {
 		merged, problems := mergeGate(name, c.Gates[name], g, path)
@@ -604,18 +610,26 @@ func mergeEnv(gate string, dst, src map[string]string) (unusable []string) {
 // segment, with path.Match's wildcards, so `python-app-broken` and
 // `.github/test-fixtures/*-broken` both name it.
 func (c *Config) Excluded(name string) bool {
+	return c.ExcludedBy(name) != ""
+}
+
+// ExcludedBy names the config file whose detect.exclude entry leaves name
+// out, or "" when none does.
+func (c *Config) ExcludedBy(name string) string {
 	// A nested project's vulnerability scan is its own gate, named
 	// <dir>-vuln, and goes with the directory.
-	if dir, ok := strings.CutSuffix(name, "-vuln"); ok && c.Excluded(dir) {
-		return true
+	if dir, ok := strings.CutSuffix(name, "-vuln"); ok {
+		if by := c.ExcludedBy(dir); by != "" {
+			return by
+		}
 	}
-	for _, pattern := range c.Exclude {
+	for i, pattern := range c.Exclude {
 		if ok, _ := pathpkg.Match(pattern, name); ok {
-			return true
+			return c.excludeFrom[i]
 		}
 		if ok, _ := pathpkg.Match(pattern, pathpkg.Base(name)); ok {
-			return true
+			return c.excludeFrom[i]
 		}
 	}
-	return false
+	return ""
 }

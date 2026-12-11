@@ -1301,6 +1301,15 @@ func missingRoles(roles []string, gates []gateSpec) []string {
 	return missing
 }
 
+// excludeFile names a config file in a note: the project file by its bare
+// name, the user file by its path.
+func excludeFile(path string) string {
+	if filepath.Base(path) == config.ProjectFile {
+		return config.ProjectFile
+	}
+	return path
+}
+
 func appendNote(notes []string, note string) []string {
 	if note == "" || slices.Contains(notes, note) {
 		return notes
@@ -1316,14 +1325,15 @@ func appendNote(notes []string, note string) []string {
 func leftOutNote(cfg config.Config, root string, g detect.Gate) (detect.Gate, string, bool) {
 	// Directory-named gates, and the canon role: everything else is a
 	// role, turned off by configuring it rather than by detect.exclude.
-	if cfg.Excluded(g.Name) && (g.Dir != "" || g.Name == "canon") {
+	if by := cfg.ExcludedBy(g.Name); by != "" && (g.Dir != "" || g.Name == "canon") {
+		file := "detect.exclude in " + excludeFile(by)
 		switch {
 		case g.Dir == "":
-			return g, "canon, but detect.exclude in .gate.toml leaves it out", true
+			return g, "canon, but " + file + " leaves it out", true
 		case strings.HasPrefix(g.Source, "CI working-directory "):
-			return g, "CI runs " + strings.TrimSuffix(g.Name, "-vuln") + "/, but detect.exclude in .gate.toml leaves it out", true
+			return g, "CI runs " + strings.TrimSuffix(g.Name, "-vuln") + "/, but " + file + " leaves it out", true
 		case strings.HasPrefix(g.Source, "nested project "):
-			return g, "nested project " + strings.TrimSuffix(g.Name, "-vuln") + "/, but detect.exclude in .gate.toml leaves it out", true
+			return g, "nested project " + strings.TrimSuffix(g.Name, "-vuln") + "/, but " + file + " leaves it out", true
 		}
 		return g, "", true
 	}
