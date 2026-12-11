@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"bufio"
 	"strings"
 	"testing"
 
@@ -39,11 +40,18 @@ func TestCIGapsIgnoresWhatAGateRuns(t *testing.T) {
 // reports, and losing it silently is a clean bill of health nobody checked.
 func TestCIGapsReadsPastAVeryLongWorkflowLine(t *testing.T) {
 	t.Parallel()
-	long := strings.Repeat("x", 2<<20)
+	long := strings.Repeat("x", bufio.MaxScanTokenSize+1)
 	workflow := "jobs:\n  scan:\n    steps:\n      - run: echo " + long + "\n      - run: osv-scanner --lockfile=bun.lock\n"
 	got := gaps(t, workflow)
 	qt.Assert(t, qt.HasLen(got, 1), qt.Commentf("the scan stopped at the long line: %q", got))
 	qt.Check(t, qt.StringContains(got[0], "no gate runs osv-scanner"))
+}
+
+// A sibling key after a `- run: |` block ends the block: its text is not shell.
+func TestCIRunBlockEndsAtASiblingKey(t *testing.T) {
+	t.Parallel()
+	got := gaps(t, "jobs:\n  scan:\n    steps:\n      - run: |\n          echo hi\n        name: osv-scanner --lockfile=bun.lock\n")
+	qt.Check(t, qt.HasLen(got, 0), qt.Commentf("got %q", got))
 }
 
 // The gravewell shape: CI vets and race-tests Go, the gates run neither.

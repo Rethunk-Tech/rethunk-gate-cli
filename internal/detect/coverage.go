@@ -141,7 +141,9 @@ func eachCIRunLine(ctx context.Context, root string, visit func(file string, num
 				}
 				continue
 			}
-			keyIndent := len(m[1])
+			// The key's own column: a `- run:` item's siblings sit at the
+			// key, not at the dash.
+			keyIndent := len(lines[i]) - len(strings.TrimLeft(lines[i], " \t-"))
 			body := stripComment(strings.TrimSpace(m[2]))
 			dead := stepNeverRuns(ctx, root, lines, i)
 			visit := visit
