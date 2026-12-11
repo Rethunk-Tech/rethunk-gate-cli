@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // Env is a KEY=VALUE list, the shape os.Environ and exec.Cmd.Env use.
@@ -100,17 +101,40 @@ func (e Env) TempDir() string {
 	return fallbackTempDir()
 }
 
+// lookCache remembers hits only, keyed by the PATH they were found on, so a
+// tool installed mid-run is still found and tests with different PATHs never
+// share an answer. A hit is re-stat-ed once, which is cheaper than the walk.
+var (
+	lookMu    sync.Mutex
+	lookCache = map[lookKey]string{}
+)
+
+type lookKey struct{ path, name string }
+
 // LookPath is exec.LookPath against e's PATH. A name with a separator is
 // checked as given; a relative PATH entry is skipped, as exec refuses it.
 func (e Env) LookPath(name string) (string, error) {
 	if strings.ContainsRune(name, filepath.Separator) {
 		return exec.LookPath(name)
 	}
-	for _, dir := range filepath.SplitList(e.Getenv("PATH")) {
+	pathVar := e.Getenv("PATH")
+	key := lookKey{pathVar, name}
+	lookMu.Lock()
+	cached, ok := lookCache[key]
+	lookMu.Unlock()
+	if ok {
+		if hit, err := exec.LookPath(cached); err == nil {
+			return hit, nil
+		}
+	}
+	for _, dir := range filepath.SplitList(pathVar) {
 		if !filepath.IsAbs(dir) {
 			continue
 		}
 		if path, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+			lookMu.Lock()
+			lookCache[key] = path
+			lookMu.Unlock()
 			return path, nil
 		}
 	}
