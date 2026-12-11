@@ -50,17 +50,15 @@ func judgeSetupGo(t *testing.T, ref string) []Finding {
 	return runDoctor(t, dir)
 }
 
-// isolatePath empties PATH so a check that depends on a tool being installed
-// is decided by the fixture rather than by whatever this machine happens to
-// have. Without it the govulncheck case passes or fails depending on the
-// developer's setup.
-func isolatePath(t *testing.T) {
-	t.Helper()
-	t.Setenv("PATH", t.TempDir())
+// goRace returns what the race check reports for the project at dir.
+func goRace(dir string, proj detect.Project) []Finding {
+	var findings []Finding
+	checkGoRace(dir, proj, config.Config{}, func(f Finding) { findings = append(findings, f) })
+	return findings
 }
 
 func TestGoModuleWithoutGovulncheckIsReported(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 
@@ -75,7 +73,7 @@ func TestGoModuleWithoutGovulncheckIsReported(t *testing.T) {
 }
 
 func TestGoTestWithoutRaceIsReported(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, dir, "Makefile", "# go test -race ./... is what CI wants\ntest:\n\tgo test ./...\n")
@@ -108,8 +106,7 @@ func TestConventionRaceDoesNotStandInForAGateFile(t *testing.T) {
 			dir := t.TempDir()
 			testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 			testutil.Write(t, dir, "Makefile", tc.makefile)
-			var findings []Finding
-			checkGoRace(dir, proj, config.Config{}, func(f Finding) { findings = append(findings, f) })
+			findings := goRace(dir, proj)
 			qt.Check(t, qt.Equals(reported(findings, "go-test-no-race"), tc.want),
 				qt.Commentf("findings = %v", checkNames(findings)))
 		})
@@ -128,7 +125,7 @@ func TestGoTestWithRaceIsSilent(t *testing.T) {
 		"convention gate": func(*testing.T, string) {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			isolatePath(t)
+			testutil.IsolatePath(t)
 			dir := t.TempDir()
 			testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 			plant(t, dir)
@@ -141,7 +138,7 @@ func TestGoTestWithRaceIsSilent(t *testing.T) {
 
 // The guarantee doctor rests on: it advises, it does not act.
 func TestDoctorLeavesTheRepositoryByteIdentical(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, dir, "package.json", `{"scripts":{"lint":"eslint ."}}`)
@@ -159,7 +156,7 @@ func TestDoctorLeavesTheRepositoryByteIdentical(t *testing.T) {
 // workflow that omits it while CI enables it is not a gap, and flagging it
 // would be the noise that teaches people to skip the output.
 func TestGovulncheckIsJudgedAcrossAllWorkflows(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, dir, ".github/workflows/ci.yml",
@@ -172,7 +169,7 @@ func TestGovulncheckIsJudgedAcrossAllWorkflows(t *testing.T) {
 }
 
 func TestPythonRustBunAuditGaps(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	none := t.TempDir()
 	testutil.Write(t, none, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, none, "package.json", `{"name":"demo"}`)
@@ -222,7 +219,7 @@ func TestPythonRustBunAuditGaps(t *testing.T) {
 }
 
 func TestCIAuditInputsArePerActionAndRepoWide(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "pyproject.toml", "[project]\nname = \"demo\"\nversion = \"0\"\n")
 	testutil.Write(t, dir, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.0.0\"\nedition = \"2021\"\n")
@@ -256,7 +253,7 @@ func TestCIAuditInputsArePerActionAndRepoWide(t *testing.T) {
 }
 
 func TestWorkflowGapsAreReported(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.BunWorkflow(t, dir)
 
@@ -275,7 +272,7 @@ func TestWorkflowGapsAreReported(t *testing.T) {
 // A release matrix feeding one downstream job runs on tags, where branch
 // protection never looks, so it needs no aggregating job.
 func TestFinalGateIsOnlyAskedOfPullRequestWorkflows(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	matrix := "jobs:\n  build:\n    strategy:\n      matrix:\n        os: [a, b]\n    steps: []\n  release:\n    needs: build\n    steps: []\n"
 	for trigger, want := range map[string]bool{
 		"on:\n  push:\n    tags: ['v*']\n": false,
@@ -294,7 +291,7 @@ func TestFinalGateIsOnlyAskedOfPullRequestWorkflows(t *testing.T) {
 // directory must reach the same verdict as the repository root rather than
 // reading the missing directory as health.
 func TestWorkflowGapsAreJudgedFromTheRepositoryRoot(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	repo := t.TempDir()
 	testutil.Write(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
 	testutil.BunWorkflow(t, repo)
@@ -326,7 +323,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestUnresolvedTargetIsTheNewestTagTheRepositoryPins(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	SetKnownGood("", "")
 	t.Cleanup(func() { SetKnownGood(testKnownGood, "") })
 
@@ -344,7 +341,7 @@ func TestUnresolvedTargetIsTheNewestTagTheRepositoryPins(t *testing.T) {
 }
 
 func TestStaleActionRefIsReportedButNewerIsNot(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 
 	older := t.TempDir()
 	testutil.Write(t, older, "package.json", `{"name":"demo"}`)
@@ -374,7 +371,7 @@ func TestStaleActionRefIsReportedButNewerIsNot(t *testing.T) {
 // has to still parse as a tag, and the finding has to name the pin rather
 // than the sentence beside it.
 func TestActionRefStopsAtATrailingComment(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
 	testutil.Write(t, dir, ".github/workflows/ci.yml",
@@ -392,7 +389,7 @@ func TestActionRefStopsAtATrailingComment(t *testing.T) {
 // -- so staleness is judged from that hint. A sha with no hint says nothing
 // about its own age and is left alone.
 func TestShaPinnedRefIsJudgedByItsVersionComment(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 
 	const sha = "e04e0afa3e00c59e33030fdbc7df29c15000357b"
 	judge := func(ref string) []Finding { return judgeSetupGo(t, ref) }
@@ -418,7 +415,7 @@ func TestShaPinnedRefIsJudgedByItsVersionComment(t *testing.T) {
 // Stragglers get flagged, leaders do not -- the direction comes from what the
 // fleet actually runs, so a project already on the newer tool is not nagged.
 func TestSupersededToolingFlagsOnlyTheStraggler(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 
 	straggler := t.TempDir()
 	testutil.Write(t, straggler, "package.json", `{"scripts":{"lint":"eslint ."}}`)
@@ -435,7 +432,7 @@ func TestSupersededToolingFlagsOnlyTheStraggler(t *testing.T) {
 // repository with no CI produced no findings while one with imperfect CI
 // produced several -- absence reading as health.
 func TestARepositoryWithNoCIIsReported(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 
 	repo := t.TempDir()
 	testutil.Write(t, repo, "go.mod", "module demo\n\ngo 1.26\n")
@@ -498,7 +495,7 @@ func TestARepositoryWithNoCIIsReported(t *testing.T) {
 // is judged by the same version comment a full one is. Requiring 40 characters
 // would throw the hint away and leave the pin silently unjudged.
 func TestAbbreviatedShaPinIsJudgedByItsVersionComment(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 
 	judge := func(ref string) []Finding { return judgeSetupGo(t, ref) }
 
@@ -524,7 +521,7 @@ func TestAbbreviatedShaPinIsJudgedByItsVersionComment(t *testing.T) {
 // about the package and a finding about the repository's workflows can be
 // read side by side from a workspace member.
 func TestFindingsShareOneBase(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	repo := t.TempDir()
 	testutil.Write(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
 	testutil.Write(t, repo, "package.json", `{"name":"root"}`)
@@ -582,7 +579,7 @@ func nextProject(t *testing.T, extra string) string {
 }
 
 func TestNextBuildAndTypecheckRaceIsReported(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	findings, err := Run(t.Context(), nextProject(t, ""))
 	qt.Assert(t, qt.IsNil(err))
 	f, ok := findingNamed(findings, "next-build-typecheck-race")
@@ -595,7 +592,7 @@ func TestNextBuildAndTypecheckRaceIsReported(t *testing.T) {
 // states one, repeating the advice is noise -- and noise is how a report stops
 // being read.
 func TestNextRaceIsSilentOnceTheOrderIsDeclared(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := nextProject(t, "[gates.build]\nserial = true\n\n[gates.typecheck]\nserial = true\n")
 	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "next-build-typecheck-race")),
@@ -605,7 +602,7 @@ func TestNextRaceIsSilentOnceTheOrderIsDeclared(t *testing.T) {
 // next-themes, nextra and eslint-config-next are dependencies of projects that
 // are not Next projects, so the check reads the quoted key rather than the word.
 func TestNextRaceIgnoresADependencyMerelyNamedLikeNext(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	testutil.Write(t, dir, "package.json",
@@ -619,7 +616,7 @@ func TestNextRaceIgnoresADependencyMerelyNamedLikeNext(t *testing.T) {
 // run in CI. Reading detection alone called three repositories in this fleet
 // asset repositories with nothing to check.
 func TestNoCIReadsConfiguredGatesToo(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	// A repository, with nothing detection can turn into a gate.
@@ -634,7 +631,7 @@ func TestNoCIReadsConfiguredGatesToo(t *testing.T) {
 // A repository with nothing to run is a document or asset repository, and
 // telling it to add a workflow would be advice with no content.
 func TestNoCIStaysSilentWithNothingToRun(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	testutil.Write(t, dir, ".git/HEAD", "ref: refs/heads/main\n")
@@ -651,7 +648,7 @@ func TestNoCIStaysSilentWithNothingToRun(t *testing.T) {
 // would: `bun run <script>` executes the string, so the check fires there
 // too, under the same name because the fix is the same splice.
 func TestNpxInPackageScriptsIsReported(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "bun.lock", "")
 	testutil.Write(t, dir, "package.json", `{"scripts":{"typecheck":"npx tsc --noEmit"}}`)
@@ -666,7 +663,7 @@ func TestNpxInPackageScriptsIsReported(t *testing.T) {
 // Precision in both directions: prose mentioning npx is not an invocation,
 // and an npx outside a bun workspace is not this check's business.
 func TestNpxInPackageScriptsFiresOnlyOnInvocations(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 
 	prose := t.TempDir()
 	testutil.Write(t, prose, "bun.lock", "")
@@ -813,7 +810,7 @@ func TestCIInputGapsNeedAProjectToAct(t *testing.T) {
 	}, "\n") + "\n"
 	checks := []string{"ci-python-audit-off", "ci-bun-audit-off", "ci-govulncheck-off", "ci-clippy-off"}
 
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	bare := t.TempDir()
 	testutil.Write(t, bare, ".github/workflows/release.yml", workflow)
 	findings := runDoctor(t, bare)
@@ -859,7 +856,7 @@ func TestDependabotNpmInBun(t *testing.T) {
 // A .gate.toml that declares only other roles leaves the convention
 // `go test -race` and a vuln gate of its own in force: neither warns.
 func TestGateTomlDeclaringOtherRolesDoesNotHideConventionGates(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, dir, ".gate.toml", "[gates.vuln]\nrun = \"govulncheck ./...\"\n")
@@ -871,7 +868,7 @@ func TestGateTomlDeclaringOtherRolesDoesNotHideConventionGates(t *testing.T) {
 
 // The shared repo moves its bare major tag, so a pin to it floats like main.
 func TestBareMajorTagIsAFloatingRef(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
 	testutil.Write(t, dir, ".github/workflows/ci.yml",
@@ -885,7 +882,7 @@ func TestBareMajorTagIsAFloatingRef(t *testing.T) {
 // rewrites them all at once, so one finding each would report all but the
 // first as not found.
 func TestStaleRefIsOneFindingPerFileAndRef(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.BunWorkflow(t, dir)
 	path := filepath.Join(dir, ".github/workflows/ci.yml")
@@ -912,7 +909,7 @@ func TestStaleRefIsOneFindingPerFileAndRef(t *testing.T) {
 // A yarn or pnpm project needs corepack's shims even beside setup-bun, and a
 // corepack step in one job says nothing about bun in another.
 func TestCorepackBesideSetupBunIsFlaggedOnlyForBunProjects(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	bun := t.TempDir()
 	testutil.BunWorkflow(t, bun)
 	findings := runDoctor(t, bun)
@@ -933,7 +930,7 @@ func TestCorepackBesideSetupBunIsFlaggedOnlyForBunProjects(t *testing.T) {
 // really missing the finding points at the workflow that gates changes, not the
 // scheduled one that sorts first.
 func TestClippyOffCountsADirectStepAndPrefersTheGatingWorkflow(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.BunWorkflow(t, dir)
 	testutil.Write(t, dir, "Cargo.toml", "[package]\nname = \"demo\"\n")
@@ -957,7 +954,7 @@ func TestClippyOffCountsADirectStepAndPrefersTheGatingWorkflow(t *testing.T) {
 
 // A workflows directory holding no YAML runs nothing, so it is no CI.
 func TestAWorkflowsDirectoryWithoutYAMLIsNoCI(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 
 	repo := t.TempDir()
 	testutil.Write(t, repo, "go.mod", "module demo\n\ngo 1.26\n")
@@ -977,7 +974,7 @@ func TestRunGateStepCountsAsRunningEveryCommand(t *testing.T) {
 }
 
 func TestMatrixPullRequestWorkflowWithAnAggregatingJobHasNoFinalGateFinding(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, ".github/workflows/w.yml",
 		"on:\n  pull_request:\njobs:\n  build:\n    strategy:\n      matrix:\n        os: [a, b]\n    steps: []\n  done:\n    if: always()\n    needs: build\n    steps: []\n")
@@ -992,8 +989,7 @@ func TestGoRaceInTheRepoRootMakefileClearsAModuleInASubdirectory(t *testing.T) {
 	mod := filepath.Join(repo, "svc")
 	testutil.Write(t, mod, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, mod, "Makefile", "build:\n\tgo build ./...\n")
-	var findings []Finding
-	checkGoRace(mod, detect.Project{}, config.Config{}, func(f Finding) { findings = append(findings, f) })
+	findings := goRace(mod, detect.Project{})
 	qt.Check(t, qt.IsFalse(reported(findings, "go-test-no-race")), qt.Commentf("%v", checkNames(findings)))
 }
 
@@ -1011,8 +1007,7 @@ func TestNestedModuleIgnoresRepoRootGatesThatNeverNameIt(t *testing.T) {
 			testutil.Write(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
 			testutil.Write(t, repo, "Makefile", tc.makefile)
 			testutil.Write(t, repo, "tools/x/go.mod", "module x\n\ngo 1.26\n")
-			var findings []Finding
-			checkGoRace(filepath.Join(repo, "tools", "x"), detect.Project{}, config.Config{}, func(f Finding) { findings = append(findings, f) })
+			findings := goRace(filepath.Join(repo, "tools", "x"), detect.Project{})
 			qt.Check(t, qt.Equals(reported(findings, "go-test-no-race"), tc.want),
 				qt.Commentf("findings = %v", checkNames(findings)))
 		})
@@ -1021,7 +1016,7 @@ func TestNestedModuleIgnoresRepoRootGatesThatNeverNameIt(t *testing.T) {
 
 // pnpx is another tool and a comment is prose: neither is an npx invocation.
 func TestPnpxAndCommentedNpxAreNotReported(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "bun.lock", "")
 	testutil.Write(t, dir, "package.json", `{"scripts":{"gen":"pnpx prisma generate"}}`)
@@ -1032,7 +1027,7 @@ func TestPnpxAndCommentedNpxAreNotReported(t *testing.T) {
 }
 
 func TestCommentedActionRefIsNotAUse(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
 	testutil.Write(t, dir, ".github/workflows/ci.yml",

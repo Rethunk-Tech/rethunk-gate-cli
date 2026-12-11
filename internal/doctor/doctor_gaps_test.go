@@ -13,7 +13,7 @@ import (
 // The mypy and black rows read pyproject.toml, so a project with no
 // package.json (an empty eslint haystack) is judged on them too.
 func TestSupersededToolingFlagsMypyAndBlackWithoutEslint(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "pyproject.toml", "[project]\nname = \"demo\"\n\n[tool.mypy]\nstrict = true\n\n[tool.black]\nline-length = 100\n")
 	findings := runDoctor(t, dir)
@@ -32,7 +32,7 @@ func TestSupersededToolingFlagsMypyAndBlackWithoutEslint(t *testing.T) {
 // The finding names the workflow that gates changes, not a scheduled audit
 // that sorts first.
 func TestSetupToolFindingTargetsTheGatingWorkflow(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 	steps := "jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.7\n"
@@ -72,7 +72,7 @@ func TestWorkflowJudgementsReadYAMLNotSubstrings(t *testing.T) {
 // A workflow that only runs gate leaves the convention `go test -race` in
 // charge, so it defines no test command to warn about.
 func TestRunGateWorkflowDoesNotDefineATestWithoutRace(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.26\n")
 	testutil.Write(t, dir, ".github/workflows/ci.yml", "on: push\njobs:\n  a:\n    steps:\n      - run: gate\n")
@@ -86,7 +86,7 @@ func TestCorepackFightsBunInALaterJob(t *testing.T) {
 }
 
 func TestFloatingAndStaleActionRefsInOneFileAreBothReported(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
 	testutil.Write(t, dir, ".github/workflows/ci.yml",
@@ -120,7 +120,7 @@ func TestFloatingRefIsReadFromFlowMappingsAndCompositeActions(t *testing.T) {
 }
 
 func TestNpxInAnNpmPackageInsideAGitRepoIsNotFlagged(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, ".git/HEAD", "ref: refs/heads/main\n")
 	testutil.Write(t, dir, "package-lock.json", "{}")
@@ -130,7 +130,7 @@ func TestNpxInAnNpmPackageInsideAGitRepoIsNotFlagged(t *testing.T) {
 }
 
 func TestMissingTypecheckIsReportedForAPackageWithATestGate(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "package.json", `{"scripts":{"test":"vitest run"}}`)
 	findings := runDoctor(t, dir)
@@ -139,7 +139,7 @@ func TestMissingTypecheckIsReportedForAPackageWithATestGate(t *testing.T) {
 }
 
 func TestNextRaceWithOneSerialGateOrAConfigOnlyBuild(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	one := nextProject(t, "[gates.build]\nserial = true\n")
 	findings := runDoctor(t, one)
 	qt.Check(t, qt.IsTrue(reported(findings, "next-build-typecheck-race")), qt.Commentf("serial build, parallel typecheck: %v", checkNames(findings)))
@@ -152,7 +152,7 @@ func TestNextRaceWithOneSerialGateOrAConfigOnlyBuild(t *testing.T) {
 }
 
 func TestDependabotNpmEntryAfterANonNpmEntryAndBlankLines(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "web/bun.lock", "")
 	body := "version: 2\nupdates:\n" +

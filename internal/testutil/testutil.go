@@ -91,6 +91,14 @@ func WriteScript(t *testing.T, dir, name, body string) string {
 	return path
 }
 
+// IsolatePath empties PATH so a check that depends on a tool being installed
+// is decided by the fixture rather than by whatever this machine happens to
+// have.
+func IsolatePath(t *testing.T) {
+	t.Helper()
+	t.Setenv("PATH", t.TempDir())
+}
+
 // BunWorkflow plants a Bun project whose CI workflow has the gaps doctor
 // reports and fix repairs: corepack beside setup-bun, npx in a Bun workspace,
 // a floating action ref, and no final gate job.
