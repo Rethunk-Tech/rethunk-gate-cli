@@ -2394,7 +2394,7 @@ func TestPruneCapsLogCountButSparesLiveOnes(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	base := time.Now().Add(-2 * liveLogAge)
-	for i := range 2003 {
+	for i := range 8 {
 		path := filepath.Join(dir, fmt.Sprintf("l%d.log", i))
 		qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte("x"), 0o600)))
 		mod := base.Add(time.Duration(i) * time.Second)
@@ -2403,19 +2403,19 @@ func TestPruneCapsLogCountButSparesLiveOnes(t *testing.T) {
 	live := filepath.Join(dir, "live.log")
 	qt.Assert(t, qt.IsNil(os.WriteFile(live, []byte("x"), 0o600)))
 
-	qt.Check(t, qt.Equals(pruneLogs(dir), 4))
+	qt.Check(t, qt.Equals(pruneLogsBeyond(dir, 5), 4))
 	left, err := os.ReadDir(dir)
 	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(len(left), 2000))
+	qt.Check(t, qt.Equals(len(left), 5))
 	qt.Check(t, qt.IsTrue(exists(live)))
 	qt.Check(t, qt.IsFalse(exists(filepath.Join(dir, "l0.log"))))
 
 	// Within liveLogAge nothing is removed, however many there are.
 	fresh := t.TempDir()
-	for i := range 2003 {
+	for i := range 8 {
 		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(fresh, fmt.Sprintf("l%d.log", i)), []byte("x"), 0o600)))
 	}
-	qt.Check(t, qt.Equals(pruneLogs(fresh), 0))
+	qt.Check(t, qt.Equals(pruneLogsBeyond(fresh, 5), 0))
 }
 
 // A planted $TMPDIR/gate symlink is not chmod'd, written, or pruned through.

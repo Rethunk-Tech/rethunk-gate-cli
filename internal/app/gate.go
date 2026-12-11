@@ -1650,14 +1650,15 @@ func openLog(e env.Env, res *gateResult, spec gateSpec) (*os.File, error) {
 
 // pruneAge is how long a log stays: a failure looked into the next day still
 // has its output. One operator's logs reached 58,000 files (452M) at 7 days,
-// so age alone does not bound the directory; maxLogs does.
+// so age alone does not bound the directory; maxLogs does. Logs are small,
+// so the cap sits where a busy host's day of them still fits under it.
 const pruneAge = 24 * time.Hour
 
 // maxLogs caps the logs kept. The newest are kept; the excess goes only when
 // older than liveLogAge, since a log written to within that window may belong
 // to a run in flight in another session.
 const (
-	maxLogs    = 2000
+	maxLogs    = 20000
 	liveLogAge = time.Hour
 )
 
@@ -1685,7 +1686,10 @@ func prepareLogDir(dir string) error {
 //
 // Only ever gate's own directory. A directory --log named is the caller's,
 // and gate does not delete files it did not place there.
-func pruneLogs(dir string) (removed int) {
+func pruneLogs(dir string) (removed int) { return pruneLogsBeyond(dir, maxLogs) }
+
+// pruneLogsBeyond is pruneLogs with the count cap named.
+func pruneLogsBeyond(dir string, limit int) (removed int) {
 	info, err := os.Lstat(dir)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return 0
@@ -1718,9 +1722,9 @@ func pruneLogs(dir string) (removed int) {
 		}
 		kept = append(kept, logFile{e.Name(), info.ModTime()})
 	}
-	if len(kept) > maxLogs {
+	if len(kept) > limit {
 		slices.SortFunc(kept, func(a, b logFile) int { return b.mod.Compare(a.mod) })
-		for _, f := range kept[maxLogs:] {
+		for _, f := range kept[limit:] {
 			if now.Sub(f.mod) >= liveLogAge && os.Remove(filepath.Join(dir, f.name)) == nil {
 				removed++
 			}

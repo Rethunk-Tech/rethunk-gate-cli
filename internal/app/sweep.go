@@ -132,8 +132,8 @@ func reportSweep(e env.Env, w io.Writer, quiet bool) {
 	if quiet || runs+builds+homes+logs+locks == 0 {
 		return
 	}
-	fmt.Fprintf(w, "gate: removed %d dead run dir(s), %d go-build dir(s), %d isolated home(s), %d log(s) older than %d days, %d idle lock(s)\n",
-		runs, builds, homes, logs, int(pruneAge.Hours()/24), locks)
+	fmt.Fprintf(w, "gate: removed %d dead run dir(s), %d go-build dir(s), %d isolated home(s), %d log(s) older than %d days or beyond the newest %d, %d idle lock(s)\n",
+		runs, builds, homes, logs, int(pruneAge.Hours()/24), maxLogs, locks)
 }
 
 // prepareTempDirs sweeps what killed runs left, then makes this run's own
