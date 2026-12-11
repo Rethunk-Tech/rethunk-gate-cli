@@ -47,7 +47,7 @@ Breaking one of these is silent.
 ## Interrupts
 
 Children sit in their **own** process group. Stop is SIGINT to the group, then
-SIGKILL after `stopGrace` (`runOne`, `signal_unix.go`). SIGINT, not SIGTERM:
+SIGKILL after the run's stop grace (`defaultStopGrace`, `stopGraceOf`; `runOne`, `signal_unix.go`). SIGINT, not SIGTERM:
 Playwright stops its `webServer` only on SIGINT; SIGTERM orphans it on the
 port. `main` catches SIGINT/SIGTERM/SIGHUP, cancels, then hands the signal back so a
 second Ctrl-C still ends gate.
