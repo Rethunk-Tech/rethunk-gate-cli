@@ -11,7 +11,10 @@ import (
 
 // siblingExts are the files kept beside a record under its stem; prune
 // removes them with it.
-var siblingExts = []string{durationsExt, ".fuzz.tsv"}
+var siblingExts = []string{durationsExt, FuzzExt}
+
+// FuzzExt is the fuzz rotation state kept beside a record.
+const FuzzExt = ".fuzz.tsv"
 
 // SiblingPath is where root's file of one kind lives beside its record:
 // ext replaces the record's ".json", as in ".durations.json".

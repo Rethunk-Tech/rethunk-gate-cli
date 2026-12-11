@@ -51,7 +51,7 @@ func rotateFuzz(g detect.Gate, cfg config.Config, root string, jobs int, e env.E
 			budget = d
 		}
 		// No state directory: fuzz everything, record nothing.
-		if path, err := stored.SiblingPath(e, root, ".fuzz.tsv"); err == nil {
+		if path, err := stored.SiblingPath(e, root, stored.FuzzExt); err == nil {
 			g = detect.RotateFuzz(g, budget, fuzztime, detect.LoadFuzzState(path), path)
 		}
 	}

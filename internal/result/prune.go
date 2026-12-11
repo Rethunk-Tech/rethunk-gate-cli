@@ -58,7 +58,7 @@ func pruneDir(dir string, maxAge time.Duration, limit int) (removed int) {
 	for _, e := range entries {
 		name := e.Name()
 		stem, ok := strings.CutSuffix(name, ".json")
-		if !ok || strings.HasSuffix(stem, ".durations") {
+		if !ok || isSibling(name) {
 			continue
 		}
 		info, err := e.Info()
@@ -97,4 +97,9 @@ func pruneDir(dir string, maxAge time.Duration, limit int) (removed int) {
 		}
 	}
 	return removed
+}
+
+// isSibling reports whether a file name is one of the files kept beside a record.
+func isSibling(name string) bool {
+	return slices.ContainsFunc(siblingExts, func(ext string) bool { return strings.HasSuffix(name, ext) })
 }
