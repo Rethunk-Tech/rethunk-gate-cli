@@ -5,6 +5,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,9 +14,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
@@ -83,9 +86,12 @@ Flags:
   -j, --jobs N  run at most N gates at once (GATE_JOBS; default: no cap, or
                 nproc/2 when 1-minute loadavg exceeds nproc; N>=1;
                 .gate.toml: jobs = N; this flag wins)
+  --skip NAME   leave the named gate out of a bare run (repeatable); the pass
+                is partial, and an unknown name exits 129
   --failed      re-run only the gates that failed, timed out, errored, were cancelled or interrupted, or
                 were not found last time
-                (reads this root's result record; missing, stale, or none: exit 129)
+                (reads this root's result record; a stale record runs what it recorded as
+                failed; missing, or no failed gate: exit 129)
   --e2e         also run the e2e gates a default run skips
   --fuzz        also run the fuzz gate a local run skips (GATE_FUZZ=1; a pre-push hook
                 and CI always run it)
@@ -142,8 +148,8 @@ The first non-flag argument begins the command, and everything after it --
 including its own flags -- belongs to the command. 'gate test' runs the
 program, not the gate; 'gate run test' runs the gate. Use -- when the
 command's first token would otherwise look like a flag to gate, or when you
-mean a program named run, doctor, fix, record, or quick: 'gate -- run x' runs a program called
-run.
+mean a program named run, quick, doctor, fix, record, limits, completion or
+man: 'gate -- run x' runs a program called run.
 
 Run 'gate doctor --help' for what doctor checks, 'gate fix --help' for apply,
 'gate quick --help' for the fast post-edit run.
@@ -224,8 +230,13 @@ type runState struct {
 	noStream    bool
 	isolate     bool
 	noIsolate   bool
-	resultPath  string // --result FILE
-	dir         string // -C, for a relative --result
+	skip        []string // --skip NAME
+	prePush     func() bool
+	// What scopeFirst read, so a wrapped command does not read it again.
+	wrapped    config.Config
+	hasWrapped bool
+	resultPath string // --result FILE
+	dir        string // -C, for a relative --result
 	// What detectGates read, before any role narrowed it: fullSet builds the
 	// bare run's gates from it instead of detecting the project again.
 	detected    detect.Project
@@ -272,6 +283,13 @@ func (st *runState) defineFlags(flags *flag.FlagSet) {
 	// global flag would look like a silent rewrite of doctor, which this
 	// verb exists to keep from happening.
 	flags.BoolVar(&st.refuseFix, "fix", false, "")
+	flags.Func("skip", "", func(value string) error {
+		if value == "" {
+			return errors.New("wants a gate name")
+		}
+		st.skip = append(st.skip, value)
+		return nil
+	})
 	flags.StringVar(&opts.logPath, "log", "", "")
 	flags.StringVar(&st.resultPath, "result", "", "")
 	// Func rather than IntVar and DurationVar, so a refusal names what the
@@ -324,11 +342,7 @@ func (st *runState) parseFlags(ctx context.Context, args []string, stdout, stder
 			fmt.Fprint(stdout, gateHelp)
 			return nil, Success, false
 		}
-		msg := strings.TrimSpace(flagOut.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		fmt.Fprintf(stderr, "gate: %s\n", msg)
+		fmt.Fprintf(stderr, "gate: %s\n", flagRefusal(err, flags))
 		fmt.Fprintln(stderr, "gate: run 'gate --help' for usage")
 		return nil, InvalidUsage, false
 	}
@@ -339,7 +353,8 @@ func (st *runState) parseFlags(ctx context.Context, args []string, stdout, stder
 	})
 	// The hook is read only when neither flag spoke: a run that asked for a
 	// shape gets it, and every other run stays as warm as the caller's shell.
-	st.opts.isolate = resolveIsolate(st.isolate, st.noIsolate, inPrePushHook(ctx))
+	st.prePush = sync.OnceValue(func() bool { return inPrePushHook(ctx) })
+	st.opts.isolate = resolveIsolate(st.isolate, st.noIsolate, st.prePush)
 	return flags.Args(), Success, true
 }
 
@@ -352,6 +367,14 @@ func (st *runState) finalizeFlags(stderr io.Writer) (code Code, ok bool) {
 	// an empty stream it cannot tell from a project with no gates.
 	if opts.ndjson && listing {
 		fmt.Fprintln(stderr, "gate: --ndjson reports a run; --json and --list run nothing")
+		return InvalidUsage, false
+	}
+	if st.isolate && st.noIsolate {
+		fmt.Fprintln(stderr, "gate: --isolate and --no-isolate contradict each other")
+		return InvalidUsage, false
+	}
+	if st.forceStream && st.noStream {
+		fmt.Fprintln(stderr, "gate: --stream and --no-stream contradict each other")
 		return InvalidUsage, false
 	}
 	// A profile needs a run to measure. The listings run nothing, so there
@@ -463,9 +486,9 @@ func (st *runState) runVerb(ctx context.Context, dir string, args []string, stdo
 		fmt.Fprintln(stderr, verbFlagRefusal(args[1], word))
 		fmt.Fprintf(stderr, "gate: a program named %s is `gate -- %s`\n", word, word)
 		return InvalidUsage, true
-	case word == "list" && len(args) == 1:
-		fmt.Fprintln(stderr, "gate: list is a flag: gate --list")
-		fmt.Fprintln(stderr, "gate: a program named list is `gate -- list`")
+	case len(args) == 1 && slices.Contains([]string{"list", "help", "version"}, word):
+		fmt.Fprintf(stderr, "gate: %s is a flag: gate --%s\n", word, word)
+		fmt.Fprintf(stderr, "gate: a program named %s is `gate -- %s`\n", word, word)
 		return InvalidUsage, true
 	}
 	return Success, false
@@ -520,7 +543,140 @@ func verbFlagRefusal(arg, verb string) string {
 	if verb == "isolate-env" && (arg == "-h" || arg == "--help") {
 		return "gate: isolate-env takes no arguments: it prints the cache variables --isolate passes through, as JSON"
 	}
+	if strings.HasPrefix(arg, "-") && arg != "-C" {
+		name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		switch {
+		case name == "fix":
+			return "gate: --fix is not a flag; run `gate fix`"
+		case !definedFlag(name):
+			return "gate: " + arg + " is not a flag gate defines; `gate --help` lists them"
+		}
+	}
 	return "gate: flags go before the verb: gate " + verbFlagRemedy(arg, verb)
+}
+
+// definedFlag reports whether gate has a flag of that name; -h and --help are
+// answered by the flag package itself.
+func definedFlag(name string) bool {
+	if name == "h" || name == "help" {
+		return true
+	}
+	flags := flag.NewFlagSet("gate", flag.ContinueOnError)
+	(&runState{}).defineFlags(flags)
+	return flags.Lookup(name) != nil
+}
+
+// flagRefusal rewrites the flag package's error the way gate spells flags:
+// two dashes for a long one, the value said once, a pointer to what was meant.
+func flagRefusal(err error, flags *flag.FlagSet) string {
+	dashed := func(name string) string {
+		if len(name) == 1 {
+			return "-" + name
+		}
+		return "--" + name
+	}
+	msg := err.Error()
+	if name, ok := strings.CutPrefix(msg, "flag provided but not defined: -"); ok {
+		switch name {
+		case "C":
+			return "-C goes before every other flag: gate -C <path> [flags] ..."
+		case "dry-run":
+			return "unknown flag --dry-run; --list prints what would run and runs nothing"
+		case "only":
+			return "unknown flag --only; `gate run NAME...` runs the named gates"
+		}
+		var names []string
+		flags.VisitAll(func(f *flag.Flag) { names = append(names, f.Name) })
+		out := "unknown flag " + dashed(name)
+		if near := nearest(name, names); near != "" {
+			out += "; did you mean " + dashed(near) + "?"
+		}
+		return out
+	}
+	if rest, ok := strings.CutPrefix(msg, "invalid value "); ok {
+		if _, after, ok := strings.Cut(rest, " for flag -"); ok {
+			if name, why, ok := strings.Cut(after, ": "); ok {
+				return dashed(name) + ": " + why
+			}
+		}
+	}
+	if name, ok := strings.CutPrefix(msg, "flag needs an argument: -"); ok {
+		return dashed(name) + " needs a value"
+	}
+	return msg
+}
+
+// nearest is the candidate within edit distance 2 of name (case aside), or ""
+// when none is.
+func nearest(name string, candidates []string) string {
+	best, bestD := "", 3
+	for _, c := range candidates {
+		if len(c) < 2 {
+			continue
+		}
+		if d := editDistance(strings.ToLower(name), strings.ToLower(c)); d < bestD {
+			best, bestD = c, d
+		}
+	}
+	return best
+}
+
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
+
+// inHook is the memoised pre-push probe; a state that never parsed flags
+// (doctor's) asks directly.
+func (st *runState) inHook(ctx context.Context) bool {
+	if st.prePush != nil {
+		return st.prePush()
+	}
+	return inPrePushHook(ctx)
+}
+
+// writeVersionJSON is --version for a program: the build, and the defaults
+// the text form's second line names.
+func writeVersionJSON(stdout, stderr io.Writer, e env.Env, ldflags string, timeout, budget time.Duration, memory, waits string) Code {
+	if !memoryOn(memory) {
+		memory = "off"
+	}
+	doc := map[string]any{
+		"schema":  1,
+		"version": resolveVersion(ldflags),
+		"go":      runtime.Version(),
+		"os_arch": runtime.GOOS + "/" + runtime.GOARCH,
+		"defaults": map[string]any{
+			"timeout":   describeTimeout(timeout),
+			"budget":    describeTimeout(budget),
+			"memory":    memory,
+			"waits":     waits,
+			"logs":      logDir(e),
+			"keep_days": int(pruneAge.Hours() / 24),
+		},
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(doc); err != nil {
+		fmt.Fprintf(stderr, "gate: cannot write the version: %v\n", err)
+		return Fatal
+	}
+	return Success
 }
 
 // verbFlagRemedy is the command line that fixes `gate <verb> <arg>`: the
@@ -540,21 +696,9 @@ func verbFlagRemedy(arg, verb string) string {
 func (st *runState) splitRun(args []string, explicit bool, stdout, stderr io.Writer) (command, roles []string, code Code, ok bool) {
 	command = args
 	if !explicit && len(command) > 0 && command[0] == "quick" {
-		for _, a := range command[1:] {
-			switch a {
-			case "--all":
-				st.opts.quickAll = true
-			default:
-				if strings.HasPrefix(a, "-") {
-					fmt.Fprintf(stderr, "gate: flags go before the verb: gate %s quick\n", a)
-				}
-				fmt.Fprintln(stderr, "gate: quick takes no arguments besides --all; `gate run` names gates")
-				fmt.Fprintln(stderr, "gate: a program named quick is `gate -- quick`")
-				return nil, nil, InvalidUsage, false
-			}
+		if !st.parseQuick(command[1:], stderr) {
+			return nil, nil, InvalidUsage, false
 		}
-		st.opts.quick = true
-		st.opts.serial = true
 		return nil, defaultQuickGates, Success, true
 	}
 	if !explicit && len(command) > 0 && command[0] == "run" {
@@ -578,6 +722,14 @@ func (st *runState) splitRun(args []string, explicit bool, stdout, stderr io.Wri
 			}
 		}
 	}
+	if len(command) > 0 && command[0] == "" {
+		fmt.Fprintln(stderr, "gate: empty command; name a program, e.g. `gate go test ./...`")
+		return nil, nil, InvalidUsage, false
+	}
+	if len(st.skip) > 0 && (len(roles) > 0 || len(command) > 0 || st.opts.failed) {
+		fmt.Fprintln(stderr, "gate: --skip trims a bare run; `gate run` already names the gates it runs")
+		return nil, nil, InvalidUsage, false
+	}
 	if st.opts.failed && len(roles) > 0 {
 		fmt.Fprintln(stderr, "gate: --failed selects from the last run; `gate run` names gates itself")
 		return nil, nil, InvalidUsage, false
@@ -587,6 +739,39 @@ func (st *runState) splitRun(args []string, explicit bool, stdout, stderr io.Wri
 		return nil, nil, InvalidUsage, false
 	}
 	return command, roles, Success, true
+}
+
+// parseQuick reads quick's only argument, --all. ok is false after a refusal.
+func (st *runState) parseQuick(args []string, stderr io.Writer) (ok bool) {
+	for _, a := range args {
+		if a == "--all" {
+			st.opts.quickAll = true
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			fmt.Fprintln(stderr, verbFlagRefusal(a, "quick"))
+			if !definedFlag(strings.TrimLeft(a, "-")) {
+				fmt.Fprintln(stderr, "gate: did you mean --all?")
+			}
+		}
+		fmt.Fprintln(stderr, "gate: quick takes no arguments besides --all; `gate run` names gates")
+		fmt.Fprintln(stderr, "gate: a program named quick is `gate -- quick`")
+		return false
+	}
+	st.opts.quick = true
+	st.opts.serial = true
+	return true
+}
+
+// printVersion answers --version, as JSON when --json came with it.
+func (st *runState) printVersion(version string, stdout, stderr io.Writer) Code {
+	user, _ := config.LoadUser(st.opts.environ())
+	waits := describeWaits(st.opts, user)
+	if st.opts.jsonList {
+		return writeVersionJSON(stdout, stderr, st.opts.environ(), version, st.timeout, st.budget, st.opts.memory, waits)
+	}
+	writeVersion(stdout, st.opts.environ(), version, st.timeout, st.budget, st.opts.memory, waits)
+	return Success
 }
 
 // Run parses gate's own arguments and runs the gates that follow them.
@@ -642,9 +827,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	// `gate --timeout 5m --version` reports 5m instead of the default it
 	// would have printed had it exited on sight.
 	if st.showVersion {
-		user, _ := config.LoadUser(st.opts.environ())
-		writeVersion(stdout, st.opts.environ(), version, st.timeout, st.budget, st.opts.memory, describeWaits(st.opts, user))
-		return Success
+		return st.printVersion(version, stdout, stderr)
 	}
 	if code, ok := st.finalizeFlags(stderr); !ok {
 		return code
@@ -682,7 +865,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	} else {
 		// Only the lock scope applies to a named command; the listing of
 		// config files and the gates stay those of a detected run.
-		wrapped := wrappedConfig(st.opts.environ(), dir)
+		wrapped := st.wrappedConfig(dir)
 		configured.LockScope = wrapped.LockScope
 		st.applyLimits(wrapped)
 	}
@@ -736,7 +919,7 @@ func (st *runState) scopeFirst(ctx context.Context, dir string) {
 	if st.opts.list || st.opts.jsonList {
 		return
 	}
-	limits := wrappedConfig(st.opts.environ(), dir)
+	limits := st.wrappedConfig(dir)
 	size := st.opts.memory
 	if limits.HasMemory && !st.memSet {
 		size = limits.Memory
@@ -871,16 +1054,19 @@ func wholeCIRoot(ctx context.Context, dir string, command []string) string {
 // wrappedConfig is the .gate.toml of the project root above dir, for a run
 // that names its command and so never detects one. A missing or unreadable
 // file leaves the defaults; a bad one is reported by the runs that detect.
-func wrappedConfig(e env.Env, dir string) config.Config {
+func (st *runState) wrappedConfig(dir string) config.Config {
+	if st.hasWrapped {
+		return st.wrapped
+	}
+	st.hasWrapped = true
 	root, err := detect.ProjectRoot(dir)
 	if err != nil {
-		return config.Config{}
+		return st.wrapped
 	}
-	cfg, err := config.Load(e, root)
-	if err != nil {
-		return config.Config{}
+	if cfg, err := config.Load(st.opts.environ(), root); err == nil {
+		st.wrapped = cfg
 	}
-	return cfg
+	return st.wrapped
 }
 
 // setBudget records the project root and the wall-time budget for the run.
@@ -890,7 +1076,7 @@ func (st *runState) setBudget(project detect.Project, configured config.Config, 
 	if opts.quick {
 		roles = quickRoles(configured)
 	}
-	opts.root, opts.partial = project.Root, named || opts.failed
+	opts.root, opts.partial = project.Root, named || opts.failed || len(st.skip) > 0
 	// A role left empty for want of a tool was never judged, so the pass is
 	// not the project's whole gate passing.
 	// A run that selects roles never judged the others, so it does not
@@ -1218,13 +1404,12 @@ func (st *runState) buildGates(ctx context.Context, proj detect.Project, cfg con
 	// Every name asked for has to resolve, not just one of them: running
 	// the subset that happened to match would report a pass for gates that
 	// never ran, which is the one answer this tool must never give.
-	if !opts.quick {
-		if missing := missingRoles(roles, opts.gates); len(missing) > 0 {
-			fmt.Fprintf(stderr, "gate: no %s gate detected in %s\n", strings.Join(missing, ", "), proj.Root)
-			writeNotes(stderr, project)
-			fmt.Fprintf(stderr, "gate: run `gate --list` for what is here, or `gate -- %s` for a program by that name\n", missing[0])
-			return project, InvalidUsage, false
-		}
+	if !opts.quick && !refuseMissingRoles(stderr, roles, project, cfg, opts.gates) {
+		return project, InvalidUsage, false
+	}
+
+	if len(st.skip) > 0 && !st.applySkip(&project, stderr) {
+		return project, InvalidUsage, false
 	}
 
 	// After the names asked for are checked, so `gate run test test:unit`
@@ -1269,7 +1454,7 @@ func (st *runState) applyConfig(ctx context.Context, cfg config.Config, roles []
 	opts.skipE2E = !opts.e2e && len(roles) == 0 && !opts.failed
 	opts.skipLocal = len(roles) == 0 && !opts.failed && ciEnv(opts.environ().Getenv)
 	// Fuzz is opt-in locally, but a pre-push hook and CI run it.
-	opts.skipFuzz = !opts.fuzz && len(roles) == 0 && !opts.failed && !ciEnv(opts.environ().Getenv) && !inPrePushHook(ctx)
+	opts.skipFuzz = !opts.fuzz && len(roles) == 0 && !opts.failed && !ciEnv(opts.environ().Getenv) && !st.inHook(ctx)
 	if cfg.HasBudget && !st.budgetSet {
 		st.budget = cfg.Budget
 	}
@@ -1293,6 +1478,83 @@ func (st *runState) applyLimits(cfg config.Config) {
 	}
 	st.opts.memExplicit = st.memSet || cfg.HasMemory
 	st.opts.maxLoad, st.opts.maxLoadWait = cfg.MaxLoad, cfg.MaxLoadWait
+}
+
+// refuseMissingRoles prints the refusal for a name asked for that resolved to
+// no gate; ok is true when every name did.
+func refuseMissingRoles(stderr io.Writer, roles []string, project detect.Project, cfg config.Config, gates []gateSpec) (ok bool) {
+	missing := missingRoles(roles, gates)
+	if len(missing) == 0 {
+		return true
+	}
+	fmt.Fprintf(stderr, "gate: no %s gate detected in %s\n", strings.Join(missing, ", "), project.Root)
+	fmt.Fprintln(stderr, roleHint(missing, roles, project, cfg))
+	writeNotes(stderr, project)
+	fmt.Fprintf(stderr, "gate: run `gate --list` for what is here, or `gate -- %s` for a program by that name\n", missing[0])
+	return false
+}
+
+// roleHint says what the mistyped names probably meant: the closest gate name
+// for the first miss, else every name here; a comma in an argument gets the
+// separator named.
+func roleHint(missing, asked []string, proj detect.Project, cfg config.Config) string {
+	names := slices.Sorted(maps.Keys(cfg.Gates))
+	for _, g := range proj.Gates {
+		for _, n := range append([]string{g.Name}, partNames(g)...) {
+			if n != "" && !slices.Contains(names, n) {
+				names = append(names, n)
+			}
+		}
+	}
+	hint := "gate: gates here: " + strings.Join(names, ", ")
+	if near := nearest(missing[0], names); near != "" {
+		hint = "gate: did you mean " + near + "?"
+	}
+	if slices.ContainsFunc(asked, func(a string) bool { return strings.Contains(a, ",") }) {
+		hint += " (gate names are space-separated: gate run lint test)"
+	}
+	return hint
+}
+
+func partNames(g detect.Gate) []string {
+	var out []string
+	for _, p := range g.Parts {
+		out = append(out, p.Name)
+	}
+	return out
+}
+
+// applySkip removes the --skip gates from a bare run. A name no gate has, or
+// a kept gate that needs a skipped one, is refused: the run would otherwise
+// pass without the work the caller thinks it covered.
+func (st *runState) applySkip(project *detect.Project, stderr io.Writer) bool {
+	opts := &st.opts
+	var names []string
+	for _, g := range opts.gates {
+		if g.role != "" {
+			names = append(names, g.role)
+		}
+	}
+	for _, name := range st.skip {
+		if !slices.Contains(names, name) {
+			fmt.Fprintf(stderr, "gate: --skip %s: no %s gate here; gates: %s\n", name, name, strings.Join(names, ", "))
+			return false
+		}
+	}
+	for _, g := range opts.gates {
+		if slices.Contains(st.skip, g.role) {
+			continue
+		}
+		for _, n := range g.needs {
+			if slices.Contains(st.skip, n) {
+				fmt.Fprintf(stderr, "gate: %s needs %s, which --skip leaves out\n", g.role, n)
+				return false
+			}
+		}
+	}
+	opts.gates = slices.DeleteFunc(opts.gates, func(g gateSpec) bool { return slices.Contains(st.skip, g.role) })
+	project.Notes = append(project.Notes, "skipped by --skip: "+strings.Join(slices.Compact(slices.Sorted(slices.Values(st.skip))), ", ")+" (a partial pass)")
+	return true
 }
 
 func missingRoles(roles []string, gates []gateSpec) []string {

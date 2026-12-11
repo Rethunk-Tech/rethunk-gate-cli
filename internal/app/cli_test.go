@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -88,9 +89,75 @@ func TestFixBadFlagIsOneLine(t *testing.T) {
 func TestFlagAfterDoctorOrRecordIsNamed(t *testing.T) {
 	t.Parallel()
 	for _, verb := range []string{"doctor", "record"} {
-		_, stderr, code := runGateTest(t, verb, "--bogus")
+		_, stderr, code := runGateTest(t, verb, "--serial")
 		qt.Check(t, qt.Equals(code, InvalidUsage))
-		qt.Check(t, qt.StringContains(stderr, "flags go before the verb: gate --bogus "+verb))
+		qt.Check(t, qt.StringContains(stderr, "flags go before the verb: gate --serial "+verb))
+		_, stderr, _ = runGateTest(t, verb, "--bogus")
+		qt.Check(t, qt.StringContains(stderr, "--bogus is not a flag gate defines"))
+	}
+}
+
+// Each refusal names the flag the way gate spells it and what was meant, and
+// never offers a remedy that is itself refused.
+func TestUsageRefusalsNameTheRemedy(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--lst"}, "unknown flag --lst; did you mean --list?"},
+		{[]string{"--dry-run"}, "--list prints what would run"},
+		{[]string{"--timeout", "5"}, `gate: --timeout: wants a duration`},
+		{[]string{"--list", "-C", "/tmp"}, "-C goes before every other flag"},
+		{[]string{"quick", "--al"}, "did you mean --all?"},
+		{[]string{"doctor", "--fix"}, "--fix is not a flag; run `gate fix`"},
+		{[]string{"help"}, "help is a flag: gate --help"},
+		{[]string{"version"}, "gate -- version"},
+		{[]string{""}, "empty command"},
+		{[]string{"--isolate", "--no-isolate", "run", "ok"}, "contradict"},
+		{[]string{"--stream", "--no-stream", "run", "ok"}, "contradict"},
+		{[]string{"--skip", "x", "run", "ok"}, "--skip trims a bare run"},
+	} {
+		_, stderr, code := runGateTest(t, tc.args...)
+		qt.Check(t, qt.Equals(code, InvalidUsage), qt.Commentf("%v: stderr = %q", tc.args, stderr))
+		qt.Check(t, qt.StringContains(stderr, tc.want), qt.Commentf("%v", tc.args))
+	}
+}
+
+func TestRunNameHintAndSkip(t *testing.T) {
+	t.Parallel()
+	root := dedupeProject(t, `"unit":"vitest run"`, "[gates.alpha]\nrun = \"echo a\"\n[gates.beta]\nrun = \"echo b\"\nneeds = [\"alpha\"]\n")
+	_, stderr, code := runGateTest(t, "-C", root, "run", "alpa")
+	qt.Check(t, qt.Equals(code, InvalidUsage))
+	qt.Check(t, qt.StringContains(stderr, "did you mean alpha?"))
+	_, stderr, _ = runGateTest(t, "-C", root, "run", "alpha,beta")
+	qt.Check(t, qt.StringContains(stderr, "space-separated"))
+
+	stdout := runPassed(t, root, "--list", "--skip", "beta")
+	qt.Check(t, qt.StringContains(stdout, "skipped by --skip: beta"))
+	qt.Check(t, qt.Not(qt.StringContains(stdout, "\n  beta ")))
+	_, stderr, code = runGateTest(t, "-C", root, "--skip", "nope", "--list")
+	qt.Check(t, qt.Equals(code, InvalidUsage))
+	qt.Check(t, qt.StringContains(stderr, "no nope gate here"))
+	_, stderr, code = runGateTest(t, "-C", root, "--skip", "alpha", "--list")
+	qt.Check(t, qt.Equals(code, InvalidUsage))
+	qt.Check(t, qt.StringContains(stderr, "beta needs alpha"))
+}
+
+func TestVersionJSON(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"--json", "--version"}, {"--version", "--json"}} {
+		stdout, stderr, code := runGateTest(t, args...)
+		qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+		var doc struct {
+			Schema   int            `json:"schema"`
+			Go       string         `json:"go"`
+			Defaults map[string]any `json:"defaults"`
+		}
+		qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &doc)), qt.Commentf("stdout = %q", stdout))
+		qt.Check(t, qt.Equals(doc.Schema, 1))
+		qt.Check(t, qt.Not(qt.Equals(doc.Go, "")))
+		qt.Check(t, qt.IsTrue(doc.Defaults["timeout"] != nil))
 	}
 }
 

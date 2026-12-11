@@ -118,6 +118,25 @@ no such gates, or none of them in this run (`quick`): the reason on stderr, exit
 the record it writes is `partial`. Not combined with `gate run` or a named
 command.
 
+### `--skip NAME`
+
+`gate --skip vuln --skip workflows` runs the bare set minus those gates, so
+the list does not go stale when detection adds a gate. A name no gate has, or
+a kept gate that `needs` a skipped one, exits 129. The pass is `partial`, so
+it never stands in for a full one; `--list` and `--json` notes say what was
+skipped. Not combined with `gate run`, `quick`, `--failed` or a named command.
+
+### Usage errors
+
+Flag errors use the two-dash spelling and name what was meant (`--lst`: did
+you mean `--list`; `--dry-run`, `--only`). `-C` must lead the arguments, and a
+flag after a verb gets the move-it-before remedy only when gate defines it.
+`--isolate` with `--no-isolate`, and `--stream` with `--no-stream`, are
+refused. `gate help`, `gate version` and `gate list` alone exit 129 naming
+the flag (`gate -- help` runs the program). An empty command exits 129.
+`gate --json --version` prints `schema`, `version`, `go`, `os_arch` and the
+`defaults` the text form's second line names.
+
 ### `--trust`
 
 A bare `gate` or `gate run` installs dependencies, which runs their lifecycle
@@ -484,7 +503,9 @@ lines print but pass.
 ### `gate run`
 
 `gate run lint test` runs those two. One unknown name fails the whole run
-without running anything (`gate -- nosuch` for a program by that name).
+without running anything (`gate -- nosuch` for a program by that name); the
+refusal names the closest gate (edit distance 2 or less) or lists the names,
+and says names are space-separated when the argument held a comma.
 Unmet `needs` of the named gates are pulled in too, transitively, in
 dependency order, and printed (`gate: also running tools`).
 

@@ -221,9 +221,10 @@ func TestWalkForPrePushHookFindsARealAncestor(t *testing.T) {
 // isolation on.
 func TestNoIsolateBeatsHookDetection(t *testing.T) {
 	t.Parallel()
-	qt.Check(t, qt.IsTrue(resolveIsolate(true, false, false)))
-	qt.Check(t, qt.IsFalse(resolveIsolate(false, true, true)))
-	qt.Check(t, qt.IsTrue(resolveIsolate(false, false, true)))
+	hook := func(v bool) func() bool { return func() bool { return v } }
+	qt.Check(t, qt.IsTrue(resolveIsolate(true, false, hook(false))))
+	qt.Check(t, qt.IsFalse(resolveIsolate(false, true, hook(true))))
+	qt.Check(t, qt.IsTrue(resolveIsolate(false, false, hook(true))))
 }
 
 // A gate given no isolation key takes the run's answer in both directions.

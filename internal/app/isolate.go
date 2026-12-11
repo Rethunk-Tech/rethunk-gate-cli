@@ -21,14 +21,14 @@ import (
 // says not, and otherwise a pre-push hook says so. The hook is the case the
 // isolation exists for -- a push is the last cheap chance to catch what CI
 // would reject -- while every other run stays warm and personal.
-func resolveIsolate(on, off, hook bool) bool {
+func resolveIsolate(on, off bool, hook func() bool) bool {
 	switch {
 	case off:
 		return false
 	case on:
 		return true
 	}
-	return hook
+	return hook()
 }
 
 // isolateAware reports whether this gate runs isolated: a gate's own

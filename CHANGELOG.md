@@ -24,9 +24,15 @@ Notable changes to `gate`. The format follows
 - CI coverage warnings and the check that CI runs a toolchain read the `run-*` inputs of the shared `Rethunk-Tech/gh-actions` `setup-go`, `setup-python`, `setup-rust` and `setup-bun` actions, including the ones that are on by default (govulncheck and the Windows compile), and know gorelease. A project whose CI runs Go only through `setup-go` keeps its Go gates beside a `package.json`.
 - A Go module whose go.mod has `tool` directives for golangci-lint or govulncheck gets `go tool golangci-lint run --allow-parallel-runners ./...` and `go tool govulncheck ./...` as its lint and vuln gates, behind a `tools` gate that builds them once. The pinned tool wins over a copy on PATH, and lint no longer falls back to `go vet` there.
 
+- `gate --skip NAME` (repeatable) runs the bare set minus the named gates; an unknown name exits 129, the pass is partial, and `--list` notes the skip.
+- `gate --json --version` prints `schema`, `version`, `go`, `os_arch` and the built-in defaults.
+
 ### Changed
 
 - The `gitleaks` convention gate scans only the commits since the head of the last result record that passed it (`--log-opts=<sha>..HEAD`), and the whole history when there is none, that head is not an ancestor of HEAD, or the `.gitleaks.toml` or gate version changed since.
+- Flag errors use `--name`, say the value once, suggest the nearest flag, and tell a misplaced `-C` to lead; `gate run` with an unknown name suggests the closest gate or lists them. `gate help` and `gate version` alone exit 129 naming the flag, an empty command exits 129, and `--isolate --no-isolate` and `--stream --no-stream` are refused.
+- The pre-push hook probe runs once and only when no flag settled isolation, and a wrapped command reads the project config once.
+- `gate --help` lists the claimed words and the stale-record behaviour of `--failed` as the binary has them.
 - `gate run NAME...` answers from a stored pass that covers it (a record of exactly those gates, or a full pass holding each of them) instead of running again, under the same rules as a bare `gate`: same tree, same fingerprint, younger than 10 minutes, and `--force` always runs. `gate --json record NAME...` reports `expired` for an older pass, as the bare verdict does.
 - `gate --failed` after an edit runs the gates the last run recorded as failed, saying so on stderr, instead of exiting 129 on the stale record. A stale record with no failed gate still exits 129.
 - `gate record`'s stderr line names the next step (``run `gate` ``, ``run `gate --failed` ``), and a partial record says which gates it holds or that a check or tool was skipped.
