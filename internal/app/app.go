@@ -621,6 +621,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 		return code
 	}
 	opts := &st.opts
+	opts.version = version
 
 	// Everything after a `--` is the caller's, including a word gate would
 	// otherwise claim -- `gate -- run x` runs a program called run. flag

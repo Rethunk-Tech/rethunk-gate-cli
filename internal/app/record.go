@@ -95,6 +95,11 @@ type record struct {
 	// before its first gate; the budget judges wall time minus this.
 	LoadWaitMs int64 `json:"load_wait_ms,omitempty"`
 
+	// Version and GitleaksCfg say what the gitleaks gate in Gates ran under,
+	// so a later run scans only the commits since Head when both still hold.
+	Version     string `json:"version,omitempty"`
+	GitleaksCfg string `json:"gitleaks_cfg,omitempty"`
+
 	// Gates are the same objects --ndjson emits, in declaration order.
 	Gates []result `json:"gates"`
 }
@@ -1018,6 +1023,9 @@ func mergeRecord(old, rec record, roles []string, holes bool) (record, bool) {
 		gates = append(gates, g)
 	}
 	rec.Gates = append(gates, rec.Gates...)
+	if !replaced[gitleaksRole] {
+		rec.Version, rec.GitleaksCfg = old.Version, old.GitleaksCfg
+	}
 	// In a bare run's order, or the completed record would not read as the
 	// gate list the next bare run compares it with.
 	at := func(g result) int {

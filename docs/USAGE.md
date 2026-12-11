@@ -331,7 +331,9 @@ file a test opened) than it saves. Top-level `go-test-cache = true` in
    `**/*.md`); `shellcheck` over the project's `.sh` files; `canon verify .`
    when `canon` is on PATH (absent: silent); `gitleaks git --redact --no-banner
    --log-level warn` where `.gitleaks.toml` exists and `gitleaks` is on PATH
-   (absent: silent). Absent actionlint / shellcheck
+   (absent: silent; scans only the commits since the head of the last record
+   that passed it, the whole history when there is none, that head is no
+   longer an ancestor of HEAD, or `.gitleaks.toml` or gate's version changed). Absent actionlint / shellcheck
    / clippy / cargo-audit is a note naming the install, never a lesser gate.
 
 No Rust typecheck gate: `cargo build` already type-checks.

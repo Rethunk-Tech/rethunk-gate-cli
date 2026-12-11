@@ -272,6 +272,10 @@ type options struct {
 	// are the same statement; the flag wins when both are present.
 	failFast bool
 
+	// version is this gate build's version, recorded with a pass so a
+	// different build rescans fully.
+	version string
+
 	// goTestCache (top-level go-test-cache = true) skips skipGoTestCache, so
 	// Go's test-result cache stays on.
 	goTestCache bool
@@ -790,7 +794,8 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 		Partial: opts.partial || len(opts.partialWhy) > 0, Started: started, Finished: started.Add(wall), Exit: int(code),
 		Fingerprint: fingerprint, PortableFingerprint: portable, LoadWaitMs: waited.Milliseconds(),
 		Gates: make([]result, 0, len(results)), Tree: state.Tree,
-		Holes: len(opts.partialWhy) > 0 || len(opts.skippedTools) > 0,
+		Holes:   len(opts.partialWhy) > 0 || len(opts.skippedTools) > 0,
+		Version: opts.version, GitleaksCfg: gitleaksFingerprint(opts.root),
 	}
 	for _, res := range results {
 		rec.Gates = append(rec.Gates, toResult(res))
@@ -1504,6 +1509,7 @@ func probeRequires(ctx context.Context, spec gateSpec, opts options, home string
 // keeping only a bounded summary in memory.
 func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	opts = opts.withEnv(ctx)
+	spec = scanSinceLastPass(ctx, spec, opts)
 	res := gateResult{spec: spec, logPath: opts.logPath, ran: true}
 
 	// The throwaway HOME is made once per gate rather than once per run, so a
