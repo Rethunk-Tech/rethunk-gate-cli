@@ -192,6 +192,28 @@ func gitFixture(t *testing.T, dir string) func(args ...string) string {
 	}
 }
 
+// The empty tree ReadTree names without asking git is the one git names, in
+// both object formats, and a sha256 repository reads like any other.
+func TestReadTreeKnowsTheEmptyTreeOfEachObjectFormat(t *testing.T) {
+	t.Parallel()
+	for _, format := range []string{"sha1", "sha256"} {
+		repo := t.TempDir()
+		testutil.Git(t, repo, "init", "--quiet", "--object-format="+format)
+		got, ok := gitTree(t.Context(), repo)
+		qt.Assert(t, qt.IsTrue(ok))
+		qt.Check(t, qt.Equals(emptyTrees[format], got))
+
+		qt.Check(t, qt.Equals(ReadTree(t.Context(), repo), State{}), qt.Commentf("%s: no commit yet", format))
+		testutil.Write(t, repo, "f", "a\n")
+		testutil.Git(t, repo, "add", "f")
+		testutil.Git(t, repo, "commit", "--quiet", "-m", "first")
+		clean := ReadTree(t.Context(), repo)
+		qt.Assert(t, qt.IsTrue(clean.OK), qt.Commentf("%s", format))
+		qt.Check(t, qt.Equals(clean.Head, testutil.Git(t, repo, "rev-parse", "HEAD")))
+		qt.Check(t, qt.IsFalse(clean.Dirty))
+	}
+}
+
 // A dirty tree's id must be readable through a required filter driver and
 // must not write the untracked files into the repository's object database.
 func TestTreeIDDirtyWritesNoObjects(t *testing.T) {
@@ -613,7 +635,6 @@ func TestReadTreeUnreadableWhenGitQueryFails(t *testing.T) {
 		fail string
 		prep func(*testing.T, string, func(...string) string)
 	}{
-		{fail: "hash-object"},
 		{fail: "--show-toplevel"},
 		{fail: "diff-index"},
 		{fail: "diff-files"},

@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
@@ -138,42 +139,57 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 // hide a path from diff-files; those worktree bytes are still hashed when
 // they differ from the index.
 func ReadTree(ctx context.Context, root string) State {
+	// One spawn answers the object format, the top and HEAD. With no commit
+	// it fails after the first two, which is the unrecorded state.
+	e := env.From(ctx)
+	cmd := e.Command(ctx, "git", "-C", root, "rev-parse", "--show-object-format", "--show-toplevel", "--verify", "--quiet", "HEAD")
+	cmd.Env = e.Git("")
+	out, err := cmd.Output()
+	lines := strings.Split(strings.TrimRight(string(out), "\r\n"), "\n")
+	if err != nil || len(lines) != 3 {
+		return State{}
+	}
+	head := lines[2]
 	// The empty tree in this repository's own object format: sha1 repos and
-	// sha256 repos name it differently, and only git can say which this is.
-	emptyTree, ok := gitTree(ctx, root)
+	// sha256 repos name it differently. A format not listed is asked of git.
+	emptyTree, ok := emptyTrees[lines[0]]
 	if !ok {
-		return State{}
-	}
-	git := gitReader(ctx, root, emptyTree)
-	head, ok := git(nil, "rev-parse", "--verify", "--quiet", "HEAD")
-	if !ok {
-		return State{}
-	}
-	top, ok := git(nil, "rev-parse", "--show-toplevel")
-	if !ok {
-		return State{}
+		if emptyTree, ok = gitTree(ctx, root); !ok {
+			return State{}
+		}
 	}
 	// git reads root on each call, so every read below runs from the top.
-	root = strings.TrimSpace(string(top))
-	git = gitReader(ctx, root, emptyTree)
+	root = strings.TrimRight(lines[1], "\r")
+	git := gitReader(ctx, root, emptyTree)
+	// The four listings are independent reads, so they run side by side and
+	// the wall is the slowest of them rather than their sum.
+	var (
+		staged, worktree, untracked, verbose         []byte
+		okStaged, okWorktree, okUntracked, okVerbose bool
+		wg                                           sync.WaitGroup
+	)
 	// Index against HEAD, then the worktree against the index: both raw, so a
 	// changed file is named by ids rather than by diffed content.
 	// Submodules are never ignored here: .gitmodules and diff.ignoreSubmodules
 	// are the repository's to set, and hiding a dirty one hides an input.
-	staged, ok := git(nil, "diff-index", "--cached", "--raw", "-z", "--ignore-submodules=none", "HEAD")
-	if !ok {
-		return State{Unreadable: true}
-	}
-	worktree, ok := git(nil, "diff-files", "--raw", "-z", "--ignore-submodules=none")
-	if !ok {
-		return State{Unreadable: true}
-	}
-	worktree, ok = dropStatOnly(root, worktree, git)
-	if !ok {
-		return State{Unreadable: true}
-	}
-	untracked, ok := git(nil, "ls-files", "-z", "--others", "--exclude-standard")
-	if !ok {
+	wg.Go(func() {
+		staged, okStaged = git(nil, "diff-index", "--cached", "--raw", "-z", "--ignore-submodules=none", "HEAD")
+	})
+	wg.Go(func() {
+		if worktree, okWorktree = git(nil, "diff-files", "--raw", "-z", "--ignore-submodules=none"); okWorktree {
+			worktree, okWorktree = dropStatOnly(root, worktree, git)
+		}
+	})
+	wg.Go(func() {
+		untracked, okUntracked = git(nil, "ls-files", "-z", "--others", "--exclude-standard")
+	})
+	// skip-worktree and assume-unchanged keep git diff-files quiet, so a
+	// local edit of either would otherwise hash as a clean tree.
+	wg.Go(func() {
+		verbose, okVerbose = git(nil, "ls-files", "-v", "-z")
+	})
+	wg.Wait()
+	if !okStaged || !okWorktree || !okUntracked || !okVerbose {
 		return State{Unreadable: true}
 	}
 	paths, submodules := readPaths(worktree, untracked)
@@ -185,13 +201,6 @@ func ReadTree(ctx context.Context, root string) State {
 	ctx = hctx
 	git = gitReader(ctx, root, emptyTree)
 	blobs, ok := hashChanged(root, paths, git)
-	if !ok {
-		hcancel()
-		return State{Unreadable: true}
-	}
-	// skip-worktree and assume-unchanged keep git diff-files quiet, so a
-	// local edit of either would otherwise hash as a clean tree.
-	verbose, ok := git(nil, "ls-files", "-v", "-z")
 	if !ok {
 		hcancel()
 		return State{Unreadable: true}
@@ -231,7 +240,7 @@ func ReadTree(ctx context.Context, root string) State {
 		blobs = fmt.Appendf(blobs, "%s %s %s\n", sub, inner.Head, inner.Status)
 	}
 	return State{
-		Head:   strings.TrimSpace(string(head)),
+		Head:   strings.TrimSpace(head),
 		Dirty:  len(staged)+len(worktree)+len(untracked) > 0 || hiddenDirty,
 		Status: statusHash(staged, worktree, untracked, blobs),
 		OK:     true,
@@ -276,6 +285,12 @@ func hashNoCommitRepo(ctx context.Context, root string) (string, bool) {
 	}
 	blobs, ok := hashChanged(root, paths, git)
 	return fmt.Sprintf("%x", sha256.Sum256(append(list, blobs...))), ok
+}
+
+// emptyTrees is the empty tree's object id in each object format git has.
+var emptyTrees = map[string]string{
+	"sha1":   "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+	"sha256": "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321",
 }
 
 // gitTree is the object id of the empty tree in root's object format, which
