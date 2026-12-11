@@ -29,8 +29,10 @@ jobs:
           # Makefile targets, not restated argv: local `gate` runs these too,
           # and `make build` stamps main.version. ubuntu-latest ships gcc,
           # which the race detector's cgo needs.
+          # -parallel defaults to GOMAXPROCS (4 here), and most app tests
+          # wait on child processes, not CPU.
           - name: test
-            run: make test
+            run: GOFLAGS=-parallel=16 make test
           - name: build
             run: make build
     steps:

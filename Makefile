@@ -28,6 +28,9 @@ install:
 	go install -ldflags "$(LDFLAGS)" ./cmd/gate
 	@mkdir -p "$$HOME/.local/state" && printf '{"repo":"rethunk-gate-cli","sha":"%s","at":"%s","target":"local-bin"}\n' "$$(git rev-parse HEAD)" "$$(date -u +%FT%TZ)" >>"$$HOME/.local/state/deploys.jsonl"
 
+# The race runtime sleeps 1s at exit in every test binary; gate sets the same
+# GORACE for its own runs, so this only changes a bare `make test`.
+test: export GORACE ?= atexit_sleep_ms=0
 test:
 	go test -race ./...
 
