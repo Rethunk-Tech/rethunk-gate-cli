@@ -396,7 +396,7 @@ func checkBunAudit(root string, proj detect.Project, cfg config.Config, add func
 
 // raceMarker is `-race` as its own word, or the shared setup-go action's
 // run-test-race input switched on.
-var raceMarker = regexp.MustCompile(`(?m)(^|\s)-race\b|run-test-race:\s*["']?true\b`)
+var raceInput = regexp.MustCompile(`(?m)run-test-race:\s*["']?true\b`)
 
 // gateFiles are the files that define what a gate runs. They are read as text:
 // doctor executes nothing, so a make target's body is only visible this way.
@@ -479,7 +479,7 @@ func checkGoRace(root string, proj detect.Project, cfg config.Config, add func(F
 			gate.WriteByte('\n')
 		}
 	}
-	if raceMarker.MatchString(gate.String()) || !defined {
+	if detect.HasRaceFlag(gate.String()) || raceInput.MatchString(gate.String()) || !defined {
 		return
 	}
 	add(Finding{
@@ -933,15 +933,22 @@ func stepMentionsInput(body, action, input string) bool {
 	return false
 }
 
+// InputPattern matches `input: value` in a workflow line: group 1 is the key
+// and its colon, group 2 the unquoted value. fix rewrites through the same
+// pattern doctor reads with.
+func InputPattern(input string) *regexp.Regexp {
+	return regexp.MustCompile(`(\b` + regexp.QuoteMeta(input) + `:\s*)["']?([^\s"',}#]*)["']?`)
+}
+
 // InputEnabled is whether text sets input to anything but false. A mention in
 // a comment, or an explicit false, does not enable it.
 func InputEnabled(text, input string) bool {
-	re := regexp.MustCompile(`\b` + regexp.QuoteMeta(input) + `:\s*["']?([^\s"',}#]*)`)
+	re := InputPattern(input)
 	for line := range strings.SplitSeq(text, "\n") {
 		if detect.IsCommentLine(line) {
 			continue
 		}
-		if m := re.FindStringSubmatch(line); m != nil && m[1] != "false" {
+		if m := re.FindStringSubmatch(line); m != nil && m[2] != "false" {
 			return true
 		}
 	}

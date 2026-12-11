@@ -8,7 +8,6 @@ import (
 	"maps"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -485,7 +484,7 @@ func applyQuick(ctx context.Context, gates []gateSpec, cfg config.Config, root s
 func resolveQuickTool(g gateSpec) gateSpec {
 	tokens, viaScript := quickTokens(g)
 	var env map[string]string
-	for len(tokens) > 1 && assignment.MatchString(tokens[0]) {
+	for len(tokens) > 1 && detect.IsAssignment(tokens[0]) {
 		k, v, _ := strings.Cut(tokens[0], "=")
 		if env == nil {
 			env = maps.Clone(g.env)
@@ -516,8 +515,6 @@ func resolveQuickTool(g gateSpec) gateSpec {
 	}
 	return g
 }
-
-var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
 var scriptExec = map[string][]string{
 	"bun": {"bun", "run"}, "npm": {"npm", "exec", "--"}, "pnpm": {"pnpm", "exec"}, "yarn": {"yarn"},
@@ -569,7 +566,7 @@ func plainCommand(s string) []string {
 		return nil
 	}
 	// Leading VAR=value words are environment, but a command is still needed after them.
-	if i := slices.IndexFunc(f, func(w string) bool { return !assignment.MatchString(w) }); i < 0 {
+	if i := slices.IndexFunc(f, func(w string) bool { return !detect.IsAssignment(w) }); i < 0 {
 		return nil
 	}
 	return f

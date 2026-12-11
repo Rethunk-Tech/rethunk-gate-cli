@@ -72,6 +72,9 @@ var ciTools = []ciTool{
 // running a plain `go test` does not cover.
 var raceFlag = regexp.MustCompile(`(^|\s)-race(\s|$)`)
 
+// HasRaceFlag reports whether text carries `-race` as its own word.
+func HasRaceFlag(text string) bool { return raceFlag.MatchString(text) }
+
 // ciInvocation is one known tool CI runs, and where.
 type ciInvocation struct {
 	tool    string

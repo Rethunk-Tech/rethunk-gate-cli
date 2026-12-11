@@ -11,7 +11,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -568,7 +567,7 @@ func flipInBlock(lines []string, from, end, usesIndent int, input string) ([]str
 // flipInputTrue sets an input that is present but not true to "true", at the
 // line that carries it, so a second key never lands beside it.
 func flipInputTrue(line, input string) (string, bool) {
-	re := regexp.MustCompile(`(\b` + regexp.QuoteMeta(input) + `:\s*)["']?[^\s"',}#]*["']?`)
+	re := doctor.InputPattern(input)
 	if !re.MatchString(line) {
 		return line, false
 	}

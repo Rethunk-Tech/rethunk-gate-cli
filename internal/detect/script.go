@@ -18,6 +18,9 @@ const scriptDepth = 4
 
 var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
+// IsAssignment reports whether a shell word is a VAR=value assignment.
+func IsAssignment(word string) bool { return assignment.MatchString(word) }
+
 var packageRunners = []string{"bun", "npm", "pnpm", "yarn"}
 
 // yarnBuiltins are the first words `yarn` runs itself rather than as a
