@@ -108,7 +108,7 @@ different gate sets, so neither stands in for the other.
 
 ### `--failed`
 
-`gate --failed` still detects, then runs only the gates whose last result
+`gate --failed` still detects, then runs (printing `gate: also running <needs>` for the needs it pulls in) only the gates whose last result
 record for this root had status `fail`, `timeout`, `error`, `cancelled`, `interrupted`, or
 `not-found`, plus those
 skipped because a `needs` gate did not pass or an earlier gate failed (a serial

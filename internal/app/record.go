@@ -973,6 +973,7 @@ func selectFailed(ctx context.Context, root string, opts *options, stderr io.Wri
 		return InvalidUsage
 	}
 	// A kept gate reads what its needs build, so they run again with it.
+	var pulled []string
 	for changed := true; changed; {
 		changed = false
 		for _, g := range opts.gates {
@@ -982,9 +983,13 @@ func selectFailed(ctx context.Context, root string, opts *options, stderr io.Wri
 			for _, n := range g.needs {
 				if _, ok := want[n]; !ok {
 					want[n], changed = struct{}{}, true
+					pulled = append(pulled, n)
 				}
 			}
 		}
+	}
+	if len(pulled) > 0 {
+		fmt.Fprintf(stderr, "gate: also running %s\n", strings.Join(pulled, ", "))
 	}
 	opts.gates = slices.DeleteFunc(opts.gates, func(g gateSpec) bool {
 		_, ok := want[g.role]

@@ -1158,7 +1158,9 @@ func TestFailedRerunsTheNeedsOfAFailedGate(t *testing.T) {
 	qt.Assert(t, qt.IsNil(os.Remove(dep)))
 	qt.Assert(t, qt.IsNil(os.WriteFile(state, []byte("ok"), 0o600)))
 
-	runPassed(t, root, "--failed")
+	_, stderr, code = runGateTest(t, "-C", root, "--failed")
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.StringContains(stderr, "gate: also running build, deps"), qt.Commentf("stderr = %q", stderr))
 }
 
 // A failing partial run on the tree a full pass covered replaces that pass:
