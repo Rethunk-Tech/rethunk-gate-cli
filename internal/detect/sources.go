@@ -604,6 +604,11 @@ func pythonConventionGates(root string, proj *Project) (gates []Gate, skipped []
 		if declaresRuff(root) {
 			gates = append(gates, Gate{Name: "format", Argv: []string{"uv", "run", "ruff", "format", "--check", "."}, Source: "convention: python"})
 		}
+		// Declared only: deptry's scan root and first-party names are the
+		// project's own configuration, and `.` is the tool's documented default.
+		if data, err := readSmall(filepath.Join(root, "pyproject.toml")); err == nil && strings.Contains(string(data), "deptry") {
+			gates = append(gates, Gate{Name: "deptry", Argv: []string{"uv", "run", "deptry", "."}, Source: "convention: python"})
+		}
 		// pyrefly (99 uses) against mypy (4): the fleet has already moved,
 		// so the newer checker leads and mypy is the fallback.
 		//

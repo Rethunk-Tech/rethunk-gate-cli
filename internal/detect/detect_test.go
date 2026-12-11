@@ -393,6 +393,9 @@ func TestThePythonTestGateNeedsPytestDeclared(t *testing.T) {
 	declared := t.TempDir()
 	testutil.Write(t, declared, "pyproject.toml", "[dependency-groups]\ndev = [\"pytest>=8\"]\n")
 	qt.Check(t, qt.Equals(gateNamed(t, detect(t, declared), "test").Display(), "uv run pytest"))
+	qt.Check(t, qt.IsFalse(hasGate(detect(t, declared), "deptry")))
+	testutil.Write(t, declared, "pyproject.toml", "[dependency-groups]\ndev = [\"pytest>=8\", \"deptry\"]\n")
+	qt.Check(t, qt.Equals(gateNamed(t, detect(t, declared), "deptry").Display(), "uv run deptry ."))
 
 	laidOut := t.TempDir()
 	testutil.Write(t, laidOut, "pyproject.toml", "[project]\nname = \"demo\"\n")

@@ -299,7 +299,7 @@ file a test opened) than it saves.
    `--project` when `global.json` selects Microsoft.Testing.Platform) where a
    `*.sln`/`*.slnx` is at the root or exactly one `*.csproj`/`*.fsproj` is at
    the root or one directory down (absent `dotnet` is a note); `uv run pytest`
-   / `ruff` (with `ruff format --check` as `format` where ruff is declared) / `pyrefly` plus `uv audit` where `uv.lock` exists (pytest only if
+   / `ruff` (with `ruff format --check` as `format` where ruff is declared) / `pyrefly` plus `uv audit` where `uv.lock` exists and `uv run deptry .` as `deptry` where `pyproject.toml` names deptry (pytest only if
    a manifest names it or `tests/`, `test/`, `conftest.py`, or `pytest.ini`
    exists); `biome` / `tsc --noEmit` where `tsconfig.json` exists
    (`tsc -b --noEmit` when it names project references — without `-b` a
@@ -329,7 +329,7 @@ file a test opened) than it saves.
 
 No Rust typecheck gate: `cargo build` already type-checks.
 
-Roles: `build`, `format`, `typecheck`, `lint`, `knip`, `workflows`, `markdown`, `shell`,
+Roles: `build`, `format`, `typecheck`, `lint`, `deptry`, `knip`, `workflows`, `markdown`, `shell`,
 `canon`, `gitleaks`, `test`, `fuzz`, `vuln`. Aggregates `ci`, `check`, `verify`, `validate` (that
 precedence) are not roles. `all` is a build target, never an aggregate.
 
@@ -337,7 +337,7 @@ precedence) are not roles. `all` is a build target, never an aggregate.
   `lint`, `test`, `vuln`).
 - **Run**, appended, if none were.
 
-A note says which. `knip`, `workflows`, `markdown`, `shell`, `canon`, `gitleaks`, `fuzz` are not aggregated.
+A note says which. `deptry`, `knip`, `workflows`, `markdown`, `shell`, `canon`, `gitleaks`, `fuzz` are not aggregated.
 
 ### Leaving a directory out
 
