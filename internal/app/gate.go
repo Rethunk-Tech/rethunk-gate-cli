@@ -1327,6 +1327,43 @@ func doubled(limit time.Duration) string {
 // and SIGKILL to its process group; stopGraceOf lets a test shorten it.
 const defaultStopGrace = 5 * time.Second
 
+// armStop makes cmd stop as a gate does, before it starts: the whole process
+// group, not just the child, since a test runner that spawned workers would
+// otherwise leave them behind holding a port; SIGINT first, and a child that
+// ignores it still gets reaped rather than hanging the run it was supposed to
+// bound. finish, called once Wait has returned, reports whether a stop was
+// delivered. Wait returning means the command is gone, not its group: a
+// worker that ignored SIGINT, or is still handling it, gets the rest of the
+// grace.
+func armStop(ctx context.Context, cmd *exec.Cmd) (finish func() bool) {
+	setProcessGroup(cmd)
+	var killBy time.Time
+	cmd.Cancel = func() error {
+		killBy = time.Now().Add(stopGraceOf(ctx))
+		return interruptProcessGroup(cmd)
+	}
+	cmd.WaitDelay = stopGraceOf(ctx)
+	return func() bool {
+		if killBy.IsZero() {
+			return false
+		}
+		killProcessGroupBy(cmd, killBy)
+		return true
+	}
+}
+
+// activeRunEnv is the entry that marks a child as this gate's, and the
+// environment pairs that carry it. what follows the pid, a gate's log path,
+// and makes the entry one run's alone.
+func activeRunEnv(what string) (entry string, pairs []string) {
+	entry = activeRunVar + "=" + strconv.Itoa(os.Getpid()) + " " + what
+	pairs = []string{entry}
+	if ns := pidNamespace(); ns != "" {
+		pairs = append(pairs, activeRunNSVar+"="+ns)
+	}
+	return entry, pairs
+}
+
 // isolatedHomeBase is where a throwaway HOME is made: on disk, as a runner's
 // /home/runner is, and outside the temp and runtime directories that tests of
 // sandboxing code refuse a HOME or workdir in. The temp dir is the fallback.
@@ -1379,17 +1416,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	}
 
 	cmd := opts.environ().Command(runCtx, spec.argv[0], spec.argv[1:]...)
-	// Stop the whole process group, not just the child: a test runner that
-	// spawned workers would otherwise leave them behind holding a port.
-	setProcessGroup(cmd)
-	var killBy time.Time
-	cmd.Cancel = func() error {
-		killBy = time.Now().Add(stopGraceOf(ctx))
-		return interruptProcessGroup(cmd)
-	}
-	// A child that ignores SIGINT still gets reaped rather than hanging the
-	// run it was supposed to bound.
-	cmd.WaitDelay = stopGraceOf(ctx)
+	finishStop := armStop(ctx, cmd)
 	cmd.Dir = spec.dir
 	cmd.Env = childPWD(quickRaceExit(opts.environ(), pinTempDir(opts.environ(), opts.tempDir, childEnviron(opts.environ()))), spec.dir)
 	// Appended after the process environment, so the gate wins over an
@@ -1402,11 +1429,8 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
 	cmd.Env = skipGoTestCache(ctx, cmd.Env)
-	runEntry := activeRunVar + "=" + strconv.Itoa(os.Getpid()) + " " + res.logPath
-	cmd.Env = append(cmd.Env, activeRootsVar+"="+activeRootsValue(opts.environ(), spec.root, spec.dir), runEntry)
-	if ns := pidNamespace(); ns != "" {
-		cmd.Env = append(cmd.Env, activeRunNSVar+"="+ns)
-	}
+	runEntry, runPairs := activeRunEnv(res.logPath)
+	cmd.Env = append(append(cmd.Env, activeRootsVar+"="+activeRootsValue(opts.environ(), spec.root, spec.dir)), runPairs...)
 	if isolated {
 		cmd.Env = isolatedEnv(cmd.Env, home)
 	}
@@ -1459,12 +1483,9 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		runErr = cmd.Wait()
 	}
 	res.elapsed = time.Since(started)
-	// Wait returning means the command is gone, not its group: a worker that
-	// ignored SIGINT, or is still handling it, gets the rest of the grace. The
-	// group kill closes the pipe, so it comes before the wait on the pipe.
-	if !killBy.IsZero() {
+	// The group kill closes the pipe, so it comes before the wait on the pipe.
+	if finishStop() {
 		stopped = true
-		killProcessGroupBy(cmd, killBy)
 	}
 	// A process the command started may still hold the pipe: it gets the
 	// grace to finish writing, and a log it did not finish is reported cut

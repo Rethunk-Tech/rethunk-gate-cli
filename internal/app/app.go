@@ -1570,23 +1570,22 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 // failed, and returns its status and whether a stop signal ended it.
 func runInstall(ctx context.Context, install detect.Install, root string, stderr io.Writer) (code Code, stopped bool) {
 	cmd := env.From(ctx).Command(ctx, install.Argv[0], install.Argv[1:]...)
-	setProcessGroup(cmd)
-	var killBy time.Time
-	cmd.Cancel = func() error {
-		killBy = time.Now().Add(stopGraceOf(ctx))
-		return interruptProcessGroup(cmd)
-	}
-	cmd.WaitDelay = stopGraceOf(ctx)
+	finishStop := armStop(ctx, cmd)
 	cmd.Dir = install.Dir
-	cmd.Env = markRoot(env.From(ctx), root)
+	// An install has no log to name; its directory keeps the entry its own.
+	runEntry, runPairs := activeRunEnv("(install in " + install.Dir + ")")
+	cmd.Env = append(markRoot(env.From(ctx), root), runPairs...)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	err := cmd.Run()
-	stopped = !killBy.IsZero() || (err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()))
-	if !killBy.IsZero() {
-		killProcessGroupBy(cmd, killBy)
+	err := cmd.Start()
+	var childStart uint64
+	if err == nil {
+		childStart = processStart(cmd.Process.Pid)
+		err = cmd.Wait()
 	}
+	stopped = finishStop() || (err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()))
+	killOrphans(runEntry, childStart)
 	// exec returns ErrWaitDelay only for a command that exited 0 while a
 	// process it started still held the output.
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) {

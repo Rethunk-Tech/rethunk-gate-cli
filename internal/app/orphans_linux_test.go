@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
 
@@ -41,6 +42,26 @@ func TestGateKillsASetsidChildItLeftBehind(t *testing.T) {
 	}
 	t.Errorf("setsid child %d is still running after the gate passed", pid)
 	_ = os.Remove(pidFile)
+}
+
+// An install is stopped as a gate is, so what it detached goes with it too.
+func TestInstallKillsASetsidChildItLeftBehind(t *testing.T) {
+	t.Parallel()
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	// bun is also what runs a canon gate on a host that has one; only the
+	// install leaves the child, so the pid file names the install's.
+	installScript(t, "[ \"$1\" = install ] || exit 0; setsid sleep 300 >/dev/null 2>&1 & echo $! > "+pidFile)
+	root := t.TempDir()
+	testutil.Write(t, root, "bun.lock", "")
+	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
+	_, stderr, code := runGateTest(t, "-C", root)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+
+	gone := exited(pidFile)
+	for deadline := time.Now().Add(5 * time.Second); !gone() && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	qt.Check(t, qt.IsTrue(gone()), qt.Commentf("the install's setsid child is still running after the run"))
 }
 
 // A process that started before the gate's command cannot be its descendant,
