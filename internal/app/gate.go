@@ -446,8 +446,8 @@ func (s gateSpec) label() string {
 
 // verdictName leads a verdict line with the gate's name when it has one the
 // command does not already say, so a SKIP line, which has no trailer, maps back
-// to `gate run NAME`. display is what the line printed before names led:
-// label() on ok, short() on SKIP, stopped, TIMEOUT, memory-cap and FAIL.
+// to `gate run NAME`. display is label() on an ok line, where a long command
+// gives way to the log path, and short() everywhere else.
 func (s gateSpec) verdictName(display string) string {
 	if s.role == "" || s.role == display {
 		return display
