@@ -336,19 +336,17 @@ func (o options) readTree(ctx context.Context, root string) stored.State {
 // findReuse itself only answers for the whole set a bare run would judge.
 func requestedPass(ctx context.Context, root string, opts options, roles []string) (bool, string) {
 	opts = opts.withEnv(ctx)
-	rec, err := loadRecord(opts.environ(), root)
+	state := opts.readTree(ctx, root)
+	rec, err := loadCarried(ctx, opts.environ(), root, state)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return false, "missing"
 	case err != nil:
 		return false, "unreadable"
 	}
-	state := opts.readTree(ctx, root)
-	if !state.OK || rec.Schema != recordSchema || rec.Head != state.Head || rec.Status != state.Status {
-		return false, "stale"
-	}
-	if rec.Exit != 0 {
-		return false, "failed"
+	// A named set may sit whole in a partial record, so partial refuses nothing here.
+	if _, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, false, rec.Exit, state); reason != "" {
+		return false, reason
 	}
 	for _, role := range roles {
 		i := slices.IndexFunc(rec.Gates, func(g result) bool { return g.Name == role })
@@ -881,11 +879,14 @@ func lastFailedName(g result) string {
 
 // selectFailed keeps only the detected gates whose last record status was
 // fail, timeout, error, cancelled, interrupted, or not-found, plus those skipped because a need did
-// not pass or an earlier gate failed. Missing or stale records, and a last run with none of those
-// statuses, are a no-op: 129, with the reason on stderr.
+// not pass or an earlier gate failed. A record of another tree still names
+// them, and they all run: it cannot say which of them the edits fixed. A
+// missing record, and a last run with none of those statuses, are a no-op:
+// 129, with the reason on stderr.
 func selectFailed(ctx context.Context, root string, opts *options, stderr io.Writer) Code {
 	*opts = opts.withEnv(ctx)
-	rec, err := loadRecord(opts.environ(), root)
+	state := stored.ReadTree(ctx, root)
+	rec, err := loadCarried(ctx, opts.environ(), root, state)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintln(stderr, "gate: result record missing")
@@ -904,15 +905,13 @@ func selectFailed(ctx context.Context, root string, opts *options, stderr io.Wri
 			}
 		}
 	}
-	state := stored.ReadTree(ctx, root)
-	if !state.OK || rec.Schema != recordSchema || rec.Head != state.Head || rec.Status != state.Status {
-		fmt.Fprintln(stderr, "gate: result record stale")
-		// The names are still the best guess at what to run, and a stale
-		// record cannot say which of them the edits fixed.
-		if len(names) > 0 {
-			fmt.Fprintf(stderr, "gate: tree changed since the failed run; rerun with: gate run %s\n", strings.Join(names, " "))
+	if _, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state); reason == "stale" {
+		// A pass of another tree does not say this one has nothing failing.
+		if len(names) == 0 {
+			fmt.Fprintln(stderr, "gate: result record stale")
+			return InvalidUsage
 		}
-		return InvalidUsage
+		fmt.Fprintf(stderr, "gate: tree changed since the failed run; running what failed then: %s\n", strings.Join(names, ", "))
 	}
 	if len(want) == 0 {
 		fmt.Fprintln(stderr, "gate: no failed gates")

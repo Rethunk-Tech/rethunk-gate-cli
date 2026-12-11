@@ -110,8 +110,8 @@ different gate sets, so neither stands in for the other.
 record for this root had status `fail`, `timeout`, `error`, `cancelled`, `interrupted`, or
 `not-found`, plus those
 skipped because a `needs` gate did not pass or an earlier gate failed (a serial
-group or fail-fast). The record
-must name the current HEAD and this tree's status hash. Missing, stale, or
+group or fail-fast). A record of another tree (an edit since the failed run)
+still names them, and they all run; stderr says so. A missing record,
 no such gates, or none of them in this run (`quick`): the reason on stderr, exit 129. The re-run is a subset, so
 the record it writes is `partial`. Not combined with `gate run` or a named
 command.
@@ -976,7 +976,7 @@ with the codes below**. These apply only when `gate` could not run it.
 | 124 | Timed out and was killed |
 | 127 | Could not be executed |
 | 128 | `gate` could not proceed (log, unresolved command line) |
-| 129 | Wrong invocation; an untrusted origin without `--trust`; also `--failed` when the record is missing, stale, or has no fail/timeout/error/skipped-by-a-need gates |
+| 129 | Wrong invocation; an untrusted origin without `--trust`; also `--failed` when the record is missing or has no fail/timeout/error/skipped-by-a-need gates |
 | 130 | Interrupted; generally 128+the signal that reached `gate` |
 
 Any other value is the command's own status.

@@ -819,6 +819,19 @@ func TestFailedRerunsOnlyLastFailures(t *testing.T) {
 				qt.Assert(t, qt.Equals(code, Code(2)))
 				testutil.Write(t, root, "untracked", "x")
 			},
+			wantCode: Code(2),
+			err:      "tree changed since the failed run; running what failed then: test",
+			want:     []string{`"name":"test"`},
+			not:      []string{`"name":"build"`},
+		},
+		{
+			name:     "stale pass",
+			makefile: "build:\n\ttrue\n\ntest:\n\ttest -d .\n",
+			setup: func(t *testing.T, root string) {
+				_, _, code := runGateTest(t, "-C", root)
+				qt.Assert(t, qt.Equals(code, Success))
+				testutil.Write(t, root, "untracked", "x")
+			},
 			wantCode: InvalidUsage,
 			err:      "result record stale",
 		},
@@ -912,23 +925,6 @@ func TestFailedRerunsAGateSkippedByItsNeed(t *testing.T) {
 	_, stderr, code = runGateTest(t, "-C", root, "--failed")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.IsTrue(exists(marker)), qt.Commentf("--failed left the skipped gate unrun: stderr = %q", stderr))
-}
-
-// A stale record still names what failed, as a command to run, and keeps the
-// stale exit code.
-func TestFailedOnAStaleRecordHintsTheFailingNames(t *testing.T) {
-	t.Parallel()
-	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	root := t.TempDir()
-	testutil.Write(t, root, ".gate.toml", "[gates.alpha]\nrun = \"true\"\n\n[gates.beta]\nrun = \"false\"\n\n[gates.gamma]\nrun = \"exit 4\"\n")
-	committedRepo(t, root)
-	_, _, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Code(1)))
-	testutil.Write(t, root, "edited.txt", "x")
-
-	_, stderr, code := runGateTest(t, "-C", root, "--failed")
-	qt.Check(t, qt.Equals(code, InvalidUsage))
-	qt.Check(t, qt.StringContains(stderr, "tree changed since the failed run; rerun with: gate run beta gamma"), qt.Commentf("stderr = %q", stderr))
 }
 
 // The record is a convenience for other tools, so a run that cannot write one

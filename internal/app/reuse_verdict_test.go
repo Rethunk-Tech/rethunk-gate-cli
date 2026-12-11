@@ -133,6 +133,49 @@ func TestRecordReuseRefusesAGateTheRecordDoesNotHold(t *testing.T) {
 	qt.Check(t, qt.Equals(reason, "gates"))
 }
 
+// A named set takes the checks a bare run's skip takes, each with its own reason.
+func TestRecordReuseRefusesANamedSet(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		after  func(t *testing.T, root string)
+		reason string
+	}{
+		{"failed run", func(t *testing.T, root string) { mutateRecord(t, root, func(r *record) { r.Exit = 1 }) }, "failed"},
+		{"failed gate", func(t *testing.T, root string) { mutateRecord(t, root, func(r *record) { r.Gates[0].Status = "fail" }) }, "failed"},
+		{"edited tree", func(t *testing.T, root string) { testutil.Write(t, root, "new.txt", "x") }, "stale"},
+		{"other GOFLAGS", func(t *testing.T, _ string) { setenv(t, "GOFLAGS", "-tags=other") }, "fingerprint"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := namedRepo(t)
+			runPassed(t, root, "run", "g0")
+			tc.after(t, root)
+
+			_, reusable, reason := recordView(t, root, "g0")
+			qt.Check(t, qt.IsFalse(reusable))
+			qt.Check(t, qt.Equals(reason, tc.reason))
+		})
+	}
+}
+
+// Committing the gated tree leaves its pass this tree's, for a named set as
+// for the bare one.
+func TestRecordReuseCarriesANamedSetToACommit(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
+	committedRepo(t, root)
+	testutil.Write(t, root, "new.txt", "x")
+	runPassed(t, root)
+	commitAll(t, root, "second")
+
+	fresh, reusable, reason := recordView(t, root, "build")
+	qt.Check(t, qt.IsTrue(fresh))
+	qt.Check(t, qt.IsTrue(reusable), qt.Commentf("reason = %q", reason))
+}
+
 // With no record at all the answer is no, and the file is still not invented.
 func TestRecordReuseSaysNoWithNoRecord(t *testing.T) {
 	t.Parallel()

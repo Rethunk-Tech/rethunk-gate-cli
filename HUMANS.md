@@ -82,7 +82,7 @@ passing run over 45s prints one line naming the slowest gates.
 `gate --list` shows what it picked. `gate run test` runs that gate and any it `needs`.
 `gate quick` is format, lint and typecheck after an edit (files changed vs
 HEAD; `--all` for the whole project).
-`gate --failed` re-runs only the gates that failed last time.
+`gate --failed` re-runs only the gates that failed last time, including after the edit that fixes them.
 `gate doctor` reports what is cheap to fix here; `gate fix` applies the
 mechanical ones. `gate record` prints the last result for this tree.
 
