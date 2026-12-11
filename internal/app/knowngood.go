@@ -95,7 +95,7 @@ func knownGood(cacheDir, today, provenPath string, fetch allowed.Fetcher) (tag, 
 	if len(commit.SHA) != 40 {
 		return "", "", os.ErrInvalid
 	}
-	if data, err := json.Marshal(knownGoodAnswer{tag, commit.SHA}); err == nil && os.MkdirAll(cacheDir, 0o750) == nil {
+	if data, err := json.Marshal(knownGoodAnswer{tag, commit.SHA}); err == nil {
 		old, _ := filepath.Glob(filepath.Join(cacheDir, "*.json"))
 		for _, f := range old {
 			_ = os.Remove(f)

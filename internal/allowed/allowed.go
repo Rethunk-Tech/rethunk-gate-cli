@@ -246,7 +246,7 @@ func Load(repo, cacheDir, today string, fetch Fetcher) (Settings, error) {
 			return s, err
 		}
 	}
-	if data, err := json.Marshal(s); err == nil && os.MkdirAll(cacheDir, 0o750) == nil {
+	if data, err := json.Marshal(s); err == nil {
 		_ = stored.WriteAtomic(cache, ".cache-", data)
 	}
 	return s, nil
