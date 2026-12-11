@@ -85,9 +85,7 @@ func TestGoTestsCompileEverythingShapes(t *testing.T) {
 			root := t.TempDir()
 			files := map[string]string{"go.mod": "module m\n", "lib/lib.go": lib, "lib/lib_test.go": libTest}
 			maps.Copy(files, tc.files)
-			for path, body := range files {
-				testutil.Write(t, root, path, body)
-			}
+			testutil.WriteTree(t, root, files)
 			e := env.Env{"GOENV=off", "GOWORK="}
 			if tc.env != "" {
 				e = append(e, tc.env)

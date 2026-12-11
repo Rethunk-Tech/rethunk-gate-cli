@@ -33,6 +33,37 @@ func withEnv(ctx context.Context, kv string) context.Context {
 	return env.With(ctx, append(slices.Clone(env.From(ctx)), kv))
 }
 
+// turboProject is a Bun project with turbo installed, holding the two
+// manifests given, and returns its directory.
+func turboProject(t *testing.T, packageJSON, turboJSON string) string {
+	t.Helper()
+	dir := t.TempDir()
+	testutil.WriteTree(t, dir, map[string]string{
+		"package.json": packageJSON,
+		"turbo.json":   turboJSON,
+		"bun.lock":     "",
+	})
+	testutil.WriteExecutable(t, dir, "node_modules/.bin/turbo")
+	return dir
+}
+
+// fakeDotnetCtx is a context whose PATH holds nothing but a dotnet, when
+// installed, and whose GIT_DIR names no repository under root, so neither the
+// machine's SDK nor an enclosing checkout decides what is detected.
+func fakeDotnetCtx(t *testing.T, root string, installed bool) context.Context {
+	t.Helper()
+	bin := t.TempDir()
+	if installed {
+		// Windows finds a command by extension and has no /bin/true.
+		if runtime.GOOS == "windows" {
+			testutil.Write(t, bin, "dotnet.exe", "")
+		} else if err := os.Symlink("/bin/true", filepath.Join(bin, "dotnet")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return withEnv(withPath(t, bin), "GIT_DIR="+filepath.Join(root, ".not-a-git-dir"))
+}
+
 func withPath(t *testing.T, path string) context.Context {
 	return withEnv(t.Context(), "PATH="+path)
 }
@@ -127,11 +158,7 @@ func TestCompetingDeclarationsAreReportedNotResolvedSilently(t *testing.T) {
 // fix a shadow warning names, removing one declaration, would break them.
 func TestTurboDoesNotShadowThePackageScriptItRuns(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	testutil.Write(t, dir, "package.json", `{"scripts":{"build":"next build"}}`)
-	testutil.Write(t, dir, "turbo.json", `{"tasks":{"build":{}}}`)
-	testutil.Write(t, dir, "bun.lock", "")
-	testutil.WriteExecutable(t, dir, "node_modules/.bin/turbo")
+	dir := turboProject(t, `{"scripts":{"build":"next build"}}`, `{"tasks":{"build":{}}}`)
 
 	build := gateNamed(t, detect(t, dir), "build")
 	qt.Check(t, qt.StringContains(build.Display(), "turbo run build"),
@@ -146,11 +173,7 @@ func TestTurboDoesNotShadowThePackageScriptItRuns(t *testing.T) {
 // ran uncached beside a warm turbo cache.
 func TestTurboRootTaskCoversTheGate(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	testutil.Write(t, dir, "package.json", `{"scripts":{"lint":"biome check ."}}`)
-	testutil.Write(t, dir, "turbo.json", `{"tasks":{"//#lint":{}}}`)
-	testutil.Write(t, dir, "bun.lock", "")
-	testutil.WriteExecutable(t, dir, "node_modules/.bin/turbo")
+	dir := turboProject(t, `{"scripts":{"lint":"biome check ."}}`, `{"tasks":{"//#lint":{}}}`)
 
 	lint := gateNamed(t, detect(t, dir), "lint")
 	qt.Check(t, qt.StringContains(lint.Display(), "turbo run lint"),
@@ -163,12 +186,7 @@ func TestTurboRootTaskCoversTheGate(t *testing.T) {
 // duplication this reads away.
 func TestTurboDependsOnBetweenRolesSerialisesBoth(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	testutil.Write(t, dir, "package.json", `{"scripts":{"build":"next build","typecheck":"tsc --noEmit","lint":"biome check ."}}`)
-	testutil.Write(t, dir, "turbo.json",
-		`{"tasks":{"build":{},"typecheck":{"dependsOn":["build"]},"lint":{}}}`)
-	testutil.Write(t, dir, "bun.lock", "")
-	testutil.WriteExecutable(t, dir, "node_modules/.bin/turbo")
+	dir := turboProject(t, `{"scripts":{"build":"next build","typecheck":"tsc --noEmit","lint":"biome check ."}}`, `{"tasks":{"build":{},"typecheck":{"dependsOn":["build"]},"lint":{}}}`)
 
 	proj := detect(t, dir)
 	qt.Check(t, qt.IsTrue(gateNamed(t, proj, "build").Serial),
@@ -184,11 +202,7 @@ func TestTurboDependsOnBetweenRolesSerialisesBoth(t *testing.T) {
 // reading it as an ordering would serialise runs that never needed it.
 func TestTurboTopologicalDependsOnDoesNotSerialise(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	testutil.Write(t, dir, "package.json", `{"scripts":{"build":"tsc","typecheck":"tsc --noEmit"}}`)
-	testutil.Write(t, dir, "turbo.json", `{"tasks":{"build":{"dependsOn":["^build"]},"typecheck":{}}}`)
-	testutil.Write(t, dir, "bun.lock", "")
-	testutil.WriteExecutable(t, dir, "node_modules/.bin/turbo")
+	dir := turboProject(t, `{"scripts":{"build":"tsc","typecheck":"tsc --noEmit"}}`, `{"tasks":{"build":{"dependsOn":["^build"]},"typecheck":{}}}`)
 
 	proj := detect(t, dir)
 	qt.Check(t, qt.IsFalse(gateNamed(t, proj, "build").Serial),
@@ -623,11 +637,7 @@ func TestTheCiAggregateIsDeclinedOnlyWhenItsGatesAreScheduled(t *testing.T) {
 // deliberate decision the Makefile path states out loud.
 func TestATurboCiTaskIsReportedRatherThanRun(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
-	testutil.Write(t, dir, "turbo.json", `{"tasks":{"ci":{},"test":{}}}`)
-	testutil.Write(t, dir, "bun.lock", "")
-	testutil.WriteExecutable(t, dir, "node_modules/.bin/turbo")
+	dir := turboProject(t, `{"name":"demo"}`, `{"tasks":{"ci":{},"test":{}}}`)
 
 	proj := detect(t, dir)
 	qt.Check(t, qt.IsFalse(hasGate(proj, aggregateNames[0])), qt.Commentf("a ci gate was claimed: it would run every gate twice"))
@@ -1460,9 +1470,7 @@ func TestMarkdownGateFollowsTheConfig(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			for name, body := range c.files {
-				testutil.Write(t, dir, name, body)
-			}
+			testutil.WriteTree(t, dir, c.files)
 			bin := filepath.Join(dir, "no-such-bin")
 			if c.tool {
 				// LookPath answers by extension on Windows, so an
@@ -1616,9 +1624,7 @@ func TestYarnBerryInstallsImmutable(t *testing.T) {
 		"unpinned yarn": {"yarn.lock": ""},
 	} {
 		ws := t.TempDir()
-		for f, body := range files {
-			testutil.Write(t, ws, f, body)
-		}
+		testutil.WriteTree(t, ws, files)
 		want := []string{"yarn", "install", "--immutable"}
 		if name == "classic" || name == "unpinned yarn" {
 			want = []string{"yarn", "install", "--frozen-lockfile"}

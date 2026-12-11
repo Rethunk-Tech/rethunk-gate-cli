@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -120,20 +119,8 @@ func TestDotnetConvention(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			for name, body := range tt.files {
-				testutil.Write(t, root, name, body)
-			}
-			bin := t.TempDir()
-			if tt.dotnet {
-				// Windows finds a command by extension and has no /bin/true.
-				if runtime.GOOS == "windows" {
-					testutil.Write(t, bin, "dotnet.exe", "")
-				} else if err := os.Symlink("/bin/true", filepath.Join(bin, "dotnet")); err != nil {
-					t.Fatal(err)
-				}
-			}
-			ctx := withPath(t, bin)
-			ctx = withEnv(ctx, "GIT_DIR="+filepath.Join(root, ".not-a-git-dir"))
+			testutil.WriteTree(t, root, tt.files)
+			ctx := fakeDotnetCtx(t, root, tt.dotnet)
 
 			gates, skipped := conventionGates(ctx, root, &Project{Root: root, env: env.From(ctx)})
 			var got [][]string
@@ -307,16 +294,7 @@ func TestDotnetFormatIsSkippedExactlyWhenBuildIs(t *testing.T) {
 			root := t.TempDir()
 			testutil.Write(t, root, "App.slnx", "")
 			testutil.Write(t, root, "src/App/App.csproj", `<Project Sdk="Microsoft.NET.Sdk"></Project>`)
-			bin := t.TempDir()
-			if tc.dotnet {
-				if runtime.GOOS == "windows" {
-					testutil.Write(t, bin, "dotnet.exe", "")
-				} else if err := os.Symlink("/bin/true", filepath.Join(bin, "dotnet")); err != nil {
-					t.Fatal(err)
-				}
-			}
-			ctx := withPath(t, bin)
-			ctx = withEnv(ctx, "GIT_DIR="+filepath.Join(root, ".not-a-git-dir"))
+			ctx := fakeDotnetCtx(t, root, tc.dotnet)
 
 			gates, skipped := conventionGates(ctx, root, &Project{Root: root, env: env.From(ctx)})
 			ran := func(role string) bool {

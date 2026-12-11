@@ -121,8 +121,7 @@ func TestUnusableTimeoutsAreRefusedAllAtOnce(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\ntimeout = \"soon\"\n\n[gates.lint]\ntimeout = \"-1m\"\n")
 
-	_, err := Load(env.Env(os.Environ()), root)
-	qt.Assert(t, qt.IsNotNil(err))
+	err := loadErr(t, root)
 	for _, want := range []string{"gates.test.timeout", "soon", "gates.lint.timeout", "-1m", ProjectFile} {
 		qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), want)),
 			qt.Commentf("error = %v", err))
@@ -173,8 +172,7 @@ func TestDirIsSingleSpelling(t *testing.T) {
 		root := t.TempDir()
 		testutil.Write(t, root, ProjectFile, "[gates.test]\nworkdir = \"web\"\n")
 
-		_, err := Load(env.Env(os.Environ()), root)
-		qt.Assert(t, qt.IsNotNil(err))
+		err := loadErr(t, root)
 		qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), "workdir")),
 			qt.Commentf("error = %v", err))
 	})
@@ -183,8 +181,7 @@ func TestDirIsSingleSpelling(t *testing.T) {
 		root := t.TempDir()
 		testutil.Write(t, root, ProjectFile, "[gates.test]\ndir = \"\"\n")
 
-		_, err := Load(env.Env(os.Environ()), root)
-		qt.Assert(t, qt.IsNotNil(err))
+		err := loadErr(t, root)
 		qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), "gates.test.dir")),
 			qt.Commentf("error = %v", err))
 	})
@@ -252,8 +249,7 @@ func TestReservedAndMalformedEnvNamesAreRefused(t *testing.T) {
 			root := t.TempDir()
 			testutil.Write(t, root, ProjectFile, tc.body)
 
-			_, err := Load(env.Env(os.Environ()), root)
-			qt.Assert(t, qt.IsNotNil(err))
+			err := loadErr(t, root)
 			qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), tc.want)),
 				qt.Commentf("error = %v", err))
 		})
@@ -267,8 +263,7 @@ func TestNonStringEnvValueIsRefused(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test.env]\nFOO = 3\n")
 
-	_, err := Load(env.Env(os.Environ()), root)
-	qt.Assert(t, qt.IsNotNil(err))
+	err := loadErr(t, root)
 	qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), ProjectFile)),
 		qt.Commentf("error = %v", err))
 }
@@ -282,8 +277,7 @@ func TestUnknownKeysAreRefusedAllAtOnce(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\nrunn = \"go test\"\nseriall = true\n")
 
-	_, err := Load(env.Env(os.Environ()), root)
-	qt.Assert(t, qt.IsNotNil(err))
+	err := loadErr(t, root)
 	for _, want := range []string{"runn", "seriall", ProjectFile} {
 		qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), want)),
 			qt.Commentf("error = %v", err))
@@ -298,8 +292,7 @@ func TestMalformedTOMLRefusesAndNamesTheFile(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test\nrun = \"go test\"\n")
 
-	_, err := Load(env.Env(os.Environ()), root)
-	qt.Assert(t, qt.IsNotNil(err))
+	err := loadErr(t, root)
 	qt.Check(t, qt.IsTrue(strings.Contains(err.Error(), ProjectFile)),
 		qt.Commentf("error = %v", err))
 }
@@ -367,8 +360,7 @@ func TestDetectExcludeRefusesABadPattern(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[detect]\nexclude = [\"[\", \"\"]\n")
-	_, err := Load(env.Env(os.Environ()), root)
-	qt.Assert(t, qt.IsNotNil(err))
+	err := loadErr(t, root)
 	qt.Check(t, qt.StringContains(err.Error(), "detect.exclude has an unusable pattern"))
 }
 
@@ -376,17 +368,37 @@ func TestDetectExcludeRefusesABadPattern(t *testing.T) {
 // current directory: Load would then pick up a config from wherever the
 // caller stood, including after `gate -C`.
 func TestRelativeXDGConfigHomeIsIgnored(t *testing.T) {
-	home := t.TempDir()
+	relativeXDG(t, t.TempDir())
+	assertNoUserConfig(t)
+}
+
+// relativeXDG sets HOME, a relative XDG_CONFIG_HOME, and a working directory
+// holding a user config at that relative path, and returns the directory.
+func relativeXDG(t *testing.T, home string) string {
+	t.Helper()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", "xdg")
+	t.Setenv("XDG_CONFIG_HOME", "relative")
 	cwd := t.TempDir()
 	t.Chdir(cwd)
-	testutil.Write(t, cwd, "xdg/gate/config.toml", "[gates.test]\nrun = \"from-relative\"\n")
+	testutil.Write(t, cwd, "relative/gate/config.toml", "[gates.test]\nrun = \"from-relative\"\n")
+	return cwd
+}
 
+// assertNoUserConfig requires a load that read no file at all.
+func assertNoUserConfig(t *testing.T) {
+	t.Helper()
 	cfg, err := Load(env.Env(os.Environ()), t.TempDir())
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(cfg.Gates["test"].Run, ""))
 	qt.Check(t, qt.HasLen(cfg.Files, 0))
+}
+
+// loadErr loads root's config and requires the load to fail.
+func loadErr(t *testing.T, root string) error {
+	t.Helper()
+	_, err := Load(env.Env(os.Environ()), root)
+	qt.Assert(t, qt.IsNotNil(err))
+	return err
 }
 
 // A cycle is reported against the file that declares it. Naming the last file
@@ -399,8 +411,7 @@ func TestANeedsCycleNamesTheDeclaringFile(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.test]\nrun = \"go test\"\n")
 
-	_, err := Load(env.Env(os.Environ()), root)
-	qt.Assert(t, qt.IsNotNil(err))
+	err := loadErr(t, root)
 	qt.Check(t, qt.StringContains(err.Error(), user), qt.Commentf("error = %v", err))
 	qt.Check(t, qt.IsFalse(strings.Contains(err.Error(), filepath.Base(ProjectFile))), qt.Commentf("error = %v", err))
 }
@@ -414,8 +425,7 @@ func TestANeedsCycleNamesTheFileThatSetNeeds(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, ProjectFile, "[gates.a]\ntimeout = \"1m\"\n\n[gates.b]\nrun = \"true\"\nneeds = [\"a\"]\n")
 
-	_, err := Load(env.Env(os.Environ()), root)
-	qt.Assert(t, qt.IsNotNil(err))
+	err := loadErr(t, root)
 	qt.Check(t, qt.StringContains(err.Error(), user), qt.Commentf("error = %v", err))
 	qt.Check(t, qt.IsFalse(strings.Contains(err.Error(), filepath.Base(ProjectFile))), qt.Commentf("error = %v", err))
 }
@@ -529,22 +539,13 @@ needs = ["test", "coverage"]
 // exists not to hide. A user path that cannot be located is skipped, not
 // joined onto the working directory.
 func TestLoadRefusesAnUnreadableFileAndSkipsAnUnlocatableUserPath(t *testing.T) {
-	t.Setenv("HOME", "")
-	t.Setenv("XDG_CONFIG_HOME", "relative")
-	cwd := t.TempDir()
-	t.Chdir(cwd)
-	testutil.Write(t, cwd, "relative/gate/config.toml", "[gates.test]\nrun = \"from-relative\"\n")
+	cwd := relativeXDG(t, "")
 	testutil.Write(t, cwd, ".config/gate/config.toml", "[gates.test]\nrun = \"from-home\"\n")
-
-	cfg, err := Load(env.Env(os.Environ()), t.TempDir())
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.Equals(cfg.Gates["test"].Run, ""))
-	qt.Check(t, qt.HasLen(cfg.Files, 0))
+	assertNoUserConfig(t)
 
 	root := t.TempDir()
 	qt.Assert(t, qt.IsNil(os.Mkdir(filepath.Join(root, ProjectFile), 0o700)))
-	_, err = Load(env.Env(os.Environ()), root)
-	qt.Assert(t, qt.IsNotNil(err))
+	err := loadErr(t, root)
 	qt.Check(t, qt.StringContains(err.Error(), ProjectFile))
 }
 

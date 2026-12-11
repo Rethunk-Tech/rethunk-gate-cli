@@ -270,9 +270,7 @@ func committedFixture(t *testing.T, files map[string]string) (string, func(args 
 	t.Helper()
 	repo := t.TempDir()
 	git := gitFixture(t, repo)
-	for name, body := range files {
-		testutil.Write(t, repo, name, body)
-	}
+	testutil.WriteTree(t, repo, files)
 	git("add", ".")
 	git("commit", "--quiet", "-m", "first")
 	return repo, git

@@ -60,6 +60,14 @@ func Write(t *testing.T, dir, name, body string) {
 	writeFile(t, filepath.Join(dir, name), body, 0o644)
 }
 
+// WriteTree creates every fixture file in files, keyed by its path under dir.
+func WriteTree(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		Write(t, dir, name, body)
+	}
+}
+
 // Read returns a file's body, failing the test when it cannot be read.
 func Read(t *testing.T, path string) string {
 	t.Helper()
