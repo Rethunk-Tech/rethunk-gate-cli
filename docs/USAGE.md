@@ -290,7 +290,9 @@ file a test opened) than it saves.
    read from the module's own import clauses; kept wherever that reading
    could differ from the toolchain's: a `go.work`, vendored dependencies, a
    local `replace`, `-tags` or `-mod` in `GOFLAGS`) / `go test` /
-   `golangci-lint run --allow-parallel-runners` / `govulncheck`; `cargo build`
+   `golangci-lint run --allow-parallel-runners` / `govulncheck` (each as
+   `go tool <name>` where go.mod has a `tool` directive for it, behind a
+   `tools` gate that builds them once, in preference to a copy on PATH); `cargo build`
    / `test` / `clippy` / `audit`, plus `cargo fmt --check` as `format`; `dotnet build <sln-or-proj> -c Release`,
    `dotnet format <sln-or-proj> --verify-no-changes`, and, with a test
    project, `dotnet test … -c Release --no-build` (`--solution` or

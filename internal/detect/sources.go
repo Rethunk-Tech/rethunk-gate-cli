@@ -423,7 +423,24 @@ func goConventionGates(ctx context.Context, root string, proj *Project) (gates [
 		gates = append(gates, fuzzGates(root)...)
 		// golangci-lint (153 uses) subsumes go vet (220), so it wins where
 		// it is installed and vet is the fallback rather than both running.
-		if bin := resolve(root, proj, "golangci-lint"); bin != "" {
+		// A tool go.mod declares is the version the project pinned, so it
+		// outranks whatever copy PATH holds.
+		tools := goModTools(root)
+		var prebuild, needs []string
+		for _, name := range []string{"golangci-lint", "govulncheck"} {
+			if pkg, ok := tools[name]; ok {
+				prebuild = append(prebuild, pkg)
+			}
+		}
+		if len(prebuild) > 0 {
+			// Built once first: two `go tool` gates starting together would
+			// each compile the dependencies they share.
+			needs = []string{"tools"}
+			gates = append(gates, Gate{Name: "tools", Argv: append([]string{"go", "build", "-o", "/dev/null"}, prebuild...), Source: "convention: go"})
+		}
+		if _, ok := tools["golangci-lint"]; ok {
+			gates = append(gates, Gate{Name: "lint", Argv: []string{"go", "tool", "golangci-lint", "run", "--allow-parallel-runners", "./..."}, Source: "convention: go", Needs: needs})
+		} else if bin := resolve(root, proj, "golangci-lint"); bin != "" {
 			// --allow-parallel-runners: golangci-lint takes a global file lock
 			// and a second instance exits "parallel golangci-lint is running"
 			// rather than waiting. gate runs concurrently by default and is
@@ -439,13 +456,41 @@ func goConventionGates(ctx context.Context, root string, proj *Project) (gates [
 		// On by default. The fleet's shared setup-go action ships
 		// govulncheck opt-in and OFF, so running it here surfaces a
 		// vulnerability earlier than CI currently would.
-		if bin := resolve(root, proj, "govulncheck"); bin != "" {
+		if _, ok := tools["govulncheck"]; ok {
+			gates = append(gates, Gate{Name: "vuln", Argv: []string{"go", "tool", "govulncheck", "./..."}, Source: "convention: go", Needs: needs})
+		} else if bin := resolve(root, proj, "govulncheck"); bin != "" {
 			gates = append(gates, Gate{Name: "vuln", Argv: []string{bin, "./..."}, Source: "convention: go"})
 		} else {
 			skipped = append(skipped, Skip{Role: "vuln", Note: "govulncheck not installed; skipping the vuln gate (go install golang.org/x/vuln/cmd/govulncheck@latest)"})
 		}
 	}
 	return gates, skipped
+}
+
+// goModTools reads the `tool` directives of root's go.mod, keyed by the name
+// `go tool` runs each under: the last element of its package path.
+func goModTools(root string) map[string]string {
+	data, err := readSmall(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return nil
+	}
+	tools := map[string]string{}
+	block := false
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line, _, _ = strings.Cut(line, "//")
+		fields := strings.Fields(line)
+		switch {
+		case block && len(fields) == 1 && fields[0] == ")":
+			block = false
+		case block && len(fields) == 1:
+			tools[path.Base(fields[0])] = fields[0]
+		case len(fields) == 2 && fields[0] == "tool" && fields[1] == "(":
+			block = true
+		case len(fields) == 2 && fields[0] == "tool":
+			tools[path.Base(fields[1])] = fields[1]
+		}
+	}
+	return tools
 }
 
 func rustConventionGates(root string, proj *Project) (gates []Gate, skipped []Skip) {

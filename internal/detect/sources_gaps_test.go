@@ -159,6 +159,30 @@ func TestTurboCaretDepBeforeARoleEdgeStillSerialises(t *testing.T) {
 	qt.Check(t, qt.IsTrue(gateNamed(t, proj, "typecheck").Serial))
 }
 
+// A tool go.mod pins outranks the copy on PATH, and one without it keeps the
+// PATH ladder.
+func TestGoModToolDirectivesBecomeGoToolGates(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.Write(t, dir, "go.mod", "module demo\n\ngo 1.27\n\ntool (\n\tgithub.com/golangci/golangci-lint/v2/cmd/golangci-lint // pinned\n\tgolang.org/x/vuln/cmd/govulncheck\n)\n")
+	proj := detect(t, dir)
+	qt.Check(t, qt.DeepEquals(gateNamed(t, proj, "tools").Argv, []string{"go", "build", "-o", "/dev/null", "github.com/golangci/golangci-lint/v2/cmd/golangci-lint", "golang.org/x/vuln/cmd/govulncheck"}))
+	lint := gateNamed(t, proj, "lint")
+	qt.Check(t, qt.DeepEquals(lint.Argv, []string{"go", "tool", "golangci-lint", "run", "--allow-parallel-runners", "./..."}))
+	qt.Check(t, qt.DeepEquals(lint.Needs, []string{"tools"}))
+	qt.Check(t, qt.DeepEquals(gateNamed(t, proj, "vuln").Argv, []string{"go", "tool", "govulncheck", "./..."}))
+
+	single := t.TempDir()
+	testutil.Write(t, single, "go.mod", "module demo\n\ntool golang.org/x/vuln/cmd/govulncheck\n")
+	proj = detect(t, single)
+	qt.Check(t, qt.DeepEquals(gateNamed(t, proj, "tools").Argv, []string{"go", "build", "-o", "/dev/null", "golang.org/x/vuln/cmd/govulncheck"}))
+	qt.Check(t, qt.HasLen(gateNamed(t, proj, "lint").Needs, 0))
+
+	plain := t.TempDir()
+	testutil.Write(t, plain, "go.mod", "module demo\n")
+	qt.Check(t, qt.IsFalse(hasGate(detect(t, plain), "tools")))
+}
+
 func TestReadSmallRefusesNonRegularAndOversizeFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
