@@ -298,7 +298,69 @@ func ciScriptSteps(root string) []ciStep {
 			steps = append(steps, jobSteps(lines, job, filepath.Base(file)+" job "+name, env)...)
 		}
 	}
+	return append(steps, azureScriptSteps(root)...)
+}
+
+var azureStepKey = regexp.MustCompile(`^(\s*(?:-\s+)?)(?:script|bash):`)
+
+// azureScriptSteps reads the `script:` and `bash:` steps of every Azure
+// pipeline that runs on a push, by renaming those keys to the `run:` the
+// workflow reader understands.
+func azureScriptSteps(root string) []ciStep {
+	var steps []ciStep
+	for _, file := range azurePipelineFiles(root) {
+		data, err := readSmall(file)
+		if err != nil {
+			continue
+		}
+		lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+		if !azureTriggersOnPush(lines) {
+			continue
+		}
+		for i, line := range lines {
+			if strings.TrimSpace(line) != "steps:" {
+				continue
+			}
+			end := i + 1
+			for ; end < len(lines); end++ {
+				l := lines[end]
+				if IsBlankOrComment(l) || Indent(l) > Indent(line) || (Indent(l) == Indent(line) && strings.HasPrefix(l[Indent(l):], "- ")) {
+					continue
+				}
+				break
+			}
+			for _, item := range listItems(lines, i, end) {
+				step := slices.Clone(lines[item[0]:item[1]])
+				for k := range step {
+					step[k] = azureStepKey.ReplaceAllString(step[k], "${1}run:")
+					step[k] = strings.Replace(step[k], "workingDirectory:", "working-directory:", 1)
+				}
+				if st, ok := scriptStepOf(step, filepath.Base(file)+" steps", "", nil); ok {
+					steps = append(steps, st)
+				}
+			}
+		}
+	}
 	return steps
+}
+
+// azureTriggersOnPush reports whether a pipeline runs on a push. Azure
+// triggers on every push to every branch unless `trigger: none` says not to.
+func azureTriggersOnPush(lines []string) bool {
+	i, ok := topLevel(lines, "trigger")
+	if !ok {
+		return true
+	}
+	if _, rest, _ := strings.Cut(lines[i], ":"); unquote(stripComment(strings.TrimSpace(rest))) == "none" {
+		return false
+	}
+	for _, line := range lines[i+1:] {
+		if IsBlankOrComment(line) {
+			continue
+		}
+		return strings.TrimSpace(line) != "- none"
+	}
+	return true
 }
 
 // triggersOnPush reports whether a workflow runs on push or pull request, the

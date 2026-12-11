@@ -54,6 +54,18 @@ func TestCIRunBlockEndsAtASiblingKey(t *testing.T) {
 	qt.Check(t, qt.HasLen(got, 0), qt.Commentf("got %q", got))
 }
 
+// An Azure pipeline's `script:` steps are read, and one that opts out of
+// pushes with `trigger: none` is not.
+func TestCIScriptStepsReadsAzurePipelines(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, ".azuredevops/pipelines/build.yml", "steps:\n- script: bun run build\n  displayName: build\n- bash: echo hi\n")
+	testutil.Write(t, root, ".azuredevops/pipelines/manual.yml", "trigger: none\nsteps:\n  - script: bun run e2e\n")
+	steps := ciScriptSteps(root)
+	qt.Assert(t, qt.HasLen(steps, 1))
+	qt.Check(t, qt.Equals(steps[0].script, "build"))
+}
+
 // The gravewell shape: CI vets and race-tests Go, the gates run neither.
 func TestCIGapsNamesGoVetAndRaceTests(t *testing.T) {
 	t.Parallel()
