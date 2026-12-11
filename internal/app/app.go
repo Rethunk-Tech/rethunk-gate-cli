@@ -660,6 +660,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	if !ok {
 		return code
 	}
+	st.scopeFirst(ctx, dir)
 	if len(command) > 0 {
 		st.wholeCI = wholeCIRoot(ctx, dir, command)
 		opts.gates = append(opts.gates, gateSpec{
@@ -705,11 +706,6 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 		return code
 	}
 
-	// The size is final here. Re-exec before the lock, the installs and the
-	// temp dir: exec skips defers, so anything made first would be redone by
-	// the child and the parent's temp dir leaked.
-	scopeRun(ctx, opts.memory, opts.memExplicit, opts.environ())
-
 	// A wrapped command is a focused run and must not queue behind a full
 	// gate; it takes the lock only where .gate.toml sets [lock] scope,
 	// which is a project saying its runs share a resource.
@@ -730,6 +726,23 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	st.setBudget(project, configured, roles)
 	st.fullSet(ctx, len(roles) > 0)
 	return runGates(ctx, *opts, stdout, stderr)
+}
+
+// scopeFirst re-execs a run under its memory scope. The size is final once
+// the flags and the root's [limits] are read, which takes no detection, so the
+// exec comes before detection, the lock, the installs and the temp dir: exec
+// skips defers, so anything made first would be redone by the child and the
+// parent's temp dir leaked. A listing runs nothing and opens no scope.
+func (st *runState) scopeFirst(ctx context.Context, dir string) {
+	if st.opts.list || st.opts.jsonList {
+		return
+	}
+	limits := wrappedConfig(st.opts.environ(), dir)
+	size := st.opts.memory
+	if limits.HasMemory && !st.memSet {
+		size = limits.Memory
+	}
+	scopeRun(ctx, size, st.memSet || limits.HasMemory, st.opts.environ())
 }
 
 // listReuse tells a bare listing which stored pass a run would answer from.

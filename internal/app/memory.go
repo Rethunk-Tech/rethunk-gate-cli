@@ -16,6 +16,7 @@ import (
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
 // defaultMemory is the ceiling the whole run sits under unless a flag or
@@ -67,11 +68,39 @@ func memoryArgv(size string, available, noExpand bool, argv []string) []string {
 	return append(out, argv...)
 }
 
-// systemdRunNoExpand reports whether the installed systemd-run is 254 or
-// later, the first with --expand-environment.
-func systemdRunNoExpand(ctx context.Context, e env.Env) bool {
-	out, err := e.Command(ctx, "systemd-run", "--version").Output()
-	return err == nil && versionHasNoExpand(string(out))
+// systemdRunNoExpand reports whether the systemd-run at path is 254 or later,
+// the first with --expand-environment. The answer is kept in the state
+// directory beside the binary's size and mtime, so only a systemd-run this
+// user has not run gate under is asked for its version.
+func systemdRunNoExpand(ctx context.Context, e env.Env, path string) bool {
+	stamp, cache := "", ""
+	if info, err := os.Stat(path); err == nil {
+		if state, err := stored.StateDir(e); err == nil {
+			stamp = fmt.Sprintf("%s\x00%d\x00%d\x00", path, info.Size(), info.ModTime().UnixNano())
+			cache = filepath.Join(state, "gate", "systemd-run-version")
+		}
+	}
+	if cache != "" {
+		if b, err := os.ReadFile(cache); err == nil { //nolint:gosec // gate's own state file
+			if v, ok := strings.CutPrefix(string(b), stamp); ok && (v == "0" || v == "1") {
+				return v == "1"
+			}
+		}
+	}
+	out, err := e.Command(ctx, path, "--version").Output()
+	if err != nil {
+		return false
+	}
+	noExpand := versionHasNoExpand(string(out))
+	if cache != "" && os.MkdirAll(filepath.Dir(cache), 0o700) == nil {
+		// A lost or torn write only costs the next run its own probe.
+		answer := "0"
+		if noExpand {
+			answer = "1"
+		}
+		_ = os.WriteFile(cache, []byte(stamp+answer), 0o600)
+	}
+	return noExpand
 }
 
 func versionHasNoExpand(versionOutput string) bool {
@@ -206,7 +235,7 @@ func scopeRun(ctx context.Context, size string, explicit bool, e env.Env) {
 	if err != nil {
 		return
 	}
-	argv := memoryArgv(size, true, systemdRunNoExpand(ctx, e), append([]string{exe}, os.Args[1:]...))
+	argv := memoryArgv(size, true, systemdRunNoExpand(ctx, e, path), append([]string{exe}, os.Args[1:]...))
 	// systemd-run names a scope after its pid; gate is that pid after the
 	// exec, so when gate itself is the command of an outer scope the default
 	// name is taken. A unit name of our own cannot clash.

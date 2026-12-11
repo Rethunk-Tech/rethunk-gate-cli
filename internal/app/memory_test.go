@@ -414,6 +414,24 @@ func TestVersionHasNoExpand(t *testing.T) {
 	}
 }
 
+func TestSystemdRunVersionIsAskedOncePerBinary(t *testing.T) {
+	t.Parallel()
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	testutil.WriteScript(t, bin, "systemd-run", "#!/bin/sh\necho x >> "+calls+"\necho 'systemd 258 (258-1)'\n")
+	e := env.Env{"PATH=" + bin + ":/usr/bin:/bin", "GATE_STATE_DIR=" + t.TempDir()}
+	path := filepath.Join(bin, "systemd-run")
+	qt.Assert(t, qt.IsTrue(systemdRunNoExpand(t.Context(), e, path)))
+	qt.Assert(t, qt.IsTrue(systemdRunNoExpand(t.Context(), e, path)))
+	asked, err := os.ReadFile(filepath.Clean(calls))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(string(asked), "x\n"))
+
+	// A replaced binary is asked again.
+	testutil.WriteScript(t, bin, "systemd-run", "#!/bin/sh\necho 'systemd 253 (253.1-1.fc38)'\n")
+	qt.Check(t, qt.IsFalse(systemdRunNoExpand(t.Context(), e, path)))
+}
+
 func TestWrappedCommandTakesTheRepoMemoryCap(t *testing.T) {
 	origWrap, origAvail, origLimit, origExec := applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace
 	t.Cleanup(func() {
@@ -440,4 +458,18 @@ func TestWrappedCommandTakesTheRepoMemoryCap(t *testing.T) {
 	qt.Check(t, qt.Equals(capFor("[limits]\nmemory = \"8G\"\n"), "MemoryMax=8G"))
 	qt.Check(t, qt.Equals(capFor("[limits]\nmemory = \"8G\"\n", "--mem", "4G"), "MemoryMax=4G"))
 	qt.Check(t, qt.Equals(capFor(""), "MemoryMax=24G"))
+
+	// A detected run settles its size and re-execs before detection, so even
+	// a name no gate carries is refused inside the scope.
+	dir := t.TempDir()
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, ".gate.toml"), []byte("[limits]\nmemory = \"8G\"\n"), 0o600)))
+	var scoped []string
+	execReplace = func(_ string, argv, _ []string) error { scoped = argv; return nil }
+	_, _, code := runGateTest(t, "-C", dir, "run", "nosuchgate")
+	qt.Check(t, qt.Equals(code, InvalidUsage))
+	qt.Check(t, qt.IsTrue(slices.Contains(scoped, "MemoryMax=8G")))
+	// A listing runs nothing and opens no scope.
+	scoped = nil
+	runGateTest(t, "-C", dir, "--list")
+	qt.Check(t, qt.IsNil(scoped))
 }

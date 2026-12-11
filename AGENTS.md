@@ -40,7 +40,7 @@ Breaking one of these is silent.
 | A log close error is reported, not deferred away | Losing the log silently is the failure nobody would notice |
 | An interrupted gate still reaches `writeTrailer` and `Close` | An unfinished file gate opened is left empty |
 | An interrupt reports the signal that reached *gate* | The child dies of the signal gate sent it |
-| A memory-capped run re-execs gate once, as `systemd-run --user --scope … --` plus gate's own argv, before the lock, installs and temp dir; commands, display and logs are unchanged | One cgroup bounds every parallel gate; work done before the exec would run twice and its temp dir leak |
+| A memory-capped run re-execs gate once, as `systemd-run --user --scope … --` plus gate's own argv, before detection, the lock, installs and temp dir; commands, display and logs are unchanged | One cgroup bounds every parallel gate; work done before the exec would run twice and its temp dir leak |
 | Where systemd-run --user is missing, or gate was started by a systemd unit or sits under a memory cap, the run is not re-exec'd and says so once when the cap differs | A missing scope is not a failure; the unit's own stop and kill must still reach gate |
 | `--ndjson` under a mutex, from the finishing gate's own goroutine | Concurrent gates would interleave into an unparseable line |
 
