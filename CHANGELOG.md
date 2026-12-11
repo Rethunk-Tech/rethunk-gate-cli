@@ -29,6 +29,8 @@ Notable changes to `gate`. The format follows
 - Detecting a Go module no longer runs `go list -test ./...` to decide whether the convention build gate is needed: the module's import clauses are read in-process, which takes most of a second off every verb in a large module. Where that reading could differ from the toolchain's (a `go.work`, vendored dependencies, a local `replace`, `-tags` or `-mod` in `GOFLAGS`), the build gate stays.
 - A time limit or interrupt that lands just after the command exited, before gate has its status, no longer replaces that status with a timeout.
 - A process a frozen install detached with `setsid` no longer outlives the install: it is killed when the install ends, as a gate's is.
+- A CI step or script named `fuzz` in a repo with no Go fuzz targets no longer panics `gate`: only the convention fuzz gate is rotated.
+- `GATE_NO_LOCK`, `GATE_NO_LOAD_WAIT` and `GATE_ACTIONS_REFRESH` set to `0` or `false` no longer switch the feature off: every on/off switch reads empty, `0` and `false` as unset, as `GATE_NO_INSTALL` and `GATE_FUZZ` already did.
 - `gate --json record` judges `reuse` for the run its own `--timeout` and `--force-cache` describe, not for the default flags, so `gate --timeout 0 --json record` after a `--timeout 0` pass is reusable.
 - Workspace globs (`packages/**`, `!` exclusions) match nested packages and honour exclusions when a turbo gate is credited with the CI tools its packages run.
 - A bare `gate` after committing a tree whose named passes merged into a full record reuses that pass; the merged record is fingerprinted over the full gate set.

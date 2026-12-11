@@ -114,6 +114,7 @@ func TestVersionNamesTheLoadWaitAndLock(t *testing.T) {
 		{name: "worktree lock", user: config.Config{LockScope: "worktree"}, want: ", lock worktree"},
 		{name: "flags off", opts: options{noLoadWait: true, noLock: true}, user: user, want: "load wait off, lock off"},
 		{name: "env off", env: map[string]string{loadWaitOffEnv: "1", noLockEnv: "1"}, want: "load wait off, lock off"},
+		{name: "env 0 and false are unset", user: user, env: map[string]string{loadWaitOffEnv: "0", noLockEnv: "false"}, want: "max-load 32, max-load-wait 30m0s, lock repo"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

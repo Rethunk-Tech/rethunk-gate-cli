@@ -127,7 +127,7 @@ func allowedFindings(ctx context.Context, dir string, fetch allowed.Fetcher, tod
 		return nil, skip(err.Error())
 	}
 	cacheDir := filepath.Join(state, "gate", "actions-allowed")
-	if e.Getenv(actionsRefreshVar) != "" {
+	if envOn(e.Getenv, actionsRefreshVar) {
 		allowed.Forget(repo, cacheDir)
 	}
 	s, err := allowed.Load(repo, cacheDir, today, fetch)

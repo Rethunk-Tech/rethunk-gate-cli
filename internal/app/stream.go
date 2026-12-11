@@ -13,8 +13,14 @@ func ciEnv(getenv func(string) string) bool {
 	if getenv("GITHUB_ACTIONS") == "true" {
 		return true
 	}
-	ci := getenv("CI")
-	return ci != "" && ci != "false" && ci != "0"
+	return envOn(getenv, "CI")
+}
+
+// envOn reports whether an on/off environment switch is on: empty, "0" and
+// "false" all mean off, so exporting a switch as 0 never turns a feature off.
+func envOn(getenv func(string) string, name string) bool {
+	v := getenv(name)
+	return v != "" && v != "0" && v != "false"
 }
 
 // resolveStream decides whether output streams live. --no-stream beats

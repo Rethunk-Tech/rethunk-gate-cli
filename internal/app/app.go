@@ -385,7 +385,7 @@ func (st *runState) finalizeFlags(stderr io.Writer) (code Code, ok bool) {
 			opts.jobs, st.jobsSet = n, true
 		}
 	}
-	if v := opts.environ().Getenv("GATE_FUZZ"); v != "" && v != "0" && v != "false" {
+	if envOn(opts.environ().Getenv, "GATE_FUZZ") {
 		opts.fuzz = true
 	}
 	return Success, true
@@ -709,7 +709,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	// A wrapped command is a focused run and must not queue behind a full
 	// gate; it takes the lock only where .gate.toml sets [lock] scope,
 	// which is a project saying its runs share a resource.
-	lock := (detected || configured.LockScope != "") && !st.opts.noLock && st.opts.environ().Getenv(noLockEnv) == ""
+	lock := (detected || configured.LockScope != "") && !st.opts.noLock && !envOn(st.opts.environ().Getenv, noLockEnv)
 	release, code, done := st.lockAndSkip(ctx, dir, project, configured, lock, len(command) == 0 && len(roles) == 0, stdout, stderr)
 	if done {
 		return code
@@ -1558,7 +1558,7 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 	if len(project.Installs) == 0 {
 		return Success
 	}
-	if v := env.From(ctx).Getenv(noInstallEnv); v != "" && v != "0" && v != "false" {
+	if envOn(env.From(ctx).Getenv, noInstallEnv) {
 		fmt.Fprintf(stderr, "gate: installs skipped (%s)\n", noInstallEnv)
 		return Success
 	}

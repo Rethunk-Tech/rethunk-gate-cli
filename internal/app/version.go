@@ -92,7 +92,7 @@ func describeWaits(opts options, user config.Config) string {
 		load = fmt.Sprintf("max-load %g, max-load-wait %s", loadCeiling(opts.environ(), user.MaxLoad, runtime.NumCPU()), loadBound(opts.environ(), user.MaxLoadWait))
 	}
 	lock := "lock " + cmp.Or(user.LockScope, "repo")
-	if opts.noLock || opts.environ().Getenv(noLockEnv) != "" {
+	if opts.noLock || envOn(opts.environ().Getenv, noLockEnv) {
 		lock = "lock off"
 	}
 	return load + ", " + lock

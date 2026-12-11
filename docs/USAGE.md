@@ -145,7 +145,8 @@ An install is bounded like a gate: it runs under `--timeout` in its own
 process group, so a stop reaches the postinstall scripts it started, and a
 stalled install is killed at the limit and reports 124 rather than hanging.
 
-`GATE_NO_INSTALL=1` (or `true`) skips it, printing
+`GATE_NO_INSTALL=1` skips it (every on/off `GATE_*` switch reads empty, `0` and
+`false` as unset, and anything else as on), printing
 `gate: installs skipped (GATE_NO_INSTALL)` once, so a caller that installed
 this checkout earlier in the same session does not pay for the sync on every
 later pass. It is the caller's statement, never gate's: gate does not set it

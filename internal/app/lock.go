@@ -21,7 +21,7 @@ import (
 // interrupted by a context. A var so the suite can shorten it.
 var lockPoll = 100 * time.Millisecond
 
-// noLockEnv skips the lock, like --no-lock, when set to anything non-empty.
+// noLockEnv skips the lock, like --no-lock, when on (envOn).
 const noLockEnv = "GATE_NO_LOCK"
 
 // onLockWait runs once when a run first finds its lock held; the suite uses

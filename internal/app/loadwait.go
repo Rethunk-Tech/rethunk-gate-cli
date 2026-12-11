@@ -18,7 +18,7 @@ const (
 	// not hang the run.
 	loadWaitBound = 2 * time.Minute
 	loadWaitPoll  = time.Second
-	// loadWaitOffEnv disables the wait when set to anything non-empty.
+	// loadWaitOffEnv disables the wait when on (envOn).
 	loadWaitOffEnv = "GATE_NO_LOAD_WAIT"
 	// loadMaxEnv sets the wait ceiling as an absolute 1-minute load average.
 	loadMaxEnv = "GATE_MAX_LOAD"
@@ -86,7 +86,7 @@ type loadWaiter struct {
 }
 
 func newLoadWaiter(opts options, stderr io.Writer) *loadWaiter {
-	if opts.noLoadWait || opts.environ().Getenv(loadWaitOffEnv) != "" {
+	if opts.noLoadWait || envOn(opts.environ().Getenv, loadWaitOffEnv) {
 		return nil
 	}
 	return &loadWaiter{env: opts.environ(), stderr: stderr, read: systemLoad, poll: loadWaitPoll, bound: loadBound(opts.environ(), opts.maxLoadWait), max: opts.maxLoad}
