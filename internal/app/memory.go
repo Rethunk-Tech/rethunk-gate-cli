@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"iter"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -278,6 +279,25 @@ func cgroupDir() (string, bool) {
 	return "", false
 }
 
+// cgroupLevels yields this process's cgroup directory, then each ancestor
+// below the cgroup root: a limit on any of them bounds this process.
+func cgroupLevels() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		dir, ok := cgroupDir()
+		for ; ok && len(dir) > len(cgroupFS); dir = filepath.Dir(dir) {
+			if !yield(dir) {
+				return
+			}
+		}
+	}
+}
+
+// cgroupFile is one control file of a cgroup directory, trimmed.
+func cgroupFile(dir, name string) (string, bool) {
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, name)))
+	return strings.TrimSpace(string(data)), err == nil
+}
+
 // cgroupLimit walks from this process's cgroup up to the root and returns the
 // smallest numeric memory.max on the way, with capped true when there is one:
 // a cap on an ancestor bounds this process as much as one on its own cgroup,
@@ -286,15 +306,14 @@ func cgroupDir() (string, bool) {
 // told from no scope, so that counts as capped with limit 0: the re-exec would
 // repeat in every child.
 var cgroupLimit = func() (limit uint64, capped bool) {
-	dir, ok := cgroupDir()
 	seen := false
-	for ; ok && len(dir) > len(cgroupFS); dir = filepath.Dir(dir) {
-		data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "memory.max")))
-		if err != nil {
+	for dir := range cgroupLevels() {
+		data, ok := cgroupFile(dir, "memory.max")
+		if !ok {
 			continue
 		}
 		seen = true
-		if n, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64); err == nil && (!capped || n < limit) {
+		if n, err := strconv.ParseUint(data, 10, 64); err == nil && (!capped || n < limit) {
 			limit, capped = n, true
 		}
 	}
@@ -306,13 +325,12 @@ var cgroupLimit = func() (limit uint64, capped bool) {
 // sibling scope does not inherit them, so scopeRun restates them or the run
 // would escape the caller's quota.
 var cgroupQuota = func() (cpu, pids string) {
-	dir, ok := cgroupDir()
 	var best float64
 	var bestPids uint64
-	for ; ok && len(dir) > len(cgroupFS); dir = filepath.Dir(dir) {
-		if data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "cpu.max"))); err == nil {
+	for dir := range cgroupLevels() {
+		if data, ok := cgroupFile(dir, "cpu.max"); ok {
 			var quota, period float64
-			if n, _ := fmt.Sscanf(string(data), "%f %f", &quota, &period); n == 2 && period > 0 {
+			if n, _ := fmt.Sscanf(data, "%f %f", &quota, &period); n == 2 && period > 0 {
 				// systemd refuses more than two decimals; flooring keeps the
 				// restated quota from exceeding the enclosing one.
 				if pct := math.Floor(quota*100/period*100) / 100; best == 0 || pct < best {
@@ -321,8 +339,8 @@ var cgroupQuota = func() (cpu, pids string) {
 				}
 			}
 		}
-		if data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "pids.max"))); err == nil {
-			if n, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64); err == nil && (bestPids == 0 || n < bestPids) {
+		if data, ok := cgroupFile(dir, "pids.max"); ok {
+			if n, err := strconv.ParseUint(data, 10, 64); err == nil && (bestPids == 0 || n < bestPids) {
 				bestPids = n
 				pids = strconv.FormatUint(n, 10)
 			}
@@ -334,20 +352,19 @@ var cgroupQuota = func() (cpu, pids string) {
 // cgroupUsed is memory.current at the level whose memory.max is tightest: what
 // already counts against the cap that bounds this process.
 var cgroupUsed = func() uint64 {
-	dir, ok := cgroupDir()
 	var limit, used uint64
-	for ; ok && len(dir) > len(cgroupFS); dir = filepath.Dir(dir) {
-		data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "memory.max")))
-		if err != nil {
+	for dir := range cgroupLevels() {
+		data, ok := cgroupFile(dir, "memory.max")
+		if !ok {
 			continue
 		}
-		n, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+		n, err := strconv.ParseUint(data, 10, 64)
 		if err != nil || (limit != 0 && n >= limit) {
 			continue
 		}
 		limit = n
-		cur, _ := os.ReadFile(filepath.Clean(filepath.Join(dir, "memory.current")))
-		used, _ = strconv.ParseUint(strings.TrimSpace(string(cur)), 10, 64)
+		cur, _ := cgroupFile(dir, "memory.current")
+		used, _ = strconv.ParseUint(cur, 10, 64)
 	}
 	return used
 }
