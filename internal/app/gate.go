@@ -1248,7 +1248,11 @@ func writeFailedSteps(w io.Writer, results []gateResult) {
 		if name == "" {
 			continue
 		}
-		fmt.Fprintf(w, "gate: failed: %s -> %s\n", name, log)
+		word := "failed"
+		if res.excused() {
+			word = "failed (allowed)"
+		}
+		fmt.Fprintf(w, "gate: %s: %s -> %s\n", word, name, log)
 	}
 }
 
