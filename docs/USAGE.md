@@ -688,7 +688,8 @@ finding was applied/skipped; a failed write is a failure.
 | `dependabot-npm-in-bun` | `package-ecosystem: bun` on each flagged entry in `.github/dependabot.yml` |
 | `actions-floating-ref` / `actions-stale-ref` | pin named shared-action refs to doctor's tag |
 | `go-no-govulncheck` | skip — `go install` is machine-wide |
-| `python-no-audit` / `rust-no-clippy` / `bun-no-audit` | skip — the remedy is not a one-line repo edit |
+| `bun-no-audit` | append `[gates.vuln]` running the audit-bun script to `.gate.toml`; skip when a `vuln` gate there runs a different command |
+| `python-no-audit` / `rust-no-clippy` | skip — the remedy is not a one-line repo edit |
 | `go-test-no-race` | skip — Fix names a test target or a workflow step |
 | `no-ci` | skip — a workflow needs a template choice |
 | `missing-gate-*` | skip — adding a script is ambiguous |

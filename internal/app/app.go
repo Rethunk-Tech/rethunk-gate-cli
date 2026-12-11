@@ -65,7 +65,7 @@ runs one by name.
 Commands:
   <command>     run that command as a gate
   run NAME...   run the named gates: build, format, typecheck, lint, knip,
-                workflows, markdown, shell, canon, test, vuln, and any others .gate.toml declares
+                workflows, markdown, shell, canon, test, fuzz, vuln, and any others .gate.toml declares
   quick         format, lint and typecheck, files changed vs HEAD
                 (--all for the whole project; skips test, build, knip, vuln, e2e)
   doctor        report what is cheap to fix here (read-only)
@@ -1286,7 +1286,7 @@ func missingRoles(roles []string, gates []gateSpec) []string {
 }
 
 func appendNote(notes []string, note string) []string {
-	if note == "" {
+	if note == "" || slices.Contains(notes, note) {
 		return notes
 	}
 	return append(notes, note)
@@ -1306,6 +1306,8 @@ func leftOutNote(cfg config.Config, root string, g detect.Gate) (detect.Gate, st
 			return g, "canon, but detect.exclude in .gate.toml leaves it out", true
 		case strings.HasPrefix(g.Source, "CI working-directory "):
 			return g, "CI runs " + strings.TrimSuffix(g.Name, "-vuln") + "/, but detect.exclude in .gate.toml leaves it out", true
+		case strings.HasPrefix(g.Source, "nested project "):
+			return g, "nested project " + strings.TrimSuffix(g.Name, "-vuln") + "/, but detect.exclude in .gate.toml leaves it out", true
 		}
 		return g, "", true
 	}

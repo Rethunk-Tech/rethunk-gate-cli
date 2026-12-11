@@ -171,6 +171,7 @@ func TestExcludeDropsNestedVulnGateAndSaysNothingOfCI(t *testing.T) {
 	// Listed as a vuln gate where cargo-audit is installed, else as a skip note naming the directory.
 	stdout, _, _ := runGateTest(t, "-C", root, "--list")
 	qt.Check(t, qt.StringContains(stdout, "rust/tmpl"))
+	gated := strings.Contains(stdout, "from nested project rust/tmpl")
 
 	testutil.Write(t, root, ".gate.toml", "[detect]\nexclude = [\"rust/tmpl\"]\n")
 	stdout, _, _ = runGateTest(t, "-C", root, "--list")
@@ -178,4 +179,6 @@ func TestExcludeDropsNestedVulnGateAndSaysNothingOfCI(t *testing.T) {
 	// TestExcludedNestedPackageSkipDoesNotMakeThePassPartial.
 	qt.Check(t, qt.IsFalse(strings.Contains(stdout, "rust/tmpl-vuln")))
 	qt.Check(t, qt.IsFalse(strings.Contains(stdout, "from nested project rust/tmpl")))
+	// A gate the exclusion removed is named once, as a nested project.
+	qt.Check(t, qt.Equals(strings.Count(stdout, "note: nested project rust/tmpl/, but detect.exclude in .gate.toml leaves it out"), map[bool]int{true: 1}[gated]))
 }
