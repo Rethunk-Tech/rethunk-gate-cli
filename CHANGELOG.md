@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Added
 
+- Gate key `requires = "<probe>"`: the probe runs before the gate, and when it exits non-zero the gate is skipped with the reason and the record is partial, where a guard inside `run` reported a pass for a command that never ran.
 - Gate key `ci = false`: the gate runs locally and by name, and a bare run in CI leaves it out and says `gate: N gate(s) skipped in CI (ci = false in .gate.toml)`, where a `[ -n "$CI" ] ||` guard reported a pass for a command that never ran.
 - A run held back by load says so as the wait starts, `gate: waiting for load (L > MAX, up to BOUND)`, instead of staying silent until it ends; `--quiet` drops the line.
 - `gate --json record [GATE...]` gains `reuse`: whether a run of those gates here (every gate a bare run would judge when none are named) would answer from the stored pass instead of running, and the one check that refused it (`missing`, `stale`, `partial`, `failed`, `expired`, `gates`, `fingerprint`, `dirty`, `no gates`, `detection`, `not a bare run`). It is the same `findReuse` check a bare run's skip takes, and it still writes nothing.

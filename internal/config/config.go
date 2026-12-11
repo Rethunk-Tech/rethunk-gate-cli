@@ -103,6 +103,12 @@ type Gate struct {
 	Isolate    bool
 	HasIsolate bool
 
+	// Requires is a probe run before the gate, in its directory and
+	// environment. A probe that exits non-zero skips the gate and leaves
+	// the run partial, where a guard inside `run` would report a pass for
+	// a command that never ran.
+	Requires string
+
 	// Source is the file this gate's settings came from, so --list can name
 	// it. A gate that loses its source silently undoes the point of --list.
 	Source string
@@ -231,6 +237,7 @@ type FileGate struct {
 	E2E          *bool             `toml:"e2e"`
 	CI           *bool             `toml:"ci"`
 	Isolate      *bool             `toml:"isolate"`
+	Requires     *string           `toml:"requires"`
 }
 
 // ParseTimeout reads a timeout wherever one is written -- the --timeout flag
@@ -584,6 +591,13 @@ func mergeGate(name string, merged Gate, g FileGate, path string) (Gate, []strin
 	}
 	if g.Isolate != nil {
 		merged.Isolate, merged.HasIsolate = *g.Isolate, true
+	}
+	if g.Requires != nil {
+		if strings.TrimSpace(*g.Requires) == "" {
+			unusable = append(unusable, fmt.Sprintf("gates.%s.requires is empty", name))
+		} else {
+			merged.Requires = *g.Requires
+		}
 	}
 	return merged, unusable
 }

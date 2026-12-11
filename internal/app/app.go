@@ -1445,6 +1445,9 @@ func applyDirAndAllow(spec *gateSpec, name string, c config.Gate, root string) e
 	if c.HasIsolate {
 		spec.isolate, spec.hasIsolate = c.Isolate, true
 	}
+	if c.Requires != "" {
+		spec.requires = c.Requires
+	}
 	return nil
 }
 

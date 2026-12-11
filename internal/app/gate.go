@@ -363,6 +363,10 @@ type gateSpec struct {
 	// trailer -- so allowing is never hiding.
 	allowFailure bool
 
+	// requires is a probe run before the gate; a non-zero exit skips the
+	// gate and makes the run partial.
+	requires string
+
 	// hasDir records that dir came from configuration rather than the
 	// default. The listing prints a configured directory and stays quiet
 	// about the default, which every detected gate shares.
@@ -459,6 +463,9 @@ type gateResult struct {
 	// ci-no-final-gate check exists to condemn.
 	skipped    bool
 	skipReason string
+	// unmet marks a skip the gate's own `requires` probe caused. It fails
+	// nothing and stops no serial group, but the run is partial.
+	unmet bool
 
 	// interrupted marks a gate stopped because gate itself was signalled. It
 	// is not a failure and must never be reported as one -- the same
@@ -704,7 +711,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 		}
 	}
 	opts.outcome.recordRun(start.tree, results)
-	opts.partialWhy = readPartialWhy(opts.partialFile)
+	opts.partialWhy = append(readPartialWhy(opts.partialFile), unmetWhy(results)...)
 	code := report(results, opts, stdout, stderr)
 	if userStop && stopped {
 		code = Interrupted
@@ -896,6 +903,9 @@ func (g *groupRun) run(ctx context.Context, group []int) {
 		// the project allowed this failure, in which case the
 		// group runs on past it.
 		res := g.results[i]
+		if res.unmet {
+			continue
+		}
 		if !res.started || (res.code != Success && !res.excused()) {
 			if g.stopFast != nil && res.started {
 				g.stopFast()
@@ -1440,6 +1450,52 @@ func isolatedHomeBase(e env.Env) string {
 	return cmp.Or(childTempDir(e), e.TempDir())
 }
 
+// unmetWhy names the gates an unmet `requires` skipped.
+func unmetWhy(results []gateResult) (why []string) {
+	for _, res := range results {
+		if res.unmet {
+			why = append(why, res.spec.short()+" skipped: "+res.skipReason)
+		}
+	}
+	return why
+}
+
+// probeRequires runs a gate's `requires` probe the way its command would run:
+// same shell, directory, environment and time limit. Its output is dropped.
+// It returns why the gate must not run, or "" when the probe exited 0.
+func probeRequires(ctx context.Context, spec gateSpec, opts options, home string) string {
+	if spec.requires == "" {
+		return ""
+	}
+	if spec.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = withLimit(ctx, spec.timeout)
+		defer cancel()
+	}
+	argv := shellArgv(spec.requires)
+	cmd := opts.environ().Command(ctx, argv[0], argv[1:]...)
+	finishStop := armStop(ctx, cmd)
+	cmd.Dir = spec.dir
+	cmd.Env = childPWD(pinTempDir(opts.environ(), opts.tempDir, childEnviron(opts.environ())), spec.dir)
+	for k, v := range spec.env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	cmd.Env = append(cmd.Env, activeRootsVar+"="+activeRootsValue(opts.environ(), spec.root, spec.dir))
+	if home != "" {
+		cmd.Env = isolatedEnv(cmd.Env, home)
+	}
+	err := cmd.Run()
+	finishStop()
+	if err == nil {
+		return ""
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() >= 0 {
+		return fmt.Sprintf("requires `%s` exited %d", spec.requires, exit.ExitCode())
+	}
+	return fmt.Sprintf("requires `%s`: %v", spec.requires, err)
+}
+
 // runOne runs a single gate, sending every byte it writes to a log file and
 // keeping only a bounded summary in memory.
 func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
@@ -1459,6 +1515,13 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		}
 		home = dir
 		defer func() { _ = removeAllWritable(home) }()
+	}
+
+	// Before the log is opened: the log holds the command's bytes and the
+	// trailer, and a gate that never ran has neither.
+	if reason := probeRequires(ctx, spec, opts, home); reason != "" {
+		// An interrupted probe judged nothing: the gate is unreached.
+		return gateResult{spec: spec, ran: ctx.Err() == nil, skipped: ctx.Err() == nil, unmet: ctx.Err() == nil, skipReason: reason}
 	}
 
 	file, err := openLog(opts.environ(), &res, spec)

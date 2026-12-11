@@ -58,3 +58,32 @@ func TestLocalOnlyGateIsSkippedInCIWithAReason(t *testing.T) {
 	qt.Check(t, qt.Equals(code, InvalidUsage))
 	qt.Check(t, qt.StringContains(stderr, "e2e, fuzz or ci = false"))
 }
+
+// An unmet `requires` skips the gate without running it or failing the run,
+// and the record cannot stand in for a full pass; a met one changes nothing.
+func TestRequiresProbeDecidesWhetherTheGateRuns(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	for _, tc := range []struct {
+		probe string
+		runs  bool
+	}{{"echo probe-noise; exit 3", false}, {`test "$WANT" = yes`, true}} {
+		root := t.TempDir()
+		testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
+		testutil.Write(t, root, ".gate.toml", "[gates.g0]\nrun = \"touch ran\"\nrequires = '"+tc.probe+"'\nserial = true\n[gates.g0.env]\nWANT = \"yes\"\n[gates.g1]\nrun = \"touch after\"\nserial = true\n")
+		committedRepo(t, root)
+		stdout, stderr, code := runGateTest(t, "-C", root)
+		qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+		qt.Check(t, qt.Equals(exists(filepath.Join(root, "ran")), tc.runs))
+		qt.Check(t, qt.IsTrue(exists(filepath.Join(root, "after"))))
+		qt.Check(t, qt.IsFalse(strings.Contains(stdout+stderr, "probe-noise\n")))
+		rec, err := loadRecord(testEnv(t), root)
+		qt.Assert(t, qt.IsNil(err))
+		qt.Check(t, qt.Equals(rec.Partial, !tc.runs))
+		if !tc.runs {
+			qt.Check(t, qt.StringContains(stderr, "(not run: requires `echo probe-noise; exit 3` exited 3)"))
+			qt.Check(t, qt.Equals(rec.Gates[0].Status, "skipped"))
+			qt.Check(t, qt.Equals(rec.Gates[0].Log, ""))
+		}
+	}
+}

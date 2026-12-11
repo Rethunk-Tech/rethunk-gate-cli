@@ -555,7 +555,7 @@ allow-failure = true
 MDBOOK_VERSION = "0.4"
 ```
 
-Gate keys: `run`, `serial`, `needs`, `timeout`, `dir`, `env`, `allow-failure`, `e2e`, `ci`, `isolate`.
+Gate keys: `run`, `serial`, `needs`, `timeout`, `dir`, `env`, `allow-failure`, `e2e`, `ci`, `isolate`, `requires`.
 Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `trusted-orgs` ([`--trust`](#--trust)), `max-load`, `max-load-wait` ([Load wait](#load-wait)), `[detect] exclude`, `[lock] scope` ([`Concurrent runs`](#concurrent-runs)), `[limits] memory` ([Memory cap](#memory-cap)), `[quick] gates` ([`gate quick`](#gate-quick)).
 
 `run` is a shell string (`sh` / `cmd`). It runs under `sh -c` without `-e`, so in a multi-line `run` only the last command's status counts: guard earlier lines with `|| exit 1`, or start the string with `set -e`.
@@ -582,6 +582,21 @@ environment. `GATE_ACTIVE_ROOTS` is reserved.
 all-allowed exits 0); text still prints `FAIL (allowed)`; NDJSON keeps the
 real `status` plus `"allowed": true`; log trailer unchanged; serial groups
 continue; interrupted/skipped and log-write failures are not excusable.
+
+`requires` is a probe: a shell string like `run`, run before the gate in the
+gate's `dir`, `env` and `timeout`. When it exits non-zero the gate's command
+does not run: the gate is `skipped`, stderr says
+``gate: SKIP  <gate>  (not run: requires `<probe>` exited N)``, the run does
+not fail, a serial group runs on past it, and the record is partial, so it
+never stands in for a full pass. A gate that `needs` it is skipped too. The
+probe's output is dropped and the skipped gate writes no log. The probe is
+part of the gate's fingerprint. An empty `requires` refuses the file.
+
+```toml
+[gates.db]
+run = "supabase test db"
+requires = "supabase status"
+```
 
 Adds and overrides, never replaces. A config `run` filling a role left empty
 for want of a tool clears that missing-tool note.

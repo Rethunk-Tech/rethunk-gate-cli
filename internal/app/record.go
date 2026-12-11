@@ -893,7 +893,8 @@ func gateFingerprints(ctx context.Context, opts options) (exact, portable string
 			AllowFailure bool              `json:"allow_failure"`
 			Timeout      string            `json:"timeout,omitempty"`
 			Isolated     bool              `json:"isolated"`
-		}{argv, g.dir, env, g.allowFailure, timeout, isolateAware(opts, g)})
+			Requires     string            `json:"requires,omitempty"`
+		}{argv, g.dir, env, g.allowFailure, timeout, isolateAware(opts, g), g.requires})
 	}
 	_ = enc.Encode(toolchainVersions(ctx, append(slices.Clone(gates), manifestSpecs(opts.root)...)))
 	_ = enc.Encode(gateBinaries(opts.environ(), gates))
