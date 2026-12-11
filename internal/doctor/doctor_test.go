@@ -385,8 +385,7 @@ func TestActionRefStopsAtATrailingComment(t *testing.T) {
 }
 
 // Almost every real pin is a sha carrying its version only in a trailing
-// comment -- 82 of the 86 uses of these actions across 27 sibling repositories
-// -- so staleness is judged from that hint. A sha with no hint says nothing
+// comment, so staleness is judged from that hint. A sha with no hint says nothing
 // about its own age and is left alone.
 func TestShaPinnedRefIsJudgedByItsVersionComment(t *testing.T) {
 	testutil.IsolatePath(t)

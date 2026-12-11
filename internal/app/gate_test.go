@@ -217,8 +217,7 @@ func splitLog(t *testing.T, path string) (output, trailer string) {
 	return body[:i+1], body[i+1:]
 }
 
-// A passing gate is the common case -- 40% of real gate invocations finish in
-// under half a second -- so it has to cost one line, and the command's own
+// A passing gate is the common case, so it has to cost one line, and the command's own
 // output must not reach the caller at all. That suppression is the entire
 // point: the output is on disk, not in front of whoever ran the gate.
 func TestRunPassEmitsOneLineAndKeepsOutputOffStdout(t *testing.T) {
@@ -527,9 +526,8 @@ func gateProject(t *testing.T, commands ...string) string {
 	return root
 }
 
-// Independent gates have no reason to wait for each other. Measured over 7
-// days, back-to-back gate chains cost 7.93h sequentially against 5.57h if
-// overlapped, so this is the single largest saving the tool offers.
+// Independent gates have no reason to wait for each other, and overlapping them
+// is the single largest saving the tool offers.
 func TestIndependentGatesOverlap(t *testing.T) {
 	t.Parallel()
 
@@ -785,8 +783,8 @@ func TestRunSerialStopsAtFirstFailure(t *testing.T) {
 
 // Gates run concurrently unless something explicitly asked for order, so a
 // failing build does NOT stop a test that never said it depended on one.
-// Sharing a toolchain is not such a statement: measured, sequencing on that
-// basis cost 24-42% of the wall clock and bought nothing.
+// Sharing a toolchain is not such a statement: sequencing on that
+// basis costs wall clock and buys nothing.
 func TestGatesRunConcurrentlyUnlessMarkedSerial(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -2329,8 +2327,7 @@ func TestNDJSONRefusesTheFlagsThatRunNothing(t *testing.T) {
 	}
 }
 
-// Logs are the only state gate leaves, and nothing else removes them: one
-// operator's directory measured 811 files in two days.
+// Logs are the only state gate leaves, and nothing else removes them.
 //
 // Ages are written as 8 and 6 days rather than derived from pruneAge: the
 // retention itself is the claim, so a constant moved back to 14 days has to
@@ -2472,8 +2469,8 @@ func TestLogFlagRefusesASymlink(t *testing.T) {
 }
 
 // A warning that names its own remedy gets read; one that only says what
-// happened gets skipped. The default kills roughly one working gate in ninety,
-// so this line is reached regularly.
+// happened gets skipped. The default kills working gates now and then, so this
+// line is reached regularly.
 func TestTimeoutNamesItsRemedy(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -2529,7 +2526,7 @@ func TestTimeoutRemedyIsPrintedOncePerRun(t *testing.T) {
 
 // An allowed gate killed by the limit is still excused from the aggregate,
 // but the TIMEOUT line and its remedy are still printed: allowing is never
-// hiding, and the default kills roughly one working gate in ninety.
+// hiding, and the default kills working gates now and then.
 func TestAllowedTimeoutStillPrintsRemedyAndStaysGreen(t *testing.T) {
 	t.Parallel()
 
@@ -2668,9 +2665,8 @@ func TestNDJSONIsRefusedForDoctor(t *testing.T) {
 	qt.Check(t, qt.StringContains(stderr, "--json doctor"))
 }
 
-// shellcheck takes every script as an argument, which measured 3,263
-// characters on the largest repository in this fleet -- twenty terminal rows
-// for a tool whose whole premise is one line on screen.
+// shellcheck takes every script as an argument, which can run to
+// thousands of characters -- many terminal rows for a tool whose whole premise is one line on screen.
 func TestShellGateShowsASummaryAndStillRunsEveryScript(t *testing.T) {
 	t.Parallel()
 	root, shellcheck := conventionProject(t, "shellcheck")
@@ -3259,9 +3255,8 @@ func TestProfileRefusesWhatRunsNothing(t *testing.T) {
 // only at the cacheScanner unit level.
 
 // A gate whose own output carries turbo's exact summary line reports it on
-// the ok line, distinctly from a gate that ran fresh -- the gap the two
-// measured cases in this repository's history (a fully-cached `bun run ci`
-// reading identically to a real one) exists to close.
+// the ok line, distinctly from a gate that ran fresh -- the gap a fully-cached
+// `bun run ci` reading identically to a real one would leave.
 func TestOkLineNamesAFullyCachedGate(t *testing.T) {
 	t.Parallel()
 	log := tempLog(t)

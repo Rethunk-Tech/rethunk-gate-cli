@@ -1005,7 +1005,7 @@ func checkNeedsOrder(gates []gateSpec, serial bool) error {
 // every gate in that one group, which is why a group and --serial are the same
 // code path rather than two that have to agree.
 //
-// Concurrency is the default because it measured 24-42% faster; only the
+// Concurrency is the default because it is markedly faster; only the
 // project knows when a gate depends on another's result. See AGENTS.md,
 // Concurrency.
 //
@@ -1352,8 +1352,8 @@ func reportRan(res gateResult, opts options, quote func(io.Writer, *lineTracker)
 
 // writeTimeoutRemedy names the fix for a gate the limit killed.
 //
-// The default is aggressive on purpose -- measured, it kills roughly one
-// working gate in ninety -- so this is a line a real user reaches regularly,
+// The default is aggressive on purpose and kills the occasional working gate,
+// so this is a line a real user reaches regularly,
 // and one that says "killed, not failed" without saying what to do about it
 // leaves them to find the per-gate key in the documentation or not at all.
 //
@@ -1770,7 +1770,7 @@ func openLog(e env.Env, res *gateResult, spec gateSpec) (*os.File, error) {
 }
 
 // pruneAge is how long a log stays: a failure looked into the next day still
-// has its output. One operator's logs reached 58,000 files (452M) at 7 days,
+// has its output. A busy host can write a huge number of logs within that age,
 // so age alone does not bound the directory; maxLogs does. Logs are small,
 // so the cap sits where a busy host's day of them still fits under it.
 const pruneAge = 24 * time.Hour

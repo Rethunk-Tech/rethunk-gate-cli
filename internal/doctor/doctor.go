@@ -216,9 +216,8 @@ func hasConfiguredGate(cfg config.Config) bool {
 
 // checkSupersededTooling flags tools the fleet has already moved off.
 //
-// The direction is set by usage, not taste: pyrefly 99 invocations against
-// mypy 4, ruff 340 against black 21, biome 1,912 against eslint 111. These
-// flag the stragglers, never the leaders.
+// The direction is set by usage, not taste: the newer tool leads in
+// each pair. These flag the stragglers, never the leaders.
 func checkSupersededTooling(root string, add func(Finding)) {
 	pkg := readFile(filepath.Join(root, "package.json"))
 	pyproject := readFile(filepath.Join(root, "pyproject.toml"))
@@ -1043,9 +1042,8 @@ func (r actionRef) version() string {
 // rejecting it, so an uncut "v1.2 # pinned deliberately" would be judged as
 // v1.2 and then quoted back, comment and all.
 //
-// Measured across 27 sibling repositories: 82 of 86 uses of these actions are
-// sha pins carrying their version only in that comment, and only 4 are bare
-// tags, so the hint is the only thing most pins can be judged by.
+// Most uses of these actions are sha pins carrying their version only in that
+// comment, so the hint is the only thing most pins can be judged by.
 func actionRefs(uses []detect.Use) []actionRef {
 	var refs []actionRef
 	for _, u := range uses {

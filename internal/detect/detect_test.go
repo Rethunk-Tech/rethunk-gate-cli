@@ -88,8 +88,8 @@ func hasNote(proj Project, substr string) bool {
 	})
 }
 
-// Rule 1, and the case most likely to regress silently. Measured across the
-// fleet, 52 of 71 package.json files declare a typecheck script -- so
+// Rule 1, and the case most likely to regress silently. Most package.json
+// files declare a typecheck script, so
 // inferring `tsc` while the project declares its own command would bypass the
 // intended pipeline in the majority case, not an edge case.
 func TestDeclaredScriptBeatsTheInferredCommand(t *testing.T) {
@@ -222,8 +222,8 @@ func TestDetectRunsNothing(t *testing.T) {
 	qt.Assert(t, qt.IsNotNil(err), qt.Commentf("Detect executed a Makefile target"))
 }
 
-// A workspace member is the common shape: 71 package.json files against 32
-// lockfiles means most packages sit under a root that holds the lockfile.
+// A workspace member is the common shape: most packages sit under a root
+// that holds the lockfile.
 func TestWorkspaceRootIsFoundAboveThePackage(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -915,8 +915,8 @@ func TestTscConventionUsesBuildModeWhenTsconfigHasReferences(t *testing.T) {
 }
 
 // A Python repository whose CI lints and builds a JavaScript package in a
-// subdirectory. Detection stops at the root manifest, so before this the
-// package was checked by CI and never by gate.
+// subdirectory. Detection stops at the root manifest, so without the CI reader the
+// package would be checked by CI and never by gate.
 func TestCIRunPackageInASubdirectoryIsOneGate(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

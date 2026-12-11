@@ -1,9 +1,6 @@
 // Package detect works out which gates a project has and how to run them.
 //
-// The shape follows a measurement. Across the fleet it was written for,
-// declared gate scripts are the common case, not the gap: of 71 package.json
-// files, 55 declare a test script and 52 declare typecheck; 19 of 29 Makefiles
-// declare lint. So this is primarily a reader of what a project already says
+// Declared gate scripts are the common case, not the gap, so this is primarily a reader of what a project already says
 // about itself, and the built-in tool ladder is only a fallback for the
 // minority that declare nothing. Inferring a command when the project already
 // declares one would silently bypass the pipeline its authors intended.
@@ -56,9 +53,8 @@ type Gate struct {
 
 	// Summary replaces the joined argv on the one line gate prints, for a
 	// gate whose command is not readable at that length. Only the shell gate
-	// sets it: shellcheck takes every script as an argument, which measured
-	// 3,263 characters on the largest repository in this fleet -- twenty
-	// terminal rows for a tool whose whole premise is one line on screen.
+	// sets it: shellcheck takes every script as an argument, which can run to
+	// thousands of characters -- many terminal rows for a tool whose whole premise is one line on screen.
 	//
 	// Argv is untouched, so what runs is unchanged and --json still carries
 	// the whole command for a consumer that has to reproduce it.
@@ -103,8 +99,8 @@ type Project struct {
 	Root string
 
 	// Workspace is the nearest directory above Root holding a lockfile or
-	// turbo.json, when one exists. 71 package.json files against 32 bun.lock
-	// in the fleet means most packages are workspace members, so "nearest
+	// turbo.json, when one exists. Most packages are workspace
+	// members, so "nearest
 	// manifest" and "workspace root" are usually different.
 	Workspace string
 
@@ -342,7 +338,7 @@ func (c *gateClaims) claim(g Gate) {
 // an inferred `go test` is still the test the project's ci target runs.
 // "workflows" is not among them, for the reason declaredNames already
 // gives -- linting workflow files is a different thing from a ci target,
-// and it was the whole claimed set in the repository measured above.
+// and it can be the whole claimed set in a repository.
 //
 // Appended after gateOrder rather than placed in it, because the aggregate
 // is not a role -- it is every role at once, so no position among them is

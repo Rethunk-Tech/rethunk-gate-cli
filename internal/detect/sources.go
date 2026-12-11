@@ -33,8 +33,7 @@ var declaredNames = []string{"build", "typecheck", "lint", "test", "vuln"}
 // reader collects them like any other declaration; Detect picks one and
 // decides whether it runs, saying so out loud either way.
 //
-// More than "ci" because the fleet does not agree on the word: measured across
-// 55 repositories, `verify` and `check` are as common, and a repository whose
+// More than "ci" because the fleet does not agree on the word: `verify` and `check` are as common, and a repository whose
 // only aggregate was `check` had gate running one half of `check: lint` and
 // silently skipping the other -- a pass covering something nothing ran.
 //
@@ -423,7 +422,7 @@ func goConventionGates(ctx context.Context, root string, proj *Project) (gates [
 			Gate{Name: "test", Argv: []string{"go", "test", "-race", "./..."}, Source: "convention: go"},
 		)
 		gates = append(gates, fuzzGates(root)...)
-		// golangci-lint (153 uses) subsumes go vet (220), so it wins where
+		// golangci-lint subsumes go vet, so it wins where
 		// it is installed and vet is the fallback rather than both running.
 		// A tool go.mod declares is the version the project pinned, so it
 		// outranks whatever copy PATH holds.
@@ -609,7 +608,7 @@ func pythonConventionGates(root string, proj *Project) (gates []Gate, skipped []
 		if data, err := readSmall(filepath.Join(root, "pyproject.toml")); err == nil && strings.Contains(string(data), "deptry") {
 			gates = append(gates, Gate{Name: "deptry", Argv: []string{"uv", "run", "deptry", "."}, Source: "convention: python"})
 		}
-		// pyrefly (99 uses) against mypy (4): the fleet has already moved,
+		// pyrefly against mypy: the fleet has already moved,
 		// so the newer checker leads and mypy is the fallback.
 		//
 		// This one is probed, because choosing between the two requires it --
@@ -804,9 +803,8 @@ func shellConventionGates(ctx context.Context, root string, proj *Project) (gate
 		return nil, nil
 	}
 	// Shell scripts belong to no toolchain, so nothing above ever claims
-	// them: 23 of 55 repositories in this fleet carry scripts outside their
-	// vendored directories, and two had to declare a shellcheck gate by hand
-	// to get them read at all.
+	// them, and a repository would otherwise have to declare a shellcheck gate by
+	// hand to get its scripts read at all.
 	scripts, cut := shellScriptList(ctx, root)
 	if cut {
 		skipped = append(skipped, Skip{Role: "shell", Note: "the file walk was cut short (no git; too many files or too slow); skipping the shell gate"})
