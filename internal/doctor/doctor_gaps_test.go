@@ -56,6 +56,10 @@ func TestWorkflowJudgementsReadYAMLNotSubstrings(t *testing.T) {
 
 	body := "      - uses: Rethunk-Tech/gh-actions/setup-go@v1.7\n        with:\n          run-govulncheck: \"false\" # run-govulncheck: true\n"
 	qt.Check(t, qt.IsFalse(stepMentionsInput(body, "setup-go", "run-govulncheck")))
+	qt.Check(t, qt.IsFalse(stepMentionsInput("      - run: |\n          uses: x/setup-go@v1\n          run-govulncheck: true\n", "setup-go", "run-govulncheck")),
+		qt.Commentf("block-scalar text is not a step"))
+	qt.Check(t, qt.IsTrue(stepMentionsInput("      - {uses: x/setup-go@v1, with: {run-govulncheck: true}}\n", "setup-go", "run-govulncheck")),
+		qt.Commentf("flow-mapping step is read"))
 	qt.Check(t, qt.IsTrue(InputEnabled("with: { run-audit: true }", "run-audit")))
 
 	qt.Check(t, qt.IsFalse(wholeWord("black").MatchString(`blacklist = ["a"]`)))

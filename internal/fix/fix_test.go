@@ -1141,3 +1141,11 @@ func TestExistingWithBlockIsFoundPastAColumnZeroCommentOrABlockScalarDash(t *tes
 		})
 	}
 }
+
+func TestEnableWorkflowInputLeavesFlowStepsAlone(t *testing.T) {
+	t.Parallel()
+	body := "jobs:\n  a:\n    steps:\n      - {uses: Rethunk-Tech/gh-actions/setup-go@v1}\n"
+	next, why := enableWorkflowInput(t.TempDir()+"/a/b/c.yml", "gh-actions/setup-go", "run-govulncheck")(body)
+	qt.Check(t, qt.Equals(next, body))
+	qt.Check(t, qt.StringContains(why, "not a mechanical edit"))
+}

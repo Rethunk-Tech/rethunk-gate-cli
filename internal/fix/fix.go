@@ -384,10 +384,7 @@ func enableWorkflowInput(path, action, input string) func(string) (string, strin
 	return func(body string) (string, string) {
 		lines := splitLines(body)
 		var uses, withProject []int
-		for i, line := range lines {
-			if !doctor.UsesLine(line, action) {
-				continue
-			}
+		for _, i := range doctor.UsesLines(body, action) {
 			uses = append(uses, i)
 			if doctor.StepHasProject(lines, i, []string{root}, doctor.SetupMarkers(action)) {
 				withProject = append(withProject, i)
@@ -437,7 +434,8 @@ func addWorkflowInput(lines []string, usesAt int, input string) ([]string, []str
 		return nil, nil, false
 	}
 	usesIndent := strings.Index(uses, "uses:")
-	if usesIndent < 0 {
+	// A flow-mapping step (`- {uses: x}`) has no line to add a key under.
+	if usesIndent < 0 || strings.ContainsAny(uses[:usesIndent], "{,") {
 		return nil, nil, false
 	}
 	quoted := input + `: "true"`

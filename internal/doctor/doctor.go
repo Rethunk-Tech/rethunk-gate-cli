@@ -882,8 +882,8 @@ func checkWorkflowFile(body, path, root string, proj detect.Project, add func(Fi
 // a tool (uvx, bunx), so a repo without that project has no gap to report.
 func stepHasProject(body, action string, bases, markers []string) bool {
 	lines := strings.Split(body, "\n")
-	for i, line := range lines {
-		if UsesLine(line, action) && StepHasProject(lines, i, bases, markers) {
+	for _, i := range UsesLines(body, action) {
+		if StepHasProject(lines, i, bases, markers) {
 			return true
 		}
 	}
@@ -926,10 +926,7 @@ func StepHasProject(lines []string, i int, bases, markers []string) bool {
 // would let one action satisfy the other.
 func stepMentionsInput(body, action, input string) bool {
 	lines := strings.Split(body, "\n")
-	for i, line := range lines {
-		if !UsesLine(line, action) {
-			continue
-		}
+	for _, i := range UsesLines(body, action) {
 		start, end, ok := YAMLStep(lines, i)
 		if !ok {
 			start, end = i, i+1
@@ -963,17 +960,17 @@ func InputEnabled(text, input string) bool {
 	return false
 }
 
-// UsesLine reports whether line is a live `uses:` key naming action: a comment,
-// or a name: or run: line that merely mentions the action, is not a step.
-func UsesLine(line, action string) bool {
-	if detect.IsCommentLine(line) {
-		return false
+// UsesLines is the zero-based index of each live `uses:` line naming action.
+// A comment, a name: or run: line, or block-scalar text that merely mentions
+// the action is not a step.
+func UsesLines(body, action string) []int {
+	var at []int
+	for _, u := range detect.ScanUses(body) {
+		if strings.Contains(u.Ref, action) {
+			at = append(at, u.Line-1)
+		}
 	}
-	t := strings.TrimSpace(line)
-	if rest, ok := strings.CutPrefix(t, "- "); ok {
-		t = strings.TrimSpace(rest)
-	}
-	return strings.HasPrefix(t, "uses:") && strings.Contains(t, action)
+	return at
 }
 
 // YAMLStep is the line range of the workflow step containing line i.

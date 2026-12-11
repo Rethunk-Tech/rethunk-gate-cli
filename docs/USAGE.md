@@ -729,6 +729,8 @@ finding was applied/skipped; a failed write is a failure.
 | `superseded-tooling` | skip — Fix and Path do not uniquely name a file move |
 | `result-not-fresh` | skip — running gate is not a repo edit |
 
+The setup-step inputs are added only to block-form steps. A flow-mapping step (`- {uses: ...}`) is read by the checks but left untouched by `fix`, which reports it as not a mechanical edit.
+
 A program named `fix` is `gate -- fix`.
 
 ## Timeouts
