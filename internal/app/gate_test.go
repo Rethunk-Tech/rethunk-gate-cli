@@ -3452,16 +3452,6 @@ func TestFrozenInstallRunsOnceInTheWorkspaceBeforeTheGates(t *testing.T) {
 	qt.Check(t, qt.Not(qt.StringContains(stderr, "bun-said-this")), qt.Commentf("a passing install was quoted: %q", stderr))
 }
 
-// installScript puts a `bun` first on PATH that runs body instead of
-// installing, so a test can drive the install path without a package manager.
-func installScript(t *testing.T, body string) {
-	t.Helper()
-	bin := t.TempDir()
-	script := "#!/bin/sh\n" + body + "\n"
-	testutil.WriteScript(t, bin, "bun", script)
-	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
-}
-
 // A failed frozen install is the run's verdict: its exit status passes
 // through, its output is quoted, and no gate runs against node_modules it
 // just failed to bring up to date.

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -204,3 +205,36 @@ func TestGatedCommandDoesNotInheritIgnoredSIGPIPE(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("log = %q", log))
 	qt.Check(t, qt.Equals(mask&(1<<(syscall.SIGPIPE-1)), uint64(0)))
 }
+
+var (
+	binOnce sync.Once
+	binPath string
+	binErr  error
+)
+
+// gateBinary builds this package once for every test that runs the real
+// binary.
+func gateBinary(t *testing.T) string {
+	t.Helper()
+	binOnce.Do(func() {
+		if binDir, binErr = os.MkdirTemp("", "gate-bin"); binErr != nil { //nolint:usetesting // shared by every test, removed in TestMain
+			return
+		}
+		binPath = filepath.Join(binDir, "gate")
+		out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binPath, ".").CombinedOutput() //nolint:gosec // binPath is under a fresh temp dir
+		if err != nil {
+			binErr = &buildError{err: err, out: out}
+		}
+	})
+	if binErr != nil {
+		t.Fatal(binErr)
+	}
+	return binPath
+}
+
+type buildError struct {
+	err error
+	out []byte
+}
+
+func (e *buildError) Error() string { return e.err.Error() + ": " + string(e.out) }

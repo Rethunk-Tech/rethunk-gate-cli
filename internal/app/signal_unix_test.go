@@ -109,3 +109,13 @@ func TestAnInstallIsBoundedAndItsWholeGroupStopped(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// installScript puts a `bun` first on PATH that runs body instead of
+// installing, so a test can drive the install path without a package manager.
+func installScript(t *testing.T, body string) {
+	t.Helper()
+	bin := t.TempDir()
+	script := "#!/bin/sh\n" + body + "\n"
+	testutil.WriteScript(t, bin, "bun", script)
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
+}
