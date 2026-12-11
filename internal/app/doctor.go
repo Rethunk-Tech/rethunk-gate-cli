@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -43,6 +42,13 @@ type reportedFinding struct {
 	Fix   string `json:"fix"`
 }
 
+func toReported(f doctor.Finding) reportedFinding {
+	return reportedFinding{
+		Check: f.Check, Warn: f.Warn, Where: f.Where, Path: f.Path,
+		What: f.What, Why: f.Why, Fix: f.Fix,
+	}
+}
+
 // writeDoctorJSON prints the same facts runDoctor does, in a shape a program
 // can read. Output only, and read-only like everything else doctor does.
 func writeDoctorJSON(w io.Writer, findings []doctor.Finding, warnings []string) error {
@@ -52,14 +58,9 @@ func writeDoctorJSON(w io.Writer, findings []doctor.Finding, warnings []string) 
 		Warnings: array(warnings),
 	}
 	for _, f := range findings {
-		out.Findings = append(out.Findings, reportedFinding{
-			Check: f.Check, Warn: f.Warn, Where: f.Where, Path: f.Path,
-			What: f.What, Why: f.Why, Fix: f.Fix,
-		})
+		out.Findings = append(out.Findings, toReported(f))
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(out)
+	return writeJSON(w, out)
 }
 
 // listingWarnings is the warnings array a no-run `gate --json` prints for a

@@ -212,17 +212,15 @@ func writeRecordView(w io.Writer, rec *record, state stored.State, fresh bool, r
 	if reason != "" {
 		reasonVal = reason
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
 	if rec == nil {
-		return enc.Encode(struct {
+		return writeJSON(w, struct {
 			Schema int         `json:"schema"`
 			Fresh  bool        `json:"fresh"`
 			Reason any         `json:"reason"`
 			Reuse  recordReuse `json:"reuse"`
 		}{recordSchema, fresh, reasonVal, reuse})
 	}
-	return enc.Encode(struct {
+	return writeJSON(w, struct {
 		record
 		Fresh   bool        `json:"fresh"`
 		Reason  any         `json:"reason"`

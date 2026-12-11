@@ -178,9 +178,14 @@ func writeListingJSON(w io.Writer, project detect.Project, files []string, opts 
 			})
 		}
 	}
+	return writeJSON(w, out)
+}
+
+// writeJSON prints v as the indented JSON every --json report uses.
+func writeJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(out)
+	return enc.Encode(v)
 }
 
 // array keeps an empty list an empty list. A nil slice marshals to null, and

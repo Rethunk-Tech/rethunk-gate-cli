@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -43,13 +42,7 @@ type fixReport struct {
 }
 
 type fixedFinding struct {
-	Check   string `json:"check"`
-	Warn    bool   `json:"warn"`
-	Where   string `json:"where,omitempty"`
-	Path    string `json:"path,omitempty"`
-	What    string `json:"what"`
-	Why     string `json:"why"`
-	Fix     string `json:"fix"`
+	reportedFinding
 	Outcome string `json:"outcome"`
 	Reason  string `json:"reason,omitempty"`
 }
@@ -82,14 +75,11 @@ func writeFixJSON(w io.Writer, results []fix.Result) error {
 	for _, r := range results {
 		f := r.Finding
 		out.Findings = append(out.Findings, fixedFinding{
-			Check: f.Check, Warn: f.Warn, Where: f.Where, Path: f.Path,
-			What: f.What, Why: f.Why, Fix: f.Fix,
-			Outcome: r.Outcome, Reason: r.Reason,
+			reportedFinding: toReported(f),
+			Outcome:         r.Outcome, Reason: r.Reason,
 		})
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(out)
+	return writeJSON(w, out)
 }
 
 // runFix applies named remedies. Doctor is still the read-only half: this

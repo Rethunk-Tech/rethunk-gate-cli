@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -124,9 +123,7 @@ func limitsScope(size string, explicit bool, e env.Env) (scope, reason string) {
 }
 
 func writeLimitsJSON(w io.Writer, report limitsReport) error {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(report)
+	return writeJSON(w, report)
 }
 
 func writeLimitsText(w io.Writer, report limitsReport) error {
