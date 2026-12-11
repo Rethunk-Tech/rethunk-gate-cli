@@ -29,8 +29,3 @@ func ReplaceNpx(body string) string {
 	}
 	return strings.Join(lines, "\n")
 }
-
-// IsCommentLine reports whether a line is only a YAML or shell comment.
-func IsCommentLine(line string) bool {
-	return strings.HasPrefix(strings.TrimSpace(line), "#")
-}

@@ -495,7 +495,7 @@ func workspaceGlobs(root string) []string {
 				inPackages = true
 			case inPackages && strings.HasPrefix(trimmed, "- "):
 				globs = append(globs, strings.Trim(strings.TrimSpace(trimmed[2:]), `"'`))
-			case inPackages && trimmed != "" && !strings.HasPrefix(trimmed, "#"):
+			case inPackages && !IsBlankOrComment(trimmed):
 				inPackages = false
 			}
 		}

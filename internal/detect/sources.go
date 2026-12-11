@@ -1636,8 +1636,7 @@ func readMakeGraph(root string) (makeGraph, bool) {
 			}
 			continue
 		}
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		if IsBlankOrComment(line) {
 			continue
 		}
 		if makeConditional.MatchString(line) {

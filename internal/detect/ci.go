@@ -525,6 +525,11 @@ func IsBlankOrComment(line string) bool {
 	return t == "" || strings.HasPrefix(t, "#")
 }
 
+// IsCommentLine reports whether a line is only a YAML or shell comment.
+func IsCommentLine(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), "#")
+}
+
 // blockEnd is the index just past everything nested under the key on line i.
 func blockEnd(lines []string, i int) int {
 	base := Indent(lines[i])

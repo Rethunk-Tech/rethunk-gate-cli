@@ -660,7 +660,7 @@ type setupTool struct {
 func runsCommand(body string, cmds ...string) bool {
 	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "#") || strings.Contains(line, "uses:") {
+		if detect.IsCommentLine(line) || strings.Contains(line, "uses:") {
 			continue
 		}
 		if ciRunsGate.MatchString(line) {
