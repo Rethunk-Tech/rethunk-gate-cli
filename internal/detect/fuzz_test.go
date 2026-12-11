@@ -42,16 +42,19 @@ func TestFuzzScriptReachesAPackageDirWithAQuote(t *testing.T) {
 	qt.Assert(t, qt.HasLen(gates, 1))
 
 	argv := gates[0].Argv
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" && len(argv) >= 4 && argv[1] == "-c" {
-		cmd = exec.CommandContext(t.Context(), argv[0], append([]string{"-s", "--"}, argv[4:]...)...) //nolint:gosec // the argv is the gate under test, run in a temp dir
-		cmd.Stdin = strings.NewReader(argv[2])
-	} else {
-		cmd = exec.CommandContext(t.Context(), argv[0], argv[1:]...) //nolint:gosec // the argv is the gate under test, run in a temp dir
+	qt.Assert(t, qt.Equals(argv[1], "-c"))
+	// The stdin form is what Windows runs; it runs everywhere so Linux covers it too.
+	stdin := exec.CommandContext(t.Context(), argv[0], "-s") //nolint:gosec // the argv is the gate under test, run in a temp dir
+	stdin.Stdin = strings.NewReader(StdinScript(argv))
+	cmds := []*exec.Cmd{stdin}
+	if runtime.GOOS != "windows" {
+		cmds = append(cmds, exec.CommandContext(t.Context(), argv[0], argv[1:]...)) //nolint:gosec // the argv is the gate under test, run in a temp dir
 	}
-	cmd.Dir = root
-	out, _ := cmd.CombinedOutput()
-	qt.Check(t, qt.StringContains(string(out), `./we'ird:FuzzX`))
+	for _, cmd := range cmds {
+		cmd.Dir = root
+		out, _ := cmd.CombinedOutput()
+		qt.Check(t, qt.StringContains(string(out), `./we'ird:FuzzX`), qt.Commentf("%v", cmd.Args))
+	}
 }
 
 func rotationGate(n int) Gate {

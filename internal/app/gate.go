@@ -1529,7 +1529,7 @@ func probeRequires(ctx context.Context, spec gateSpec, opts options, home string
 // CreateProcess quotes -c, and msys sh then treats a lone apostrophe as a quote.
 func fuzzShell(spec gateSpec) (name string, args []string, stdin io.Reader) {
 	if spec.fuzz && runtime.GOOS == "windows" && len(spec.argv) >= 4 && spec.argv[1] == "-c" {
-		return spec.argv[0], append([]string{"-s", "--"}, spec.argv[4:]...), strings.NewReader(spec.argv[2])
+		return spec.argv[0], []string{"-s"}, strings.NewReader(detect.StdinScript(spec.argv))
 	}
 	return spec.argv[0], spec.argv[1:], nil
 }

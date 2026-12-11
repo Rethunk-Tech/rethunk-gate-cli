@@ -116,3 +116,16 @@ func FuzzParallel(jobs int) int {
 	}
 	return max(1, workers/fuzzLanes)
 }
+
+// StdinScript is a `sh -c SCRIPT NAME ARGS...` argv as one script for `sh -s`:
+// the args become a quoted `set --` line, since msys sh re-parses a lone
+// apostrophe in its Windows command line as a quote.
+func StdinScript(argv []string) string {
+	var b strings.Builder
+	b.WriteString("set --")
+	for _, a := range argv[4:] {
+		b.WriteString(" '" + strings.ReplaceAll(a, "'", `'\''`) + "'")
+	}
+	b.WriteString("\n" + argv[2])
+	return b.String()
+}
