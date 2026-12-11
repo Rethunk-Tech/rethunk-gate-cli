@@ -42,3 +42,21 @@ func TestCompletionAndManGeneration(t *testing.T) {
 		})
 	}
 }
+
+// The wrapped command stays completable and gate names come from the project:
+// every script reads them from `gate --json`, none disables file completion
+// for the whole command, and the value flags are known.
+func TestCompletionOffersGateNamesAndKeepsTheWrappedCommand(t *testing.T) {
+	t.Parallel()
+	for _, shell := range []string{"bash", "zsh", "fish", "pwsh"} {
+		stdout, _, code := runGateTest(t, "completion", shell)
+		qt.Assert(t, qt.Equals(code, Success))
+		qt.Check(t, qt.StringContains(stdout, "gate --json"), qt.Commentf("%s offers no gate names", shell))
+		qt.Check(t, qt.StringContains(stdout, "timeout"), qt.Commentf("%s does not know the value flags", shell))
+	}
+	bash, _, _ := runGateTest(t, "completion", "bash")
+	qt.Check(t, qt.StringContains(bash, "complete -o bashdefault -o default -F _gate gate"))
+	fish, _, _ := runGateTest(t, "completion", "fish")
+	qt.Check(t, qt.Not(qt.StringContains(fish, "complete -c gate -f\n")))
+	qt.Check(t, qt.StringContains(fish, "__fish_complete_subcommand"))
+}
