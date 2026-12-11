@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -34,7 +35,7 @@ func findingNamed(findings []Finding, check string) (Finding, bool) {
 // runDoctor runs every check on dir and fails the test on a run error.
 func runDoctor(t *testing.T, dir string) []Finding {
 	t.Helper()
-	findings, err := Run(t.Context(), dir)
+	findings, err := Run(pinned(t), dir)
 	qt.Assert(t, qt.IsNil(err))
 	return findings
 }
@@ -317,15 +318,12 @@ func TestWorkflowGapsAreJudgedFromTheRepositoryRoot(t *testing.T) {
 // testKnownGood stands in for the tag the doctor and fix verbs resolve online.
 const testKnownGood = "v1.36"
 
-func TestMain(m *testing.M) {
-	SetKnownGood(testKnownGood, "")
-	os.Exit(m.Run())
+func pinned(t *testing.T) context.Context {
+	return WithKnownGood(t.Context(), testKnownGood, "")
 }
 
 func TestUnresolvedTargetIsTheNewestTagTheRepositoryPins(t *testing.T) {
 	testutil.IsolatePath(t)
-	SetKnownGood("", "")
-	t.Cleanup(func() { SetKnownGood(testKnownGood, "") })
 
 	repo := t.TempDir()
 	testutil.Write(t, repo, "package.json", `{"name":"demo"}`)
@@ -333,7 +331,8 @@ func TestUnresolvedTargetIsTheNewestTagTheRepositoryPins(t *testing.T) {
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-bun@v1.2\n")
 	testutil.Write(t, repo, ".github/workflows/release.yml",
 		"jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-bun@0123456789abcdef0123456789abcdef01234567 # v1.5\n")
-	findings := runDoctor(t, repo)
+	findings, err := Run(t.Context(), repo)
+	qt.Assert(t, qt.IsNil(err))
 	f, ok := findingNamed(findings, "actions-stale-ref")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("v1.2 beside a v1.5 pin not reported: %v", checkNames(findings)))
 	qt.Check(t, qt.StringContains(f.Fix, "v1.5"))
@@ -579,7 +578,7 @@ func nextProject(t *testing.T, extra string) string {
 
 func TestNextBuildAndTypecheckRaceIsReported(t *testing.T) {
 	testutil.IsolatePath(t)
-	findings, err := Run(t.Context(), nextProject(t, ""))
+	findings, err := Run(pinned(t), nextProject(t, ""))
 	qt.Assert(t, qt.IsNil(err))
 	f, ok := findingNamed(findings, "next-build-typecheck-race")
 	qt.Assert(t, qt.IsTrue(ok), qt.Commentf("findings = %v", findings))
@@ -789,7 +788,7 @@ func TestMalformedConfigIsRefused(t *testing.T) {
 	testutil.Write(t, dir, "Makefile", "test:\n\ttrue\n")
 	testutil.Write(t, dir, ".gate.toml", "nope = true\n")
 
-	findings, err := Run(t.Context(), dir)
+	findings, err := Run(pinned(t), dir)
 	qt.Assert(t, qt.IsNotNil(err))
 	qt.Check(t, qt.IsNil(findings))
 	qt.Check(t, qt.StringContains(err.Error(), ".gate.toml"))

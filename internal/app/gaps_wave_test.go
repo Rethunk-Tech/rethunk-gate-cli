@@ -16,23 +16,15 @@ import (
 )
 
 func TestResolveKnownGoodReadsTodaysCacheIntoDoctor(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
 	setenv(t, "XDG_STATE_HOME", state)
 	sha := strings.Repeat("a", 40)
 	today := time.Now().UTC().Format(time.DateOnly)
 	testutil.Write(t, state, "gate/actions-known-good/"+today+".json", `{"tag":"v9.9","sha":"`+sha+`"}`)
 
-	origLive := resolveKnownGoodLive
-	origTag, origSHA := doctor.KnownGood()
-	t.Cleanup(func() {
-		resolveKnownGoodLive = origLive
-		doctor.SetKnownGood(origTag, origSHA)
-	})
-	resolveKnownGoodLive = true
-	doctor.SetKnownGood("", "")
-
-	resolveKnownGood(testCtx(t), t.TempDir())
-	tag, got := doctor.KnownGood()
+	ctx := resolveKnownGood(withLiveKnownGood(testCtx(t)), t.TempDir())
+	tag, got := doctor.KnownGood(ctx)
 	qt.Check(t, qt.Equals(tag, "v9.9"))
 	qt.Check(t, qt.Equals(got, sha))
 }

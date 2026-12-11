@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -50,14 +51,14 @@ func assertSkipped(t *testing.T, r Result, err error, want string) {
 // assertCleared requires doctor to be silent about check in dir.
 func assertCleared(t *testing.T, dir, check string) {
 	t.Helper()
-	findings, err := doctor.Run(t.Context(), dir)
+	findings, err := doctor.Run(pinned(t), dir)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(findingAt(findings, check), -1), qt.Commentf("doctor still reports %s: %v", check, findings))
 }
 
 func applyNamed(t *testing.T, dir, check string, dryRun bool) {
 	t.Helper()
-	findings, err := doctor.Run(t.Context(), dir)
+	findings, err := doctor.Run(pinned(t), dir)
 	qt.Assert(t, qt.IsNil(err))
 	i := findingAt(findings, check)
 	qt.Assert(t, qt.IsTrue(i >= 0), qt.Commentf("doctor did not report %s: %v", check, findings))
@@ -84,11 +85,14 @@ func applyOK(t *testing.T, path string, f doctor.Finding) string {
 // testSHA stands for the commit the known-good tag resolves to.
 const testSHA = "0123456789abcdef0123456789abcdef01234567"
 
+func pinned(t *testing.T) context.Context {
+	return doctor.WithKnownGood(t.Context(), testKnownGood, testSHA)
+}
+
 // testKnownGood stands in for the tag the doctor and fix verbs resolve online.
 const testKnownGood = "v1.36"
 
 func TestMain(m *testing.M) {
-	doctor.SetKnownGood(testKnownGood, testSHA)
 	// The fix refuses a script this machine lacks, so the tests bring one.
 	dir, err := os.MkdirTemp("", "audit-bun")
 	if err != nil {
@@ -384,9 +388,10 @@ func TestShaPinDropsTheStaleHint(t *testing.T) {
 	path := workflowFile(t, "jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@"+sha+" # v1.7\n")
 
 	body := applyOK(t, path, doctor.Finding{
-		Check: "actions-stale-ref",
-		What:  "shared action pinned to " + sha,
-		Fix:   "bump to " + testKnownGood + " or newer",
+		Check:  "actions-stale-ref",
+		What:   "shared action pinned to " + sha,
+		Fix:    "bump to " + testKnownGood + " or newer",
+		PinTag: testKnownGood, PinSHA: testSHA,
 	})
 	qt.Check(t, qt.StringContains(body, "@"+testSHA+" # "+testKnownGood))
 	qt.Check(t, qt.Not(qt.StringContains(body, sha)))
@@ -648,7 +653,7 @@ func TestApplySkipsUnprovableWorkflowEdits(t *testing.T) {
 			default:
 				testutil.Write(t, dir, file, tc.body)
 			}
-			r, err := Apply(doctor.Finding{Check: tc.check, Path: path, What: tc.what, Fix: tc.fix}, false)
+			r, err := Apply(doctor.Finding{Check: tc.check, Path: path, What: tc.what, Fix: tc.fix, PinTag: testKnownGood, PinSHA: testSHA}, false)
 			assertSkipped(t, r, err, tc.want)
 		})
 	}
@@ -794,9 +799,10 @@ func TestPinKeepsACommentThatIsNotOnlyTheOldTag(t *testing.T) {
 	path := workflowFile(t, "jobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@"+sha+" # v1.7 keep\n")
 
 	body := applyOK(t, path, doctor.Finding{
-		Check: "actions-stale-ref",
-		What:  "shared action pinned to " + sha,
-		Fix:   "bump to " + testKnownGood + " or newer",
+		Check:  "actions-stale-ref",
+		What:   "shared action pinned to " + sha,
+		Fix:    "bump to " + testKnownGood + " or newer",
+		PinTag: testKnownGood, PinSHA: testSHA,
 	})
 	qt.Check(t, qt.StringContains(body, "@"+testSHA+" # "+testKnownGood+" # v1.7 keep"))
 	qt.Check(t, qt.Not(qt.StringContains(body, sha)))
@@ -839,16 +845,15 @@ func TestApplyFailureLeavesTheOriginalIntact(t *testing.T) {
 // Offline the tag's commit is unknown, and a bare tag would turn canon red, so
 // the finding is skipped rather than rewritten.
 func TestPinSkipsWhenTheCommitIsUnresolved(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	testutil.BunWorkflow(t, dir)
 	path := filepath.Join(dir, ".github/workflows/ci.yml")
 	before := testutil.Read(t, path)
-	doctor.SetKnownGood(testKnownGood, "")
-	t.Cleanup(func() { doctor.SetKnownGood(testKnownGood, testSHA) })
 
 	r, err := Apply(doctor.Finding{
 		Check: "actions-floating-ref", Path: path,
-		What: "shared action pinned to a moving ref (main)", Fix: "pin to the commit SHA of tag " + testKnownGood,
+		What: "shared action pinned to a moving ref (main)", Fix: "pin to the commit SHA of tag " + testKnownGood, PinTag: testKnownGood,
 	}, false)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(r.Outcome, Skipped))
@@ -916,9 +921,10 @@ func TestPinLeavesAnotherActionAtTheSameRef(t *testing.T) {
 	path := workflowFile(t, "jobs:\n  a:\n    steps:\n"+other+"      - uses: Rethunk-Tech/gh-actions/setup-go@"+sha+"\n")
 
 	body := applyOK(t, path, doctor.Finding{
-		Check: "actions-stale-ref",
-		What:  "shared action pinned to " + sha,
-		Fix:   "bump to " + testKnownGood + " or newer",
+		Check:  "actions-stale-ref",
+		What:   "shared action pinned to " + sha,
+		Fix:    "bump to " + testKnownGood + " or newer",
+		PinTag: testKnownGood, PinSHA: testSHA,
 	})
 	qt.Check(t, qt.StringContains(body, other))
 	qt.Check(t, qt.StringContains(body, "setup-go@"+testSHA))
@@ -972,8 +978,9 @@ func TestPinFindsTheUsesLineAfterLeadingLines(t *testing.T) {
 	t.Parallel()
 	const old = "v1.0"
 	apply := pinSharedAction(doctor.Finding{
-		What: "shared action pinned to a moving ref (" + old + ")",
-		Fix:  "bump to " + testKnownGood,
+		What:   "shared action pinned to a moving ref (" + old + ")",
+		Fix:    "bump to " + testKnownGood,
+		PinTag: testKnownGood, PinSHA: testSHA,
 	})
 	body := "name: ci\non: push\njobs:\n  a:\n    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@" + old + "\n"
 	out, reason := apply(body)
@@ -1072,7 +1079,7 @@ func TestBunAuditFixSkipsWhenTheScriptIsAbsent(t *testing.T) {
 	t.Cleanup(func() { detect.AuditBunScript = orig })
 	detect.AuditBunScript = filepath.Join(t.TempDir(), "missing.ts")
 
-	findings, err := doctor.Run(t.Context(), dir)
+	findings, err := doctor.Run(pinned(t), dir)
 	qt.Assert(t, qt.IsNil(err))
 	i := findingAt(findings, "bun-no-audit")
 	qt.Assert(t, qt.IsTrue(i >= 0))

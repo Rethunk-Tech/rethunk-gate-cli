@@ -20,30 +20,43 @@ const sharedActionsRepo = "Rethunk-Tech/gh-actions"
 
 var releaseTag = regexp.MustCompile(`^v\d+\.\d+$`)
 
-// resolveKnownGoodLive is off in a test binary, which must not reach gh or the
-// real state directory.
-var resolveKnownGoodLive = !testing.Testing()
+type liveKnownGoodKey struct{}
 
-// resolveKnownGood points doctor and fix at the newest shared-actions tag
-// worth pinning to, and the commit it names. The target is the newest tag
-// repo-ops has proven, or the newest vX.Y tag when it records none. The
-// answer is cached for the day like the allowed-actions settings, and any
+// withLiveKnownGood is ctx whose runs resolve the known-good tag online; a
+// test binary's runs do not, so one must not reach gh or the real state
+// directory unless a test opts in.
+func withLiveKnownGood(ctx context.Context) context.Context {
+	return context.WithValue(ctx, liveKnownGoodKey{}, true)
+}
+
+func liveKnownGood(ctx context.Context) bool {
+	if v, ok := ctx.Value(liveKnownGoodKey{}).(bool); ok {
+		return v
+	}
+	return !testing.Testing()
+}
+
+// resolveKnownGood is ctx carrying the newest shared-actions tag worth
+// pinning to, and the commit it names, for doctor and fix. The target is the
+// newest tag repo-ops has proven, or the newest vX.Y tag when it records none.
+// The answer is cached for the day like the allowed-actions settings, and any
 // failure leaves doctor on the newest tag the repository already pins, with no
 // SHA, which fix refuses to pin with.
-func resolveKnownGood(ctx context.Context, dir string) {
-	if !resolveKnownGoodLive {
-		return
+func resolveKnownGood(ctx context.Context, dir string) context.Context {
+	if !liveKnownGood(ctx) {
+		return ctx
 	}
 	state, err := stored.StateDir(env.From(ctx))
 	if err != nil {
-		return
+		return ctx
 	}
 	proven := filepath.Join(state, "repo-ops", "gh-actions-proven.json")
 	cache := filepath.Join(state, "gate", "actions-known-good")
 	today := time.Now().UTC().Format(time.DateOnly)
 	if tag, sha, err := knownGood(cache, today, proven, ghFetch(ctx, dir)); err == nil {
-		doctor.SetKnownGood(tag, sha)
+		return doctor.WithKnownGood(ctx, tag, sha)
 	}
+	return ctx
 }
 
 type knownGoodAnswer struct {

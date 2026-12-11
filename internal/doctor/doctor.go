@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
@@ -51,32 +50,30 @@ type Finding struct {
 
 	// Fix is the concrete next action.
 	Fix string
+
+	// PinTag and PinSHA are the known-good tag and its commit as the run
+	// resolved them, on the shared-action pin findings; PinSHA is empty
+	// offline, which fix refuses to pin with.
+	PinTag, PinSHA string
 }
 
-// The shared-actions tag pins are measured against, as a caller resolved it
-// with SetKnownGood. Doctor itself never reaches the network: a project's
-// health must not depend on a remote being reachable, so with none resolved
-// it measures against the newest tag the repository's own workflows pin.
-var (
-	knownGoodMu  sync.Mutex
-	knownGoodTag string
-	knownGoodSHA string
-)
+type knownGoodKey struct{}
 
-// SetKnownGood replaces the tag doctor measures pins against, and the commit
-// it resolves to ("" when that could not be resolved).
-func SetKnownGood(tag, sha string) {
-	knownGoodMu.Lock()
-	defer knownGoodMu.Unlock()
-	knownGoodTag, knownGoodSHA = tag, sha
+type knownGood struct{ tag, sha string }
+
+// WithKnownGood is ctx carrying the shared-actions tag pins are measured
+// against, and the commit it resolves to ("" when that could not be
+// resolved). Doctor itself never reaches the network: a project's health must
+// not depend on a remote being reachable, so with none resolved it measures
+// against the newest tag the repository's own workflows pin.
+func WithKnownGood(ctx context.Context, tag, sha string) context.Context {
+	return context.WithValue(ctx, knownGoodKey{}, knownGood{tag, sha})
 }
 
-// KnownGood is the tag pins are measured against and its commit SHA, which is
-// empty until a caller has resolved it.
-func KnownGood() (tag, sha string) {
-	knownGoodMu.Lock()
-	defer knownGoodMu.Unlock()
-	return knownGoodTag, knownGoodSHA
+// KnownGood is the tag and commit WithKnownGood put on ctx, or empty ones.
+func KnownGood(ctx context.Context) (tag, sha string) {
+	kg, _ := ctx.Value(knownGoodKey{}).(knownGood)
+	return kg.tag, kg.sha
 }
 
 // Run inspects dir and returns findings, most costly first. It executes
@@ -117,7 +114,11 @@ func RunProject(ctx context.Context, proj detect.Project, cfg config.Config) []F
 	}
 
 	var findings []Finding
+	pinTag, pinSHA := KnownGood(ctx)
 	add := func(f Finding) {
+		if f.Check == "actions-floating-ref" || f.Check == "actions-stale-ref" {
+			f.PinTag, f.PinSHA = pinTag, pinSHA
+		}
 		f.Path = f.Where
 		if rel, err := filepath.Rel(base, f.Where); err == nil && !strings.HasPrefix(rel, "..") {
 			f.Where = rel
@@ -133,7 +134,7 @@ func RunProject(ctx context.Context, proj detect.Project, cfg config.Config) []F
 	checkBunAudit(root, proj, cfg, add)
 	checkGoRace(root, proj, cfg, reads, add)
 	checkNoCI(proj, cfg, add)
-	checkWorkflows(proj, reads, add)
+	checkWorkflows(ctx, proj, reads, add)
 	checkDependabot(proj, add)
 	checkNpxInPackageScripts(root, proj, add)
 	checkDeclaredGates(root, proj, add)
@@ -596,7 +597,7 @@ func repoRoot(dir string) (string, bool) {
 // answer to "where do this repo's workflows live". A workspace member has no
 // .github of its own, so judging from proj.Root would report every CI gap from
 // the repository root and none of them from a member directory.
-func checkWorkflows(proj detect.Project, reads *fileReads, add func(Finding)) {
+func checkWorkflows(ctx context.Context, proj detect.Project, reads *fileReads, add func(Finding)) {
 	// Outside a repository there is nothing to walk up to, and the project
 	// directory is the only root there is.
 	root, ok := repoRoot(proj.Root)
@@ -651,7 +652,7 @@ func checkWorkflows(proj detect.Project, reads *fileReads, add func(Finding)) {
 		}
 		return []byte(body), nil
 	})
-	good := pinTarget(uses)
+	good := pinTarget(ctx, uses)
 	for _, path := range detect.WorkflowFiles(root) {
 		body := reads.read(path)
 		if body == "" {
@@ -1123,8 +1124,8 @@ var majorOnly = regexp.MustCompile(`^v\d+$`)
 // pinTarget is the tag a caller resolved, or else the newest one any of the
 // repository's workflows pins: a pin behind its own siblings is stale whether
 // or not a newer release exists.
-func pinTarget(uses []detect.Use) string {
-	if tag, _ := KnownGood(); tag != "" {
+func pinTarget(ctx context.Context, uses []detect.Use) string {
+	if tag, _ := KnownGood(ctx); tag != "" {
 		return tag
 	}
 	newest := ""

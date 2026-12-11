@@ -626,7 +626,7 @@ func isCorepackEnable(line string) bool {
 func pinSharedAction(f doctor.Finding) func(string) (string, string) {
 	old := namedActionRef(f.What)
 	tag := tagFromFix(f.Fix)
-	goodTag, sha := doctor.KnownGood()
+	goodTag, sha := f.PinTag, f.PinSHA
 	return func(body string) (string, string) {
 		if old == "" || tag == "" {
 			return body, "finding does not name the ref to pin"
