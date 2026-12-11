@@ -1018,8 +1018,8 @@ func (st *runState) dropE2E(project detect.Project, stderr io.Writer) (code Code
 // markFuzz flags the convention fuzz gate, and keeps its whole target list
 // for the fingerprint where a config entry has not replaced its command.
 func markFuzz(spec *gateSpec, g detect.Gate, full []string) {
-	spec.fuzz = g.Name == "fuzz" && g.Source == detect.FuzzSource
-	if g.Name == "fuzz" && slices.Equal(spec.argv, g.Argv) {
+	spec.fuzz = detect.IsFuzzGate(g)
+	if spec.fuzz && slices.Equal(spec.argv, g.Argv) {
 		spec.fingerprintArgv = full
 	}
 }

@@ -21,7 +21,7 @@ const fuzzParallelEnv = "GATE_FUZZ_PARALLEL"
 // beats the config key, which beats the default. CI fuzzes every target.
 func rotateFuzz(g detect.Gate, cfg config.Config, root string, jobs int, e env.Env) (detect.Gate, error) {
 	getenv := e.Getenv
-	if g.Name != "fuzz" {
+	if !detect.IsFuzzGate(g) {
 		return g, nil
 	}
 	if cfg.HasJobs && jobs <= 0 {

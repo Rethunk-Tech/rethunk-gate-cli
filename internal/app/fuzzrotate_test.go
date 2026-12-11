@@ -46,6 +46,12 @@ func TestRotateFuzzFuzzesEveryTargetInCIAndAFitLocally(t *testing.T) {
 
 	_, err = rotateFuzz(g, cfg, t.TempDir(), 0, mkenv(map[string]string{"GATE_FUZZ_BUDGET": "soon"}))
 	qt.Check(t, qt.ErrorMatches(err, `GATE_FUZZ_BUDGET .*`))
+
+	// A CI step that is only named fuzz has no target list to rotate.
+	script := detect.Gate{Name: "fuzz", Argv: []string{"npm", "run", "fuzz"}, Source: "ci: .github/workflows/ci.yml"}
+	same, err := rotateFuzz(script, cfg, t.TempDir(), 2, mkenv(nil))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.DeepEquals(same, script))
 }
 
 func TestRotateFuzzTimeoutScalesWithTheTargetsRun(t *testing.T) {

@@ -71,7 +71,7 @@ func LoadFuzzState(path string) map[string]FuzzStat {
 // the busiest of the four lanes. At least one target always runs. A budget of zero
 // keeps every target and records nothing.
 func RotateFuzz(g Gate, budget, fuzztime time.Duration, state map[string]FuzzStat, statePath string) Gate {
-	if g.Source != FuzzSource || budget <= 0 {
+	if !IsFuzzGate(g) || budget <= 0 {
 		return g
 	}
 	head, targets := g.Argv[:4], slices.Clone(g.Argv[4:])

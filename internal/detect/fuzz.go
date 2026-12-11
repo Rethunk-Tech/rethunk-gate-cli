@@ -17,6 +17,13 @@ import (
 // FuzzSource is the source label of the convention fuzz gate.
 const FuzzSource = "convention: go (Fuzz targets)"
 
+// IsFuzzGate reports whether g is the convention fuzz gate, whose argv is the
+// fuzz script followed by its targets. A CI step or script that is only named
+// fuzz is an ordinary gate.
+func IsFuzzGate(g Gate) bool {
+	return g.Name == "fuzz" && g.Source == FuzzSource
+}
+
 var fuzzTarget = regexp.MustCompile(`(?m)^func (Fuzz\w+)\(\w+ \*testing\.F\)`)
 
 // fuzzScript runs each "dir:Target" argument with a short -fuzztime. The
