@@ -1,0 +1,26 @@
+package detect
+
+import (
+	"testing"
+
+	"github.com/go-quicktest/qt"
+)
+
+func TestPackageScript(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		argv   []string
+		script string
+		ok     bool
+	}{
+		{[]string{"npm", "run", "ci"}, "ci", true},
+		{[]string{"yarn", "ci"}, "ci", true},
+		{[]string{"yarn", "install"}, "", false},
+		{[]string{"yarn", "--check"}, "", false},
+		{[]string{"make", "ci"}, "", false},
+	} {
+		script, ok := PackageScript(c.argv)
+		qt.Check(t, qt.Equals(script, c.script), qt.Commentf("%v", c.argv))
+		qt.Check(t, qt.Equals(ok, c.ok), qt.Commentf("%v", c.argv))
+	}
+}

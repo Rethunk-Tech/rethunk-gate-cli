@@ -40,6 +40,18 @@ func yarnRun(f []string) []string {
 	return append([]string{"yarn", "run"}, f[1:]...)
 }
 
+// PackageScript is the package.json script argv runs: `<runner> run X`, or
+// the `yarn X` shorthand when X is not a yarn builtin.
+func PackageScript(argv []string) (string, bool) {
+	if len(argv) == 3 && argv[1] == "run" && slices.Contains(packageRunners, argv[0]) {
+		return argv[2], true
+	}
+	if run := yarnRun(argv); len(argv) == 2 && len(run) == 3 {
+		return run[2], true
+	}
+	return "", false
+}
+
 // ScriptLines reads the repository script file the step runs -- the step is
 // that file, alone or after bash or sh -- as one tokenised command line each,
 // comments left out, followed by what those lines reach: each repository

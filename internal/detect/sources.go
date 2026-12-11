@@ -1864,14 +1864,12 @@ func roleNames(gates []Gate) []string {
 // other gates (shell, canon, workflows, roles the aggregate never calls):
 // the pass would vouch for checks that never ran.
 func WholeCIRoot(ctx context.Context, dir string, argv []string) (string, bool) {
-	var name string
-	switch {
-	case len(argv) == 3 && argv[1] == "run" && slices.Contains([]string{"npm", "pnpm", "bun", "yarn"}, argv[0]):
-		name = argv[len(argv)-1]
-	case len(argv) == 2 && (argv[0] == "yarn" || argv[0] == "make"):
+	name, ok := PackageScript(argv)
+	if !ok {
+		if len(argv) != 2 || argv[0] != "make" {
+			return "", false
+		}
 		name = argv[1]
-	default:
-		return "", false
 	}
 	if !slices.Contains(aggregateNames, name) {
 		return "", false

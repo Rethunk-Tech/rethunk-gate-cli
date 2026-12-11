@@ -545,11 +545,11 @@ func quickTokens(g gateSpec) (tokens []string, viaScript bool) {
 			return nil, false
 		}
 		return plainCommand(steps[0]), false
-	case len(g.argv) == 3 && g.argv[1] == "run" && slices.Contains([]string{"bun", "npm", "pnpm", "yarn"}, g.argv[0]):
-		script = g.argv[2]
-	case len(g.argv) == 2 && g.argv[0] == "yarn":
-		script = g.argv[1]
 	default:
+		var ok bool
+		if script, ok = detect.PackageScript(g.argv); ok {
+			break
+		}
 		return nil, false
 	}
 	pkg, ok := detect.ReadPackageJSON(filepath.Join(g.dir, "package.json"))
