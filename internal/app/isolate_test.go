@@ -83,6 +83,7 @@ func TestGatesKeepTheMachineEnvironmentWithoutIsolate(t *testing.T) {
 // them would be a cold build every time, and CI parity does not require
 // re-downloading the module cache.
 func TestIsolatedGoTestGateStillUsesTheWarmModuleCache(t *testing.T) {
+	t.Parallel()
 	out, err := exec.CommandContext(testCtx(t), "go", "env", "GOMODCACHE", "GOCACHE").Output()
 	qt.Assert(t, qt.IsNil(err))
 	want := strings.Fields(string(out))

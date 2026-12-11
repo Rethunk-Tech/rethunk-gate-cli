@@ -59,9 +59,6 @@ func runSuite(m *testing.M) int {
 	}
 	lockPoll = 10 * time.Millisecond
 	loadForJobs = func() (float64, int) { return 0, 1 }
-	// systemd-run --user --scope around every fixture would make signal
-	// tests depend on a user bus. Production wrapping stays on.
-	applyMemoryWrap = false
 	// Parallel tests running in the package directory would otherwise all
 	// queue on one workspace lock; listing this checkout as an enclosing
 	// gate's root skips it, as it is when the suite runs under gate. The lock

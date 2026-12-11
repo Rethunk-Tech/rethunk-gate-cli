@@ -451,9 +451,10 @@ func TestRunReportsNotFoundAndSignalDistinctly(t *testing.T) {
 }
 
 func TestRunUsageWithNoCommandAndNothingDetectable(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, ".gate.toml", "")
-	t.Chdir(root)
+	startIn(t, root)
 	_, stderr, code := runGateTest(t)
 	qt.Assert(t, qt.Equals(code, InvalidUsage))
 	qt.Check(t, qt.StringContains(stderr, "no gates detected"))
@@ -1090,6 +1091,7 @@ func TestTheActiveProjectReachesTheChildEnvironment(t *testing.T) {
 // Detect walks up from that cwd, so GATE_ACTIVE_ROOTS must still name the
 // root or a nested `gate` re-enters the same project.
 func TestActiveRootsIncludeTheProjectRootWhenTheGateRunsInASubdir(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	sub := filepath.Join(root, "empty-subdir")
 	if err := os.Mkdir(sub, 0o750); err != nil {
@@ -1511,6 +1513,7 @@ func TestRunLogWithSeveralGatesIsRefused(t *testing.T) {
 // must name what it chose, where that came from, and what it ignored -- and
 // must run nothing at all.
 func TestListShowsChosenAndShadowedAndRunsNothing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "SHOULD-NOT-EXIST")
 	testutil.Write(t, dir, "Makefile", "test:\n\ttouch "+marker+"\n")
@@ -1520,7 +1523,7 @@ func TestListShowsChosenAndShadowedAndRunsNothing(t *testing.T) {
 	// --list has to say: silence there reads as "nothing to report" rather
 	// than "a decision was made".
 	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Join(dir, "supabase"), 0o750)))
-	t.Chdir(dir)
+	startIn(t, dir)
 
 	stdout, stderr, code := runGateTest(t, "--list")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate --list = %d, stderr = %q", code, stderr))
@@ -3668,7 +3671,7 @@ func TestListingDistinguishesSkippedFuzz(t *testing.T) {
 			{role: "e2e", e2e: true},
 		}}
 		var out bytes.Buffer
-		qt.Assert(t, qt.IsNil(writeListingJSON(&out, detect.Project{}, nil, opts)))
+		qt.Assert(t, qt.IsNil(writeListingJSON(testCtx(t), &out, detect.Project{}, nil, opts)))
 		var got listing
 		qt.Assert(t, qt.IsNil(json.Unmarshal(out.Bytes(), &got)))
 		fuzz := listedNamed(t, got.Gates, "fuzz")

@@ -791,7 +791,7 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 }
 
 func (st *runState) run(ctx context.Context, version string, args []string, stdout, stderr io.Writer) Code {
-	dir, args, ok := parseChdir(args, stderr)
+	dir, args, ok := parseChdir(args, startDirOf(ctx), stderr)
 	if !ok {
 		return InvalidUsage
 	}
@@ -877,7 +877,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	}
 
 	st.listReuse(ctx, project, command, roles)
-	if code, done := writeRequestedListing(stdout, stderr, project, configured, *opts); done {
+	if code, done := writeRequestedListing(ctx, stdout, stderr, project, configured, *opts); done {
 		return code
 	}
 	if detected && !opts.trust && !trusted(ctx, project.Root, configured) {
@@ -1117,11 +1117,11 @@ func (st *runState) setBudget(project detect.Project, configured config.Config, 
 
 // writeRequestedListing answers --json and --list, which run nothing. done is
 // false when neither was asked for.
-func writeRequestedListing(stdout, stderr io.Writer, project detect.Project, configured config.Config, opts options) (code Code, done bool) {
+func writeRequestedListing(ctx context.Context, stdout, stderr io.Writer, project detect.Project, configured config.Config, opts options) (code Code, done bool) {
 	// JSON first: both flags name the same listing, and a consumer that asked
 	// for the machine shape must not be handed the human one.
 	if opts.jsonList {
-		if err := writeListingJSON(stdout, project, configured.Files, opts); err != nil {
+		if err := writeListingJSON(ctx, stdout, project, configured.Files, opts); err != nil {
 			fmt.Fprintf(stderr, "gate: cannot write the listing: %v\n", err)
 			return Fatal, true
 		}

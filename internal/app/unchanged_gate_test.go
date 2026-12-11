@@ -163,6 +163,7 @@ func TestQuickDoesNotReportMissingToolsForRolesItSkips(t *testing.T) {
 // A gitignored go.work, or an ignored .env a gate reaches by cd'ing into a
 // package, changes a gate's result while the tree hash stays put.
 func TestFingerprintMovesWithIgnoredFilesUnderTheRoot(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, ".gitignore", "go.work\n.env\n")
 	testutil.Write(t, root, "go.work", "go 1.22\n")

@@ -37,20 +37,19 @@ func limitsFixture(t *testing.T, projectLimits string) string {
 // holdProbes replaces the cgroup and systemd answers for one test.
 func holdProbes(t *testing.T, capped bool, limit uint64, cpu, pids string, available bool) {
 	t.Helper()
-	origWrap, origAvail, origLimit, origQuota, origUnit := applyMemoryWrap, systemdAvailable, cgroupLimit, cgroupQuota, startedByUnit
-	t.Cleanup(func() {
-		applyMemoryWrap, systemdAvailable, cgroupLimit, cgroupQuota, startedByUnit = origWrap, origAvail, origLimit, origQuota, origUnit
+	probeChange(t, func(p *memProbes) {
+		p.wrap = true
+		p.systemd = func(env.Env) bool { return available }
+		p.limit = func() (uint64, bool) { return limit, capped }
+		p.quota = func() (string, string) { return cpu, pids }
+		p.unit = func() bool { return false }
 	})
-	applyMemoryWrap = true
-	systemdAvailable = func(env.Env) bool { return available }
-	cgroupLimit = func() (uint64, bool) { return limit, capped }
-	cgroupQuota = func() (string, string) { return cpu, pids }
-	startedByUnit = func() bool { return false }
 }
 
 // A project's own .gate.toml names the cap, and a scope is safe to create, so
 // the run is capped at exactly that.
 func TestLimitsReportsAProjectCapUnderACreatableScope(t *testing.T) {
+	t.Parallel()
 	holdProbes(t, false, 0, "", "", true)
 	root := limitsFixture(t, "[limits]\nmemory = \"8G\"\n")
 
@@ -64,6 +63,7 @@ func TestLimitsReportsAProjectCapUnderACreatableScope(t *testing.T) {
 // The user-level file is the layer under the project's: it applies where the
 // project says nothing, and the project still wins where it does.
 func TestLimitsLayersUserConfigUnderTheProjectsOwn(t *testing.T) {
+	t.Parallel()
 	holdProbes(t, false, 0, "", "", true)
 	home := t.TempDir()
 	setenv(t, "XDG_CONFIG_HOME", home)
@@ -79,6 +79,7 @@ func TestLimitsLayersUserConfigUnderTheProjectsOwn(t *testing.T) {
 // A nested project's own configuration is the one its checkout sits under: the
 // configuration is read from the detected root, not from the outer project.
 func TestLimitsResolvesANestedProjectsRootConfig(t *testing.T) {
+	t.Parallel()
 	holdProbes(t, false, 0, "", "", true)
 	root := limitsFixture(t, "[limits]\nmemory = \"5G\"\n")
 	sub := filepath.Join(root, "packages", "a")
@@ -97,6 +98,7 @@ func TestLimitsResolvesANestedProjectsRootConfig(t *testing.T) {
 // An enclosing cap below the configured one is the cap in force, and gate does
 // not open a sibling scope to escape it unless it is a smaller request.
 func TestLimitsReportsAnEnclosingCapLowerThanTheConfiguredOne(t *testing.T) {
+	t.Parallel()
 	holdProbes(t, true, 2<<30, "150%", "512", true)
 	root := limitsFixture(t, "[limits]\nmemory = \"8G\"\n")
 
@@ -111,6 +113,7 @@ func TestLimitsReportsAnEnclosingCapLowerThanTheConfiguredOne(t *testing.T) {
 // With no user systemd the cap cannot be applied; the report says so rather
 // than naming a cap no scope will hold.
 func TestLimitsSaysNoScopeWhenSystemdIsUnavailable(t *testing.T) {
+	t.Parallel()
 	holdProbes(t, false, 0, "", "", false)
 	root := limitsFixture(t, "[limits]\nmemory = \"8G\"\n")
 
@@ -123,6 +126,7 @@ func TestLimitsSaysNoScopeWhenSystemdIsUnavailable(t *testing.T) {
 // state_dir is the directory a run would read its records from, so a caller
 // scheduling several checkouts can find the one this checkout writes.
 func TestLimitsReportsTheStateDirGATE_STATE_DIRNames(t *testing.T) {
+	t.Parallel()
 	holdProbes(t, false, 0, "", "", true)
 	state := t.TempDir()
 	setenv(t, "GATE_STATE_DIR", state)
@@ -134,6 +138,7 @@ func TestLimitsReportsTheStateDirGATE_STATE_DIRNames(t *testing.T) {
 // The text form carries the same facts, one per line, so a person reading it
 // and a program parsing --json cannot see different answers.
 func TestLimitsTextMatchesTheJSON(t *testing.T) {
+	t.Parallel()
 	holdProbes(t, true, 4<<30, "200%", "1024", true)
 	root := limitsFixture(t, "")
 

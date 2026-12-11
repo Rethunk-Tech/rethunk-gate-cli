@@ -9,6 +9,8 @@ type (
 	stopGraceKey struct{}
 	deadlineKey  struct{}
 	prePushKey   struct{}
+	lockWaitKey  struct{}
+	startDirKey  struct{}
 )
 
 // withStopGrace is ctx with the stop grace d; a test shortens it for its own run.
@@ -39,6 +41,31 @@ func withLimit(ctx context.Context, d time.Duration) (context.Context, context.C
 		return source(ctx, d)
 	}
 	return context.WithTimeout(ctx, d)
+}
+
+// withLockWaitHook is ctx whose runs call hook when they first find their
+// lock held; a test uses it to know a waiter is blocked.
+func withLockWaitHook(ctx context.Context, hook func()) context.Context {
+	return context.WithValue(ctx, lockWaitKey{}, hook)
+}
+
+func onLockWait(ctx context.Context) {
+	if hook, ok := ctx.Value(lockWaitKey{}).(func()); ok {
+		hook()
+	}
+}
+
+// withStartDir is ctx whose runs without -C start in dir rather than the
+// working directory of the process, which a parallel test cannot change.
+func withStartDir(ctx context.Context, dir string) context.Context {
+	return context.WithValue(ctx, startDirKey{}, dir)
+}
+
+func startDirOf(ctx context.Context) string {
+	if dir, ok := ctx.Value(startDirKey{}).(string); ok {
+		return dir
+	}
+	return "."
 }
 
 // withPrePushHook is ctx with the probe for whether gate runs inside a pre-push hook.

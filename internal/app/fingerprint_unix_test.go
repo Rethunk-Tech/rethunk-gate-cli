@@ -16,6 +16,7 @@ import (
 // waits for a writer; the fingerprint is computed before any gate starts, so
 // a block there hangs every run.
 func TestFingerprintSkipsAFIFODotenv(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	fifo := filepath.Join(root, ".env")
 	qt.Assert(t, qt.IsNil(syscall.Mkfifo(fifo, 0o600)))

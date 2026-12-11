@@ -65,6 +65,7 @@ func TestInstallKillsASetsidChildItLeftBehind(t *testing.T) {
 // A process that started before the gate's command cannot be its descendant,
 // even when its environment carries the run's entry.
 func TestKillOrphansSkipsProcessesOlderThanTheCommand(t *testing.T) {
+	t.Parallel()
 	entry := "GATE_TEST_ORPHAN=" + t.Name()
 	pid, done := startSleeper(t, entry)
 
@@ -88,6 +89,7 @@ func TestKillOrphansSkipsProcessesOlderThanTheCommand(t *testing.T) {
 // A child whose gate was SIGKILLed carries the dead gate's pid and is killed
 // by the next sweep; one whose gate is alive is left alone.
 func TestKillDeadRunOrphansKillsOnlyDeadOwners(t *testing.T) {
+	t.Parallel()
 	dead := exec.CommandContext(testCtx(t), "true")
 	qt.Assert(t, qt.IsNil(dead.Run()))
 	orphan, orphanDone := startSleeper(t, activeRunVar+"="+strconv.Itoa(dead.ProcessState.Pid())+" /tmp/x.log")
@@ -126,6 +128,7 @@ func procDir(pid int) string { return filepath.Join("/proc", strconv.Itoa(pid)) 
 // process whose entry names another namespace is not an orphan of anything
 // this sweeper can see, however free that pid is here.
 func TestKillDeadRunOrphansSkipsAnOwnerFromAnotherPIDNamespace(t *testing.T) {
+	t.Parallel()
 	dead := exec.CommandContext(testCtx(t), "true")
 	qt.Assert(t, qt.IsNil(dead.Run()))
 	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
@@ -148,6 +151,7 @@ func TestKillDeadRunOrphansSkipsAnOwnerFromAnotherPIDNamespace(t *testing.T) {
 // A gate in another pid namespace has a pid that means nothing to the sweeper,
 // so its children are not orphans however free that number is here.
 func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
+	t.Parallel()
 	unshare := needUserPIDNS(t)
 	dead := exec.CommandContext(testCtx(t), "true")
 	qt.Assert(t, qt.IsNil(dead.Run()))
@@ -192,6 +196,7 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 // pid namespace: they are still its orphans, found by the namespace the gate
 // recorded rather than the child's own.
 func TestKillDeadRunOrphansKillsANamespacedChildOfADeadOwner(t *testing.T) {
+	t.Parallel()
 	unshare := needUserPIDNS(t)
 	dead := exec.CommandContext(testCtx(t), "true")
 	qt.Assert(t, qt.IsNil(dead.Run()))

@@ -20,10 +20,12 @@ import (
 // belongs to the wrapped command: in `gate -C x sh -c '...'` nothing of gate's
 // own may reach sh.
 //
+// start is the directory a run without -C uses.
+//
 // ok is false when the caller must give up; every refusal here is a malformed
 // invocation of gate itself (InvalidUsage), and has already been written to
 // stderr.
-func parseChdir(args []string, stderr io.Writer) (dir string, rest []string, ok bool) {
+func parseChdir(args []string, start string, stderr io.Writer) (dir string, rest []string, ok bool) {
 	for len(args) > 0 && strings.HasPrefix(args[0], "-C") {
 		if args[0] != "-C" {
 			// git refuses the glued spelling too, and accepting it here
@@ -46,7 +48,7 @@ func parseChdir(args []string, stderr io.Writer) (dir string, rest []string, ok 
 		args = args[2:]
 	}
 	if dir == "" {
-		dir = "."
+		dir = start
 	}
 	return dir, args, true
 }

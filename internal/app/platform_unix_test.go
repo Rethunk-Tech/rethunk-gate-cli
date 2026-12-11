@@ -77,14 +77,12 @@ func processGone(pid int) bool { return syscall.Kill(pid, 0) != nil }
 // A log directory another user created first is refused, not adopted: gate
 // would otherwise write its logs into a directory that user controls.
 func TestLogDirOwnedByAnotherUserIsRefused(t *testing.T) {
-	orig := getuid
-	t.Cleanup(func() { getuid = orig })
+	t.Parallel()
 	dir := t.TempDir()
 	if err := prepareLogDir(dir); err != nil {
 		t.Fatalf("own directory refused: %v", err)
 	}
-	getuid = func() int { return os.Getuid() + 1 }
-	err := prepareLogDir(dir)
+	err := prepareLogDirAs(dir, os.Getuid()+1)
 	if err == nil || !strings.Contains(err.Error(), "is not owned by uid") {
 		t.Fatalf("prepareLogDir = %v, want an ownership refusal", err)
 	}

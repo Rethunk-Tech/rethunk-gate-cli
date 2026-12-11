@@ -66,15 +66,16 @@ func TestReservedWordEscapesRunThePathProgram(t *testing.T) {
 
 // A 137 exit with a new oom_kill in the cgroup is reported as the memory cap.
 func TestRunOneMarksAMemoryCapKill(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	events := filepath.Join(root, "memory.events")
 	qt.Assert(t, qt.IsNil(os.WriteFile(events, []byte("oom_kill 0\n"), 0o600)))
 	proc := filepath.Join(t.TempDir(), "cgroup")
 	qt.Assert(t, qt.IsNil(os.WriteFile(proc, []byte("0::/\n"), 0o600)))
-	origProc, origFS, origLimit := procSelfCgroup, cgroupFS, cgroupLimit
-	t.Cleanup(func() { procSelfCgroup, cgroupFS, cgroupLimit = origProc, origFS, origLimit })
-	procSelfCgroup, cgroupFS = proc, root
-	cgroupLimit = func() (uint64, bool) { return 0, false }
+	probeChange(t, func(p *memProbes) {
+		p.selfPath, p.cgroupFS = proc, root
+		p.limit = func() (uint64, bool) { return 0, false }
+	})
 
 	log := tempLog(t)
 	script := fmt.Sprintf("echo 'oom_kill 1' > %q; exit 137", events)

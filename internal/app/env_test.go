@@ -82,7 +82,37 @@ var (
 	testGraces sync.Map // test name -> time.Duration
 	testHooks  sync.Map // test name -> func() bool
 	testReady  sync.Map // test name -> func() bool
+
+	testProbes    sync.Map // test name -> []func(*memProbes)
+	testLockWaits sync.Map // test name -> func()
+	testStartDirs sync.Map // test name -> string
 )
+
+// probeChange changes the memory probes of t's runs, after every earlier
+// change of t and its parents.
+func probeChange(t *testing.T, change func(*memProbes)) {
+	t.Helper()
+	v, loaded := testProbes.Load(t.Name())
+	if !loaded {
+		t.Cleanup(func() { testProbes.Delete(t.Name()) })
+	}
+	prev, _ := v.([]func(*memProbes))
+	testProbes.Store(t.Name(), append(slices.Clone(prev), change))
+}
+
+// onLockWaitIn calls hook when a run of t first finds its lock held.
+func onLockWaitIn(t *testing.T, hook func()) {
+	t.Helper()
+	testLockWaits.Store(t.Name(), hook)
+	t.Cleanup(func() { testLockWaits.Delete(t.Name()) })
+}
+
+// startIn makes the runs of t that name no -C start in dir.
+func startIn(t *testing.T, dir string) {
+	t.Helper()
+	testStartDirs.Store(t.Name(), dir)
+	t.Cleanup(func() { testStartDirs.Delete(t.Name()) })
+}
 
 // testStopGrace is the grace a test's runs get unless it sets its own: short,
 // so a child that ignores SIGINT does not hold a test for the production wait.
@@ -181,6 +211,30 @@ func testCtx(t *testing.T) context.Context {
 		grace, _ = v.(time.Duration)
 	}
 	ctx = withStopGrace(ctx, grace)
+	name := t.Name()
+	var changes []func(*memProbes)
+	for i := 0; i <= len(name); i++ {
+		if i == len(name) || name[i] == '/' {
+			v, _ := testProbes.Load(name[:i])
+			more, _ := v.([]func(*memProbes))
+			changes = append(changes, more...)
+		}
+	}
+	if len(changes) > 0 {
+		ctx = withMemProbes(ctx, func(p *memProbes) {
+			for _, change := range changes {
+				change(p)
+			}
+		})
+	}
+	if v, ok := testLockWaits.Load(name); ok {
+		hook, _ := v.(func())
+		ctx = withLockWaitHook(ctx, hook)
+	}
+	if v, ok := testStartDirs.Load(name); ok {
+		dir, _ := v.(string)
+		ctx = withStartDir(ctx, dir)
+	}
 	probe := func() bool { return false }
 	if v, ok := testHooks.Load(t.Name()); ok {
 		probe, _ = v.(func() bool)

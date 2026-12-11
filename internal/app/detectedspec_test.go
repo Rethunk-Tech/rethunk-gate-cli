@@ -10,6 +10,7 @@ import (
 // A configured dir that does not exist makes detectedSpec fail for a detected
 // gate; the run must say so and exit nonzero rather than skip the gate.
 func TestDetectedSpecErrorFailsTheRun(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module demo\n\ngo 1.22\n")
 	testutil.Write(t, root, "demo.go", "package demo\n")

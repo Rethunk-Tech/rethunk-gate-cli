@@ -24,10 +24,6 @@ var lockPoll = 100 * time.Millisecond
 // noLockEnv skips the lock, like --no-lock, when on (envOn).
 const noLockEnv = "GATE_NO_LOCK"
 
-// onLockWait runs once when a run first finds its lock held; the suite uses
-// it to know a waiter is blocked.
-var onLockWait = func() {}
-
 // lockKey names what a run is exclusive over: the repository's common git
 // dir, so every worktree of one repo shares it, or the git worktree root for
 // scope "worktree". Outside git it is dir itself.
@@ -158,7 +154,7 @@ open:
 			if waitStart.IsZero() {
 				waitStart, holder = time.Now(), holderNote(f)
 				fmt.Fprintf(stderr, "gate: waiting for another gate in %s%s\n", lockRepo(own), holder)
-				onLockWait()
+				onLockWait(ctx)
 			}
 			select {
 			case <-ctx.Done():

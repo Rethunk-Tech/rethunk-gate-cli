@@ -119,19 +119,19 @@ func TestResultFileOnRefusalAndInstallFailure(t *testing.T) {
 // re-exec'd child writes the file once. The stub returns instead of
 // replacing, so the same process plays the child.
 func TestResultFileIsWrittenByTheReExecdChildOnly(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
 	testutil.WriteScript(t, bin, "systemd-run", "#!/bin/sh\n")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	stubUnit(t, false)
 	stubMemory(t, 0)
 	path := filepath.Join(t.TempDir(), "result.json")
 	execs, existedAtExec := 0, true
-	execReplace = func(string, []string, []string) error {
+	stubExec(t, func([]string) {
 		execs++
 		_, err := os.Stat(path)
 		existedAtExec = err == nil
-		return nil
-	}
+	})
 	_, _, code := runGateTest(t, "-C", t.TempDir(), "--result", path, "--log", tempLog(t), "true")
 	qt.Assert(t, qt.Equals(code, Success))
 	qt.Check(t, qt.Equals(execs, 1))

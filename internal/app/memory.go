@@ -24,16 +24,52 @@ import (
 // [limits] memory says otherwise.
 const defaultMemory = "24G"
 
-// applyMemoryWrap is the production switch for re-exec'ing under systemd-run.
-// A test binary must never replace itself, so it starts off there.
-var applyMemoryWrap = !testing.Testing()
+// memProbes are the host answers a memory cap depends on. A run reads them
+// from its context (probes); a nil field is the real probe, so a test
+// overrides only what it stands for and runs beside tests with other answers.
+type memProbes struct {
+	// wrap is the switch for re-exec'ing under systemd-run. A test binary must
+	// never replace itself, so it starts off there.
+	wrap     bool
+	systemd  func(env.Env) bool                     // whether a user systemd can take a --user --scope
+	exec     func(string, []string, []string) error // swaps the process image; returns only on failure
+	unit     func() bool
+	limit    func() (uint64, bool)
+	quota    func() (cpu, pids string)
+	used     func() uint64
+	cgroupFS string // the cgroup v2 tree
+	selfPath string // this process's path in it
+}
 
-// systemdAvailable reports whether a user systemd can take a --user --scope.
-// Tests replace it.
-var systemdAvailable func(env.Env) bool = userSystemdAvailable
+type memProbesKey struct{}
 
-// execReplace swaps the process image; it returns only on failure.
-var execReplace = execProcess
+// withMemProbes is ctx whose probes are those of ctx after change.
+func withMemProbes(ctx context.Context, change func(*memProbes)) context.Context {
+	p := probes(ctx)
+	change(&p)
+	return context.WithValue(ctx, memProbesKey{}, p)
+}
+
+func probes(ctx context.Context) memProbes {
+	if p, ok := ctx.Value(memProbesKey{}).(memProbes); ok {
+		return p
+	}
+	return memProbes{wrap: !testing.Testing(), cgroupFS: "/sys/fs/cgroup", selfPath: "/proc/self/cgroup"}
+}
+
+func (p memProbes) systemdAvailable(e env.Env) bool {
+	if p.systemd != nil {
+		return p.systemd(e)
+	}
+	return userSystemdAvailable(e)
+}
+
+func (p memProbes) execReplace(path string, argv, environ []string) error {
+	if p.exec != nil {
+		return p.exec(path, argv, environ)
+	}
+	return execProcess(path, argv, environ)
+}
 
 // cpuWeight is the scope's share against the default 100: a run yields to the
 // desktop under contention (about 1/6 of a default-weight peer) and still gets
@@ -147,38 +183,42 @@ func userSystemdAvailable(e env.Env) bool {
 // when it will be (or none was asked for). A cap at or above the enclosing one
 // is silent here; announceMemoryCap names it for an explicit request only, as
 // the default would repeat it on every run under a small cap.
-func memoryNote(size string, e env.Env) string {
+func memoryNote(ctx context.Context, size string, e env.Env) string {
+	p := probes(ctx)
 	if !memoryOn(size) {
 		return ""
 	}
-	if limit, capped := cgroupLimit(); capped {
+	if limit, capped := p.cgroupLimit(); capped {
 		if limit == 0 {
 			return "memory cap " + size + " unused: no cgroup memory controller visible"
 		}
 		return ""
 	}
-	if startedByUnit() {
+	if p.startedByUnit() {
 		return "memory cap " + size + " unused: started by a systemd unit, whose own limits apply"
 	}
-	return memoryUnusedNote(size, systemdAvailable(e))
+	return memoryUnusedNote(size, p.systemdAvailable(e))
 }
 
 // startedByUnit is true for a process running directly in a systemd service's
 // cgroup. Re-exec'ing would move it out of that unit, so `systemctl stop` and
 // cgroup kills would no longer reach it. INVOCATION_ID is not the test: it is
 // inherited by terminals and sessions a service spawned into their own scopes.
-var startedByUnit = func() bool {
-	dir, ok := cgroupDir()
+func (p memProbes) startedByUnit() bool {
+	if p.unit != nil {
+		return p.unit()
+	}
+	dir, ok := p.cgroupDir()
 	return ok && strings.HasSuffix(dir, ".service")
 }
 
-func announceMemoryCap(stderr io.Writer, opts options) {
-	if !applyMemoryWrap || opts.quiet {
+func announceMemoryCap(ctx context.Context, stderr io.Writer, opts options) {
+	if !probes(ctx).wrap || opts.quiet {
 		return
 	}
-	note := memoryNote(opts.memory, opts.environ())
+	note := memoryNote(ctx, opts.memory, opts.environ())
 	if note == "" && opts.memExplicit {
-		note = enclosingLowerNote(opts.memory)
+		note = enclosingLowerNote(ctx, opts.memory)
 	}
 	if note != "" {
 		fmt.Fprintf(stderr, "gate: %s\n", note)
@@ -188,8 +228,8 @@ func announceMemoryCap(stderr io.Writer, opts options) {
 // enclosingLowerNote says an enclosing cap differs from the one asked for; the
 // enclosing one is the cap that really applies. Only worth saying for a request the
 // caller made: the default would repeat it on every run under a small cap.
-func enclosingLowerNote(size string) string {
-	limit, capped := cgroupLimit()
+func enclosingLowerNote(ctx context.Context, size string) string {
+	limit, capped := probes(ctx).cgroupLimit()
 	want, err := config.ParseSizeBytes(size)
 	ok := err == nil
 	if !capped || !ok || limit == 0 || want == limit {
@@ -206,11 +246,12 @@ func enclosingLowerNote(size string) string {
 // systemd to open one, and either no enclosing memory.max at all or, for a
 // size the caller asked for, one above it. systemd-run --scope opens a sibling
 // unit, so the scope carries the enclosing cpu and pids limits itself.
-func shouldScopeRun(size string, explicit bool, e env.Env) bool {
-	if !applyMemoryWrap || !memoryOn(size) || startedByUnit() || !systemdAvailable(e) {
+func shouldScopeRun(ctx context.Context, size string, explicit bool, e env.Env) bool {
+	p := probes(ctx)
+	if !p.wrap || !memoryOn(size) || p.startedByUnit() || !p.systemdAvailable(e) {
 		return false
 	}
-	limit, capped := cgroupLimit()
+	limit, capped := p.cgroupLimit()
 	if !capped {
 		return true
 	}
@@ -225,9 +266,10 @@ func shouldScopeRun(size string, explicit bool, e env.Env) bool {
 // uncapped; a size systemd cannot parse would fail the run after the exec, so
 // config.ParseMemory refuses every form systemd refuses.
 func scopeRun(ctx context.Context, size string, explicit bool, e env.Env) {
-	if !shouldScopeRun(size, explicit, e) {
+	if !shouldScopeRun(ctx, size, explicit, e) {
 		return
 	}
+	p := probes(ctx)
 	exe, err := os.Executable()
 	if err != nil {
 		return
@@ -242,7 +284,7 @@ func scopeRun(ctx context.Context, size string, explicit bool, e env.Env) {
 	// name is taken. A unit name of our own cannot clash.
 	if i := slices.Index(argv, "--"); i > 0 {
 		props := []string{"--unit=" + scopeUnitName()}
-		cpu, pids := cgroupQuota()
+		cpu, pids := p.cgroupQuota()
 		if cpu != "" {
 			props = append(props, "-p", "CPUQuota="+cpu)
 		}
@@ -251,29 +293,22 @@ func scopeRun(ctx context.Context, size string, explicit bool, e env.Env) {
 		}
 		argv = slices.Insert(argv, i, props...)
 	}
-	_ = execReplace(path, argv, e.Environ())
+	_ = p.execReplace(path, argv, e.Environ())
 }
 
 func scopeUnitName() string {
 	return fmt.Sprintf("gate-%d-%08x", os.Getpid(), rand.Uint32()) //nolint:gosec // a unit name, not a secret
 }
 
-// Where the cgroup v2 tree and this process's path in it are read from;
-// tests point them at fake files.
-var (
-	procSelfCgroup = "/proc/self/cgroup"
-	cgroupFS       = "/sys/fs/cgroup"
-)
-
 // cgroupDir is this process's cgroup v2 directory.
-func cgroupDir() (string, bool) {
-	b, err := os.ReadFile(procSelfCgroup)
+func (p memProbes) cgroupDir() (string, bool) {
+	b, err := os.ReadFile(p.selfPath)
 	if err != nil {
 		return "", false
 	}
 	for line := range strings.SplitSeq(string(b), "\n") {
 		if rel, ok := strings.CutPrefix(line, "0::"); ok {
-			return filepath.Join(cgroupFS, filepath.Clean("/"+rel)), true
+			return filepath.Join(p.cgroupFS, filepath.Clean("/"+rel)), true
 		}
 	}
 	return "", false
@@ -281,10 +316,10 @@ func cgroupDir() (string, bool) {
 
 // cgroupLevels yields this process's cgroup directory, then each ancestor
 // below the cgroup root: a limit on any of them bounds this process.
-func cgroupLevels() iter.Seq[string] {
+func (p memProbes) cgroupLevels() iter.Seq[string] {
 	return func(yield func(string) bool) {
-		dir, ok := cgroupDir()
-		for ; ok && len(dir) > len(cgroupFS); dir = filepath.Dir(dir) {
+		dir, ok := p.cgroupDir()
+		for ; ok && len(dir) > len(p.cgroupFS); dir = filepath.Dir(dir) {
 			if !yield(dir) {
 				return
 			}
@@ -305,9 +340,12 @@ func cgroupFile(dir, name string) (string, bool) {
 // memory.max at all (no cgroup v2, no memory controller) a scope could not be
 // told from no scope, so that counts as capped with limit 0: the re-exec would
 // repeat in every child.
-var cgroupLimit = func() (limit uint64, capped bool) {
+func (p memProbes) cgroupLimit() (limit uint64, capped bool) {
+	if p.limit != nil {
+		return p.limit()
+	}
 	seen := false
-	for dir := range cgroupLevels() {
+	for dir := range p.cgroupLevels() {
 		data, ok := cgroupFile(dir, "memory.max")
 		if !ok {
 			continue
@@ -324,10 +362,13 @@ var cgroupLimit = func() (limit uint64, capped bool) {
 // pids.max on the way from this process's cgroup to the root, "" for none. A
 // sibling scope does not inherit them, so scopeRun restates them or the run
 // would escape the caller's quota.
-var cgroupQuota = func() (cpu, pids string) {
+func (p memProbes) cgroupQuota() (cpu, pids string) {
+	if p.quota != nil {
+		return p.quota()
+	}
 	var best float64
 	var bestPids uint64
-	for dir := range cgroupLevels() {
+	for dir := range p.cgroupLevels() {
 		if data, ok := cgroupFile(dir, "cpu.max"); ok {
 			var quota, period float64
 			if n, _ := fmt.Sscanf(data, "%f %f", &quota, &period); n == 2 && period > 0 {
@@ -351,9 +392,12 @@ var cgroupQuota = func() (cpu, pids string) {
 
 // cgroupUsed is memory.current at the level whose memory.max is tightest: what
 // already counts against the cap that bounds this process.
-var cgroupUsed = func() uint64 {
+func (p memProbes) cgroupUsed() uint64 {
+	if p.used != nil {
+		return p.used()
+	}
 	var limit, used uint64
-	for dir := range cgroupLevels() {
+	for dir := range p.cgroupLevels() {
 		data, ok := cgroupFile(dir, "memory.max")
 		if !ok {
 			continue
@@ -372,23 +416,24 @@ var cgroupUsed = func() uint64 {
 // runMemory is the cap a run started now would sit under and what is already
 // used under it: a fresh scope of size when gate would open one, else the
 // enclosing cap. ok is false when no cap would apply.
-func runMemory(size string, explicit bool, e env.Env) (limit, used uint64, ok bool) {
+func runMemory(ctx context.Context, size string, explicit bool, e env.Env) (limit, used uint64, ok bool) {
 	if !memoryOn(size) {
 		return 0, 0, false
 	}
-	if shouldScopeRun(size, explicit, e) {
+	if shouldScopeRun(ctx, size, explicit, e) {
 		want, err := config.ParseSizeBytes(size)
 		return want, 0, err == nil
 	}
-	if limit, capped := cgroupLimit(); capped && limit > 0 {
-		return limit, cgroupUsed(), true
+	p := probes(ctx)
+	if limit, capped := p.cgroupLimit(); capped && limit > 0 {
+		return limit, p.cgroupUsed(), true
 	}
 	return 0, 0, false
 }
 
 // ownCgroupFile reads a file of this process's cgroup v2 directory.
-func ownCgroupFile(name string) (string, bool) {
-	dir, ok := cgroupDir()
+func (p memProbes) ownCgroupFile(name string) (string, bool) {
+	dir, ok := p.cgroupDir()
 	if !ok {
 		return "", false
 	}
@@ -398,8 +443,8 @@ func ownCgroupFile(name string) (string, bool) {
 
 // cgroupOOMCount is the kernel's oom_kill count for this process's cgroup. It
 // is a lifetime count, so a run compares it with the value it started at.
-func cgroupOOMCount() uint64 {
-	v, ok := ownCgroupFile("memory.events")
+func cgroupOOMCount(ctx context.Context) uint64 {
+	v, ok := probes(ctx).ownCgroupFile("memory.events")
 	if !ok {
 		return 0
 	}
@@ -415,12 +460,12 @@ func cgroupOOMCount() uint64 {
 // writeOOMNote says so when the cap killed anything during the run. A kill
 // under sh -c, make or go test reaches the gate as a plain failure, so the
 // per-gate "killed" label cannot be the only place it is reported.
-func writeOOMNote(stderr io.Writer, opts options) {
+func writeOOMNote(ctx context.Context, stderr io.Writer, opts options) {
 	if opts.quiet || !memoryOn(opts.memory) {
 		return
 	}
-	if n := cgroupOOMCount(); n > opts.oomBase {
-		fmt.Fprintf(stderr, "gate: %d OOM kill(s) under the %s cap during this run\n", n-opts.oomBase, capInForce(opts.memory))
+	if n := cgroupOOMCount(ctx); n > opts.oomBase {
+		fmt.Fprintf(stderr, "gate: %d OOM kill(s) under the %s cap during this run\n", n-opts.oomBase, capInForce(ctx, opts.memory))
 	}
 }
 
@@ -441,8 +486,8 @@ func formatSize(n uint64) string {
 
 // capInForce names the cap that actually bounds this process, which is the
 // requested size only when no cgroup says otherwise.
-func capInForce(size string) string {
-	if limit, capped := cgroupLimit(); capped && limit > 0 {
+func capInForce(ctx context.Context, size string) string {
+	if limit, capped := probes(ctx).cgroupLimit(); capped && limit > 0 {
 		return formatSize(limit)
 	}
 	return size

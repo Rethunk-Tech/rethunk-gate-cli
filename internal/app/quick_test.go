@@ -353,6 +353,7 @@ func TestQuickScopesADirGateToItsOwnFiles(t *testing.T) {
 // A package CI runs in a subdirectory is one gate named for the directory, but
 // quick reaches its format, lint and typecheck parts there.
 func TestQuickSelectsRolePartsOfACIRunPackage(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "pyproject.toml", "[project]\nname = \"demo\"\n")
 	testutil.Write(t, root, ".github/workflows/ci.yml", "jobs:\n  fe:\n    defaults:\n      run:\n        working-directory: web\n")

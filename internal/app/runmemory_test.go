@@ -10,44 +10,42 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
-// Not parallel: it swaps the package's cgroup and systemd seams.
 func TestRunMemoryReportsTheCapARunWouldGet(t *testing.T) {
-	origWrap, origAvail, origLimit, origUsed, origUnit := applyMemoryWrap, systemdAvailable, cgroupLimit, cgroupUsed, startedByUnit
-	t.Cleanup(func() {
-		applyMemoryWrap, systemdAvailable, cgroupLimit, cgroupUsed, startedByUnit = origWrap, origAvail, origLimit, origUsed, origUnit
-	})
-	applyMemoryWrap = true
-	startedByUnit = func() bool { return false }
-	cgroupUsed = func() uint64 { return 3 << 30 }
+	t.Parallel()
+	stubUnit(t, false)
+	set := func(systemd bool, limit uint64) {
+		probeChange(t, func(p *memProbes) {
+			p.wrap = true
+			p.used = func() uint64 { return 3 << 30 }
+			p.systemd = func(env.Env) bool { return systemd }
+			p.limit = func() (uint64, bool) { return limit, limit > 0 }
+		})
+	}
 
 	// A fresh scope: the whole size, nothing used yet.
-	systemdAvailable = func(env.Env) bool { return true }
-	cgroupLimit = func() (uint64, bool) { return 0, false }
-	limit, used, ok := runMemory("16G", true, env.Env{})
+	set(true, 0)
+	limit, used, ok := runMemory(testCtx(t), "16G", true, env.Env{})
 	qt.Check(t, qt.IsTrue(ok))
 	qt.Check(t, qt.Equals(limit, uint64(16<<30)))
 	qt.Check(t, qt.Equals(used, uint64(0)))
 
 	// Under an enclosing cap gate does not scope below: that cap and its use.
-	cgroupLimit = func() (uint64, bool) { return 8 << 30, true }
-	limit, used, ok = runMemory("24G", false, env.Env{})
+	set(true, 8<<30)
+	limit, used, ok = runMemory(testCtx(t), "24G", false, env.Env{})
 	qt.Check(t, qt.IsTrue(ok))
 	qt.Check(t, qt.Equals(limit, uint64(8<<30)))
 	qt.Check(t, qt.Equals(used, uint64(3<<30)))
 
 	// No cap at all: nothing to report.
-	systemdAvailable = func(env.Env) bool { return false }
-	cgroupLimit = func() (uint64, bool) { return 0, false }
-	_, _, ok = runMemory("24G", false, env.Env{})
+	set(false, 0)
+	_, _, ok = runMemory(testCtx(t), "24G", false, env.Env{})
 	qt.Check(t, qt.IsFalse(ok))
-	_, _, ok = runMemory("0", true, env.Env{})
+	_, _, ok = runMemory(testCtx(t), "0", true, env.Env{})
 	qt.Check(t, qt.IsFalse(ok))
 }
 
-// Not parallel: it points the cgroup paths at a fake tree.
 func TestCgroupUsedReadsTheTightestLevel(t *testing.T) {
-	origProc, origFS := procSelfCgroup, cgroupFS
-	t.Cleanup(func() { procSelfCgroup, cgroupFS = origProc, origFS })
+	t.Parallel()
 	fs := t.TempDir()
 	write := func(rel, body string) { testutil.Write(t, fs, rel, body) }
 	write("user.slice/memory.max", "17179869184\n")
@@ -57,6 +55,6 @@ func TestCgroupUsedReadsTheTightestLevel(t *testing.T) {
 	write("user.slice/app.scope/leaf/memory.max", "max\n")
 	write("user.slice/app.scope/leaf/memory.current", "7\n")
 	write("proc", "0::/user.slice/app.scope/leaf\n")
-	procSelfCgroup, cgroupFS = filepath.Join(fs, "proc"), fs
-	qt.Check(t, qt.Equals(cgroupUsed(), uint64(1<<30)))
+	probeChange(t, func(p *memProbes) { p.selfPath, p.cgroupFS = filepath.Join(fs, "proc"), fs })
+	qt.Check(t, qt.Equals(probes(testCtx(t)).cgroupUsed(), uint64(1<<30)))
 }

@@ -112,13 +112,10 @@ func TestMemFlagOverridesAndZeroDisables(t *testing.T) {
 }
 
 func TestScopeRunDecision(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
 	testutil.WriteScript(t, bin, "systemd-run", "#!/bin/sh\n")
-	t.Setenv("PATH", bin)
-	origWrap, origAvail, origCapped, origExec := applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace
-	t.Cleanup(func() {
-		applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace = origWrap, origAvail, origCapped, origExec
-	})
+	setenv(t, "PATH", bin)
 	for _, tc := range []struct {
 		name      string
 		size      string
@@ -134,20 +131,20 @@ func TestScopeRunDecision(t *testing.T) {
 		{"wrap switched off", "24G", false, true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			// A marker inherited from a process that left the scope is inert.
-			t.Setenv("GATE_MEMORY_SCOPE", "24G")
+			setenv(t, "GATE_MEMORY_SCOPE", "24G")
 			stubUnit(t, false)
-			applyMemoryWrap = tc.wrap
-			systemdAvailable = func(env.Env) bool { return tc.systemd }
-			cgroupLimit = func() (uint64, bool) { return 0, tc.capped }
-			qt.Check(t, qt.Equals(shouldScopeRun(tc.size, true, nil), tc.wantWrapp))
-
 			var gotArgv []string
-			execReplace = func(_ string, argv, _ []string) error {
-				gotArgv = argv
-				return nil
-			}
-			scopeRun(t.Context(), tc.size, true, env.Env(os.Environ()))
+			probeChange(t, func(p *memProbes) {
+				p.wrap = tc.wrap
+				p.systemd = func(env.Env) bool { return tc.systemd }
+				p.limit = func() (uint64, bool) { return 0, tc.capped }
+			})
+			stubExec(t, func(argv []string) { gotArgv = argv })
+			qt.Check(t, qt.Equals(shouldScopeRun(testCtx(t), tc.size, true, nil), tc.wantWrapp))
+
+			scopeRun(testCtx(t), tc.size, true, testEnv(t))
 			qt.Check(t, qt.Equals(gotArgv != nil, tc.wantWrapp))
 			if tc.wantWrapp {
 				qt.Check(t, qt.Equals(gotArgv[6], "MemoryMax="+tc.size))
@@ -160,20 +157,20 @@ func TestScopeRunDecision(t *testing.T) {
 
 // The re-exec happens before anything a second run would repeat or leak.
 func TestScopeRunHappensBeforeTempDirs(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
 	testutil.WriteScript(t, bin, "systemd-run", "#!/bin/sh\n")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	base := t.TempDir()
 	stubUnit(t, false)
-	t.Setenv("GATE_TMPDIR", base)
+	setenv(t, "GATE_TMPDIR", base)
 	stubMemory(t, 0)
 	var seen []os.DirEntry
 	execed := false
-	execReplace = func(string, []string, []string) error {
+	stubExec(t, func([]string) {
 		execed = true
 		seen, _ = os.ReadDir(base)
-		return nil
-	}
+	})
 	_, _, code := runGateTest(t, "-C", t.TempDir(), "--log", tempLog(t), "true")
 	qt.Assert(t, qt.Equals(code, Success))
 	qt.Assert(t, qt.IsTrue(execed))
@@ -182,16 +179,16 @@ func TestScopeRunHappensBeforeTempDirs(t *testing.T) {
 
 // A cap on an ancestor cgroup counts, and "max" at every level does not.
 func TestCgroupCappedWalksAncestors(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	leaf := filepath.Join(root, "app.slice", "run.scope")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(leaf, 0o750)))
 	proc := filepath.Join(t.TempDir(), "cgroup")
 	qt.Assert(t, qt.IsNil(os.WriteFile(proc, []byte("0::/app.slice/run.scope\n"), 0o644))) //nolint:gosec // fake cgroup file
-	origProc, origFS := procSelfCgroup, cgroupFS
-	t.Cleanup(func() { procSelfCgroup, cgroupFS = origProc, origFS })
-	procSelfCgroup, cgroupFS = proc, root
+	probeChange(t, func(p *memProbes) { p.selfPath, p.cgroupFS = proc, root })
+	probe := probes(testCtx(t))
 
-	capped := func() bool { _, c := cgroupLimit(); return c }
+	capped := func() bool { _, c := probe.cgroupLimit(); return c }
 	write := func(dir, v string) {
 		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, "memory.max"), []byte(v+"\n"), 0o644))) //nolint:gosec // fake cgroup file
 	}
@@ -207,14 +204,13 @@ func TestCgroupCappedWalksAncestors(t *testing.T) {
 	// holds it.
 	write(leaf, "25769803776")
 	write(filepath.Dir(leaf), "17179869184")
-	limit, _ := cgroupLimit()
+	limit, _ := probe.cgroupLimit()
 	qt.Check(t, qt.Equals(limit, uint64(17179869184)))
 }
 
 func TestScopeRunUnderEnclosingCap(t *testing.T) {
-	origWrap, origAvail, origLimit := applyMemoryWrap, systemdAvailable, cgroupLimit
-	t.Cleanup(func() { applyMemoryWrap, systemdAvailable, cgroupLimit = origWrap, origAvail, origLimit })
-	applyMemoryWrap, systemdAvailable = true, func(env.Env) bool { return true }
+	t.Parallel()
+	stubMemory(t, 0)
 	stubUnit(t, false)
 	const g = uint64(1) << 30
 	for _, tc := range []struct {
@@ -229,18 +225,21 @@ func TestScopeRunUnderEnclosingCap(t *testing.T) {
 		{"requested equals enclosing", "40G", 40 * g, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cgroupLimit = func() (uint64, bool) { return tc.limit, true }
-			qt.Check(t, qt.Equals(shouldScopeRun(tc.size, true, nil), tc.want))
-			qt.Check(t, qt.Equals(enclosingLowerNote(tc.size), tc.note))
+			t.Parallel()
+			probeChange(t, func(p *memProbes) { p.limit = func() (uint64, bool) { return tc.limit, true } })
+			qt.Check(t, qt.Equals(shouldScopeRun(testCtx(t), tc.size, true, nil), tc.want))
+			qt.Check(t, qt.Equals(enclosingLowerNote(testCtx(t), tc.size), tc.note))
 		})
 	}
-	cgroupLimit = func() (uint64, bool) { return 40 * g, true }
-	qt.Check(t, qt.IsFalse(shouldScopeRun("4G", false, nil)))
+	t.Run("not requested", func(t *testing.T) {
+		t.Parallel()
+		probeChange(t, func(p *memProbes) { p.limit = func() (uint64, bool) { return 40 * g, true } })
+		qt.Check(t, qt.IsFalse(shouldScopeRun(testCtx(t), "4G", false, nil)))
+	})
 }
 
 func TestMemoryNoteNamesWhyTheCapIsNotTheRequestedOne(t *testing.T) {
-	origAvail, origLimit := systemdAvailable, cgroupLimit
-	t.Cleanup(func() { systemdAvailable, cgroupLimit = origAvail, origLimit })
+	t.Parallel()
 	const g = uint64(1) << 30
 	for _, tc := range []struct {
 		name    string
@@ -261,32 +260,39 @@ func TestMemoryNoteNamesWhyTheCapIsNotTheRequestedOne(t *testing.T) {
 		{"disabled", "0", 8 * g, true, "", true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			stubUnit(t, tc.unit != "")
-			systemdAvailable = func(env.Env) bool { return tc.systemd }
-			cgroupLimit = func() (uint64, bool) { return tc.limit, tc.capped }
-			qt.Check(t, qt.Equals(memoryNote(tc.size, nil), tc.want))
+			probeChange(t, func(p *memProbes) {
+				p.systemd = func(env.Env) bool { return tc.systemd }
+				p.limit = func() (uint64, bool) { return tc.limit, tc.capped }
+			})
+			qt.Check(t, qt.Equals(memoryNote(testCtx(t), tc.size, nil), tc.want))
 		})
 	}
 }
 
 func stubUnit(t *testing.T, v bool) {
 	t.Helper()
-	orig := startedByUnit
-	t.Cleanup(func() { startedByUnit = orig })
-	startedByUnit = func() bool { return v }
+	probeChange(t, func(p *memProbes) { p.unit = func() bool { return v } })
 }
 
-// stubMemory turns the memory wrap on with systemd-run present and an
-// enclosing cap of limit bytes (0 for none), and restores every seam the wrap
-// reads, exec included, when the test ends.
+// stubMemory turns the memory wrap on for t's runs with systemd-run present
+// and an enclosing cap of limit bytes (0 for none).
 func stubMemory(t *testing.T, limit uint64) {
 	t.Helper()
-	origWrap, origAvail, origLimit, origExec := applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace
-	t.Cleanup(func() {
-		applyMemoryWrap, systemdAvailable, cgroupLimit, execReplace = origWrap, origAvail, origLimit, origExec
+	probeChange(t, func(p *memProbes) {
+		p.wrap = true
+		p.systemd = func(env.Env) bool { return true }
+		p.limit = func() (uint64, bool) { return limit, limit > 0 }
 	})
-	applyMemoryWrap, systemdAvailable = true, func(env.Env) bool { return true }
-	cgroupLimit = func() (uint64, bool) { return limit, limit > 0 }
+}
+
+// stubExec has t's runs call exec in place of replacing the process.
+func stubExec(t *testing.T, exec func(argv []string)) {
+	t.Helper()
+	probeChange(t, func(p *memProbes) {
+		p.exec = func(_ string, argv, _ []string) error { exec(argv); return nil }
+	})
 }
 
 // fakeCgroup points the cgroup readers at a tree where this process sits in
@@ -298,24 +304,17 @@ func fakeCgroup(t *testing.T, path string) string {
 	qt.Assert(t, qt.IsNil(os.MkdirAll(dir, 0o750)))
 	proc := filepath.Join(t.TempDir(), "cgroup")
 	qt.Assert(t, qt.IsNil(os.WriteFile(proc, []byte("0::/"+path+"\n"), 0o600)))
-	origProc, origFS := procSelfCgroup, cgroupFS
-	t.Cleanup(func() { procSelfCgroup, cgroupFS = origProc, origFS })
-	procSelfCgroup, cgroupFS = proc, root
+	probeChange(t, func(p *memProbes) { p.selfPath, p.cgroupFS = proc, root })
 	return dir
 }
 
 func TestScopeRunSkipsAUnitsProcess(t *testing.T) {
-	origWrap, origAvail, origLimit, origUnit := applyMemoryWrap, systemdAvailable, cgroupLimit, startedByUnit
-	origProc, origFS := procSelfCgroup, cgroupFS
-	t.Cleanup(func() {
-		applyMemoryWrap, systemdAvailable, cgroupLimit, startedByUnit = origWrap, origAvail, origLimit, origUnit
-		procSelfCgroup, cgroupFS = origProc, origFS
-	})
-	applyMemoryWrap, systemdAvailable, cgroupLimit, startedByUnit = true, func(env.Env) bool { return true }, func() (uint64, bool) { return 0, false }, origUnit
+	t.Parallel()
+	stubMemory(t, 0)
 	proc := filepath.Join(t.TempDir(), "cgroup")
-	procSelfCgroup, cgroupFS = proc, t.TempDir()
+	probeChange(t, func(p *memProbes) { p.selfPath, p.cgroupFS = proc, t.TempDir() })
 	// A terminal a service spawned carries INVOCATION_ID but sits in its own scope.
-	t.Setenv("INVOCATION_ID", "0123abcd")
+	setenv(t, "INVOCATION_ID", "0123abcd")
 	for _, tc := range []struct {
 		path string
 		want bool
@@ -324,7 +323,7 @@ func TestScopeRunSkipsAUnitsProcess(t *testing.T) {
 		{"/user.slice/user@1000.service/app.slice/bosun-live.service", false},
 	} {
 		qt.Assert(t, qt.IsNil(os.WriteFile(proc, []byte("0::"+tc.path+"\n"), 0o600)))
-		qt.Check(t, qt.Equals(shouldScopeRun("24G", true, nil), tc.want), qt.Commentf("%s", tc.path))
+		qt.Check(t, qt.Equals(shouldScopeRun(testCtx(t), "24G", true, nil), tc.want), qt.Commentf("%s", tc.path))
 	}
 }
 
@@ -345,21 +344,24 @@ func TestSizeRoundTrip(t *testing.T) {
 // oom_kill is a lifetime count: a cgroup that was killed in before this run
 // must not label this run's 137.
 func TestOOMCountIsReadFromMemoryEvents(t *testing.T) {
+	t.Parallel()
 	scope := fakeCgroup(t, "run.scope")
+	ctx := testCtx(t)
 
 	events := func(n string) {
 		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(scope, "memory.events"), []byte("low 0\noom 2\noom_kill "+n+"\n"), 0o600)))
 	}
 	events("3")
-	base := cgroupOOMCount()
+	base := cgroupOOMCount(ctx)
 	qt.Check(t, qt.Equals(base, uint64(3)))
-	qt.Check(t, qt.IsFalse(cgroupOOMCount() > base), qt.Commentf("an old kill is not this run's"))
+	qt.Check(t, qt.IsFalse(cgroupOOMCount(ctx) > base), qt.Commentf("an old kill is not this run's"))
 	events("4")
-	qt.Check(t, qt.IsTrue(cgroupOOMCount() > base))
+	qt.Check(t, qt.IsTrue(cgroupOOMCount(ctx) > base))
 }
 
 // A kill under sh -c is a plain exit 1 to gate; the run still says the cap fired.
 func TestRunReportsAnOOMKillWhateverTheExitCode(t *testing.T) {
+	t.Parallel()
 	scope := fakeCgroup(t, "run.scope")
 	events := filepath.Join(scope, "memory.events")
 	qt.Assert(t, qt.IsNil(os.WriteFile(events, []byte("oom_kill 3\n"), 0o600)))
@@ -373,26 +375,23 @@ func TestRunReportsAnOOMKillWhateverTheExitCode(t *testing.T) {
 }
 
 func TestScopeRunCarriesEnclosingQuota(t *testing.T) {
-	origWrap, origAvail, origLimit, origQuota, origExec := applyMemoryWrap, systemdAvailable, cgroupLimit, cgroupQuota, execReplace
-	t.Cleanup(func() {
-		applyMemoryWrap, systemdAvailable, cgroupLimit, cgroupQuota, execReplace = origWrap, origAvail, origLimit, origQuota, origExec
-	})
-	applyMemoryWrap, systemdAvailable = true, func(env.Env) bool { return true }
+	t.Parallel()
+	stubMemory(t, 0)
 	stubUnit(t, false)
-	cgroupLimit = func() (uint64, bool) { return 0, false }
-	cgroupQuota = func() (string, string) { return "10%", "512" }
+	probeChange(t, func(p *memProbes) { p.quota = func() (string, string) { return "10%", "512" } })
 	var argv []string
-	execReplace = func(_ string, a, _ []string) error { argv = a; return nil }
-	scopeRun(t.Context(), "24G", false, env.Env(os.Environ()))
+	stubExec(t, func(a []string) { argv = a })
+	scopeRun(testCtx(t), "24G", false, testEnv(t))
 	qt.Check(t, qt.IsTrue(slices.Contains(argv, "CPUQuota=10%")))
 	qt.Check(t, qt.IsTrue(slices.Contains(argv, "TasksMax=512")))
 }
 
 func TestCgroupQuotaWalksToTheTightestAncestor(t *testing.T) {
-	origProc, origFS, origQuota := procSelfCgroup, cgroupFS, cgroupQuota
-	t.Cleanup(func() { procSelfCgroup, cgroupFS, cgroupQuota = origProc, origFS, origQuota })
+	t.Parallel()
 	root := t.TempDir()
-	procSelfCgroup, cgroupFS = filepath.Join(root, "proc"), filepath.Join(root, "fs")
+	procSelfCgroup, cgroupFS := filepath.Join(root, "proc"), filepath.Join(root, "fs")
+	probeChange(t, func(p *memProbes) { p.selfPath, p.cgroupFS = procSelfCgroup, cgroupFS })
+	probe := probes(testCtx(t))
 	leaf := filepath.Join(cgroupFS, "a", "b")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(leaf, 0o750)))
 	qt.Assert(t, qt.IsNil(os.WriteFile(procSelfCgroup, []byte("0::/a/b\n"), 0o600)))
@@ -403,12 +402,12 @@ func TestCgroupQuotaWalksToTheTightestAncestor(t *testing.T) {
 	write(leaf, "pids.max", "1024\n")
 	write(filepath.Dir(leaf), "cpu.max", "10000 100000\n")
 	write(filepath.Dir(leaf), "pids.max", "256\n")
-	cpu, pids := cgroupQuota()
+	cpu, pids := probe.cgroupQuota()
 	qt.Check(t, qt.Equals(cpu, "10%"))
 	qt.Check(t, qt.Equals(pids, "256"))
 
 	write(filepath.Dir(leaf), "cpu.max", "2333 7000\n")
-	cpu, _ = cgroupQuota()
+	cpu, _ = probe.cgroupQuota()
 	qt.Check(t, qt.Equals(cpu, "33.32%"))
 }
 
@@ -443,9 +442,10 @@ func TestSystemdRunVersionIsAskedOncePerBinary(t *testing.T) {
 }
 
 func TestWrappedCommandTakesTheRepoMemoryCap(t *testing.T) {
+	t.Parallel()
 	stubMemory(t, 0)
 	stubUnit(t, false)
-	t.Setenv("GATE_MEMORY_SCOPE", "")
+	setenv(t, "GATE_MEMORY_SCOPE", "")
 
 	capFor := func(toml string, flags ...string) string {
 		dir := t.TempDir()
@@ -453,10 +453,9 @@ func TestWrappedCommandTakesTheRepoMemoryCap(t *testing.T) {
 			qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, ".gate.toml"), []byte(toml), 0o600)))
 		}
 		got := ""
-		execReplace = func(_ string, argv, _ []string) error {
+		stubExec(t, func(argv []string) {
 			got = argv[slices.IndexFunc(argv, func(a string) bool { return strings.HasPrefix(a, "MemoryMax=") })]
-			return nil
-		}
+		})
 		runGateTest(t, append(append([]string{"-C", dir}, flags...), "--", "true")...)
 		return got
 	}
@@ -469,7 +468,7 @@ func TestWrappedCommandTakesTheRepoMemoryCap(t *testing.T) {
 	dir := t.TempDir()
 	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, ".gate.toml"), []byte("[limits]\nmemory = \"8G\"\n"), 0o600)))
 	var scoped []string
-	execReplace = func(_ string, argv, _ []string) error { scoped = argv; return nil }
+	stubExec(t, func(argv []string) { scoped = argv })
 	_, _, code := runGateTest(t, "-C", dir, "run", "nosuchgate")
 	qt.Check(t, qt.Equals(code, InvalidUsage))
 	qt.Check(t, qt.IsTrue(slices.Contains(scoped, "MemoryMax=8G")))

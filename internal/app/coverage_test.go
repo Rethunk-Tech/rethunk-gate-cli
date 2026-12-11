@@ -135,6 +135,7 @@ func TestExcludedNestedPackageSkipDoesNotMakeThePassPartial(t *testing.T) {
 // A multi-line run string keeps one row in the text listing and all its lines
 // in --json.
 func TestListShowsTheFirstLineOfAMultiLineRun(t *testing.T) {
+	t.Parallel()
 	root := timeoutProject(t, "[gates.lint]\nrun = \"\"\"\necho one\necho two\necho three\n\"\"\"\n")
 	stdout := runPassed(t, root, "--list")
 	qt.Check(t, qt.StringContains(stdout, "lint       echo one (+2 lines)\n"), qt.Commentf("listing = %q", stdout))

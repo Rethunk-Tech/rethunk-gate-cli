@@ -65,36 +65,34 @@ func TestUserSystemdAvailableRejectsMissingBus(t *testing.T) {
 }
 
 func TestAnnounceMemoryCapSkipsAndNotes(t *testing.T) {
-	origWrap := applyMemoryWrap
-	origAvail := systemdAvailable
-	origCapped := cgroupLimit
-	t.Cleanup(func() {
-		applyMemoryWrap = origWrap
-		systemdAvailable = origAvail
-		cgroupLimit = origCapped
-	})
-	systemdAvailable = func(env.Env) bool { return false }
-	cgroupLimit = func() (uint64, bool) { return 0, false }
+	t.Parallel()
 	stubUnit(t, false)
+	set := func(wrap, systemd bool) {
+		probeChange(t, func(p *memProbes) {
+			p.wrap = wrap
+			p.systemd = func(env.Env) bool { return systemd }
+			p.limit = func() (uint64, bool) { return 0, false }
+		})
+	}
 
 	var buf bytes.Buffer
-	applyMemoryWrap = false
-	announceMemoryCap(&buf, options{memory: "1G"})
+	set(false, false)
+	announceMemoryCap(testCtx(t), &buf, options{memory: "1G"})
 	qt.Assert(t, qt.Equals(buf.Len(), 0))
 
-	applyMemoryWrap = true
-	announceMemoryCap(&buf, options{memory: "1G", quiet: true})
+	set(true, false)
+	announceMemoryCap(testCtx(t), &buf, options{memory: "1G", quiet: true})
 	qt.Assert(t, qt.Equals(buf.Len(), 0))
 
-	announceMemoryCap(&buf, options{})
+	announceMemoryCap(testCtx(t), &buf, options{})
 	qt.Assert(t, qt.Equals(buf.Len(), 0))
 
-	systemdAvailable = func(env.Env) bool { return true }
-	announceMemoryCap(&buf, options{memory: "1G"})
+	set(true, true)
+	announceMemoryCap(testCtx(t), &buf, options{memory: "1G"})
 	qt.Assert(t, qt.Equals(buf.Len(), 0))
 
-	systemdAvailable = func(env.Env) bool { return false }
-	announceMemoryCap(&buf, options{memory: "8G"})
+	set(true, false)
+	announceMemoryCap(testCtx(t), &buf, options{memory: "8G"})
 	qt.Assert(t, qt.Equals(buf.String(), "gate: memory cap 8G unused: systemd-run --user is unavailable\n"))
 }
 
@@ -102,26 +100,30 @@ func TestAnnounceMemoryCapSkipsAndNotes(t *testing.T) {
 // is the one in force; the default is not, or every run under a small cap would
 // repeat it.
 func TestMemFlagOnAWrappedCommandNamesALowerEnclosingCap(t *testing.T) {
+	t.Parallel()
 	stubMemory(t, 24<<30)
 	stubUnit(t, false)
+	stubExec(t, func([]string) {})
 
 	var stderr bytes.Buffer
-	code := Run(t.Context(), "v", []string{"-C", t.TempDir(), "--mem", "48G", "--", "true"}, &bytes.Buffer{}, &stderr)
+	code := Run(testCtx(t), "v", []string{"-C", t.TempDir(), "--mem", "48G", "--", "true"}, &bytes.Buffer{}, &stderr)
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr.String()))
 	qt.Check(t, qt.StringContains(stderr.String(), "memory cap 48G not applied: an enclosing 24G cap is lower"))
 }
 
 func TestAnnounceMemoryCapNamesALowerEnclosingCapWhenAsked(t *testing.T) {
+	t.Parallel()
 	stubMemory(t, 24<<30)
 	stubUnit(t, false)
+	ctx := testCtx(t)
 
 	var buf bytes.Buffer
-	announceMemoryCap(&buf, options{memory: "48G"})
+	announceMemoryCap(ctx, &buf, options{memory: "48G"})
 	qt.Check(t, qt.Equals(buf.Len(), 0))
-	announceMemoryCap(&buf, options{memory: "48G", memExplicit: true})
+	announceMemoryCap(ctx, &buf, options{memory: "48G", memExplicit: true})
 	qt.Check(t, qt.Equals(buf.String(), "gate: memory cap 48G not applied: an enclosing 24G cap is lower\n"))
 
 	buf.Reset()
-	announceMemoryCap(&buf, options{memory: "24G", memExplicit: true})
+	announceMemoryCap(ctx, &buf, options{memory: "24G", memExplicit: true})
 	qt.Check(t, qt.Equals(buf.Len(), 0), qt.Commentf("an equal cap is not lower"))
 }

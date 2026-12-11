@@ -53,6 +53,7 @@ func TestDefaultRunNamesUnreachedTestsAndSkippedFuzz(t *testing.T) {
 }
 
 func TestVersionReportsTheUserConfigsWaits(t *testing.T) {
+	t.Parallel()
 	cfg := t.TempDir()
 	testutil.Write(t, cfg, "gate/config.toml", "[lock]\nscope = \"worktree\"\n")
 	setenv(t, "XDG_CONFIG_HOME", cfg)
@@ -72,6 +73,7 @@ func TestIsolateEnvFailsWithoutHomeAndOnAWriteError(t *testing.T) {
 }
 
 func TestFuzzRotationErrorFailsTheRun(t *testing.T) {
+	t.Parallel()
 	root := fuzzRepo(t, fuzzModule)
 	setenv(t, "GATE_FUZZ", "1")
 	setenv(t, "GATE_FUZZ_BUDGET", "soon")
@@ -81,6 +83,7 @@ func TestFuzzRotationErrorFailsTheRun(t *testing.T) {
 }
 
 func TestIsolatedHomeCreateFailureIsFatalAndRunsNothing(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	notDir := filepath.Join(root, "file")
 	testutil.Write(t, root, "file", "x")

@@ -66,8 +66,9 @@ type limitsReport struct {
 // memory setting ("0" for none) and explicit whether a flag or a config file
 // asked for it, which is what decides an upgrade of an enclosing cap.
 func limitsFor(ctx context.Context, root, want string, explicit bool, e env.Env) (limitsReport, error) {
-	scope, reason := limitsScope(want, explicit, e)
-	limit, capped := cgroupLimit()
+	scope, reason := limitsScope(ctx, want, explicit, e)
+	p := probes(ctx)
+	limit, capped := p.cgroupLimit()
 	memMax := "0"
 	switch {
 	case scope == "create":
@@ -75,7 +76,7 @@ func limitsFor(ctx context.Context, root, want string, explicit bool, e env.Env)
 	case capped && limit > 0:
 		memMax = formatSize(limit)
 	}
-	cpu, pids := cgroupQuota()
+	cpu, pids := p.cgroupQuota()
 	stateDir, err := stored.StateDir(env.From(ctx))
 	if err != nil {
 		return limitsReport{}, err
@@ -96,24 +97,25 @@ func limitsFor(ctx context.Context, root, want string, explicit bool, e env.Env)
 // It answers the same question shouldScopeRun does, in the same order, so the
 // two cannot disagree; the cases that stop a scope are named rather than left
 // to silence.
-func limitsScope(size string, explicit bool, e env.Env) (scope, reason string) {
-	limit, capped := cgroupLimit()
+func limitsScope(ctx context.Context, size string, explicit bool, e env.Env) (scope, reason string) {
+	p := probes(ctx)
+	limit, capped := p.cgroupLimit()
 	if !memoryOn(size) {
 		if capped && limit > 0 {
 			return "inherit", "memory cap disabled; an enclosing " + formatSize(limit) + " cap still applies"
 		}
 		return "none", "memory cap disabled"
 	}
-	if !applyMemoryWrap {
+	if !p.wrap {
 		return "none", "a scope is disabled in this build"
 	}
-	if startedByUnit() {
+	if p.startedByUnit() {
 		return "inherit", "started by a systemd unit, whose own limits apply"
 	}
-	if !systemdAvailable(e) {
+	if !p.systemdAvailable(e) {
 		return "none", "systemd-run --user is unavailable, so no scope can be created"
 	}
-	if shouldScopeRun(size, explicit, e) {
+	if shouldScopeRun(ctx, size, explicit, e) {
 		return "create", "a systemd scope caps this run at " + size
 	}
 	if limit == 0 {

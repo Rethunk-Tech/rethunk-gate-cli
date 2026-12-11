@@ -65,10 +65,8 @@ func TestConcurrentRunsSerializeAndShareTheResult(t *testing.T) {
 	var firstCode Code
 	wg.Go(func() { _, _, firstCode = runGateTest(t, "-C", root) })
 	waitFor(t, marker)
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		_ = os.WriteFile(release, []byte("x"), 0o600)
-	}()
+	// The holder lets go once the second run has reported it is blocked.
+	onLockWaitIn(t, func() { _ = os.WriteFile(release, []byte("x"), 0o600) })
 	stdout, stderr, code := runGateTest(t, "-C", root)
 	wg.Wait()
 
@@ -116,15 +114,14 @@ func TestWorktreeScopeKeepsWorktreesApart(t *testing.T) {
 // reports whose run it waited for, and its gate starts only after the first
 // one's finished.
 func TestFullRunsInTwoWorktreesTakeTurns(t *testing.T) {
+	t.Parallel()
 	events := filepath.Join(t.TempDir(), "events")
 	release := filepath.Join(t.TempDir(), "release")
 	root := lockTestRepo(t, "echo start >> "+events+"; while [ ! -f "+release+" ]; do sleep 0.01; done; echo end >> "+events)
 	other := filepath.Join(t.TempDir(), "other")
 	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
 	blocked := make(chan struct{})
-	prev := onLockWait
-	onLockWait = func() { close(blocked) }
-	t.Cleanup(func() { onLockWait = prev })
+	onLockWaitIn(t, func() { close(blocked) })
 
 	var wg sync.WaitGroup
 	var firstCode Code
@@ -414,6 +411,7 @@ func TestRepoScopeSerialisesTwoWorktrees(t *testing.T) {
 // A waiter that won the flock on a file pruneLocks then unlinked holds a lock
 // nobody else sees; it must reopen the path and lock the file there instead.
 func TestAcquireReopensALockFileUnlinkedUnderIt(t *testing.T) {
+	t.Parallel()
 	root := lockTestRepo(t, "true")
 	path, err := lockPath(testEnv(t), lockKey(testCtx(t), root, ""))
 	qt.Assert(t, qt.IsNil(err))
@@ -426,9 +424,7 @@ func TestAcquireReopensALockFileUnlinkedUnderIt(t *testing.T) {
 	qt.Assert(t, qt.IsTrue(locked))
 
 	blocked := make(chan struct{})
-	prev := onLockWait
-	onLockWait = func() { close(blocked) }
-	t.Cleanup(func() { onLockWait = prev })
+	onLockWaitIn(t, func() { close(blocked) })
 	type result struct {
 		release func()
 		ok      bool
@@ -455,6 +451,7 @@ func TestAcquireReopensALockFileUnlinkedUnderIt(t *testing.T) {
 // A lock directory that cannot be made, or a lock file that cannot be opened,
 // skips the lock: the run proceeds and never claims a wait.
 func TestAcquireSkipsTheLockWhenItsDirectoryIsUnusable(t *testing.T) {
+	t.Parallel()
 	root := lockTestRepo(t, "true")
 	blocker := filepath.Join(t.TempDir(), "file")
 	qt.Assert(t, qt.IsNil(os.WriteFile(blocker, nil, 0o600)))

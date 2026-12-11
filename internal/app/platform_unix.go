@@ -91,12 +91,9 @@ func openLogFile(path string) (*os.File, error) {
 	return os.OpenFile(filepath.Clean(path), os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o600)
 }
 
-// getuid is a var so a test can stand for another user owning the directory.
-var getuid = os.Getuid
-
 // secureLogDir opens dir without following a symlink and tightens mode only
-// when this process owns the inode.
-func secureLogDir(dir string) error {
+// when uid owns the inode.
+func secureLogDir(dir string, uid int) error {
 	f, err := os.OpenFile(filepath.Clean(dir), syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
@@ -110,8 +107,8 @@ func secureLogDir(dir string) error {
 	if !ok {
 		return fmt.Errorf("cannot stat %s", dir)
 	}
-	if int(st.Uid) != getuid() {
-		return fmt.Errorf("%s is not owned by uid %d", dir, getuid())
+	if int(st.Uid) != uid {
+		return fmt.Errorf("%s is not owned by uid %d", dir, uid)
 	}
 	if info.Mode().Perm() == 0o700 {
 		return nil

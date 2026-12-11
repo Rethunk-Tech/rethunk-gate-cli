@@ -51,7 +51,7 @@ func openLogFile(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // --log path is caller-chosen; an existing symlink is refused above
 }
 
-func secureLogDir(dir string) error {
+func secureLogDir(dir string, _ int) error {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return err

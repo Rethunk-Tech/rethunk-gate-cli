@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -134,7 +135,7 @@ type listedGate struct {
 // writeListingJSON prints the same facts writeListing does, in a shape a
 // program can read. Output only: it never changes detection, scheduling or
 // the exit status.
-func writeListingJSON(w io.Writer, project detect.Project, files []string, opts options) error {
+func writeListingJSON(ctx context.Context, w io.Writer, project detect.Project, files []string, opts options) error {
 	out := listing{
 		Schema:   jsonSchema,
 		Root:     project.Root,
@@ -146,7 +147,7 @@ func writeListingJSON(w io.Writer, project detect.Project, files []string, opts 
 	if opts.reuse != nil {
 		out.Reuse = &listedReuse{Head: opts.reuse.rec.Head, From: opts.reuse.from}
 	}
-	if limit, used, ok := runMemory(opts.memory, opts.memExplicit, opts.environ()); ok {
+	if limit, used, ok := runMemory(ctx, opts.memory, opts.memExplicit, opts.environ()); ok {
 		out.Memory = &listedMemory{Cap: limit, Used: used, Headroom: limit - min(used, limit)}
 	}
 	// Same rule the text listing follows: a workspace equal to the root is

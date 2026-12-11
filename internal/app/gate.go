@@ -629,7 +629,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	if opts.tempDir != "" {
 		defer func() { _ = removeAllWritable(opts.tempDir) }()
 	}
-	opts.oomBase = cgroupOOMCount()
+	opts.oomBase = cgroupOOMCount(ctx)
 	if opts.partialFile = newPartialFile(opts.environ(), opts.tempDir); opts.partialFile != "" {
 		defer func() { _ = os.Remove(opts.partialFile) }()
 	}
@@ -658,7 +658,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	}
 	before.Wait()
 	_, _ = stderr.Write(sweepLine.Bytes())
-	announceMemoryCap(stderr, opts)
+	announceMemoryCap(ctx, stderr, opts)
 	sc := groupRun{userStopped: func() bool { return ctx.Err() != nil }, loads: loads, opts: opts, results: results, stream: stream, needed: resolveNeeds(opts.gates), done: make([]chan struct{}, len(opts.gates))}
 	for i := range sc.done {
 		sc.done[i] = make(chan struct{})
@@ -732,7 +732,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	if opts.profile {
 		writeProfile(stderr, results, wall)
 	}
-	writeOOMNote(stderr, opts)
+	writeOOMNote(ctx, stderr, opts)
 	// A warning, never a verdict: the command's status is the verdict, and
 	// a slow pass is still a pass.
 	waited := sc.loads.waitedFor()
@@ -1670,9 +1670,9 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	default:
 		res.code = resolveCode(runErr)
 	}
-	if memoryKillLabel(int(res.code), cgroupOOMCount() > opts.oomBase, opts.memory) != "" {
+	if memoryKillLabel(int(res.code), cgroupOOMCount(ctx) > opts.oomBase, opts.memory) != "" {
 		res.oom = true
-		res.memory = capInForce(opts.memory)
+		res.memory = capInForce(ctx, opts.memory)
 	}
 
 	// A log that records output but not outcome answers the wrong question
@@ -1794,6 +1794,12 @@ const (
 )
 
 func prepareLogDir(dir string) error {
+	return prepareLogDirAs(dir, os.Getuid())
+}
+
+// prepareLogDirAs is prepareLogDir for the user uid, which must own the
+// directory; a test stands for another user with it.
+func prepareLogDirAs(dir string, uid int) error {
 	if _, err := os.Lstat(dir); os.IsNotExist(err) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
@@ -1809,7 +1815,7 @@ func prepareLogDir(dir string) error {
 	if !info.IsDir() {
 		return fmt.Errorf("%s is not a directory", dir)
 	}
-	return secureLogDir(dir)
+	return secureLogDir(dir, uid)
 }
 
 // pruneLogs removes gate's own logs once they are older than pruneAge, and

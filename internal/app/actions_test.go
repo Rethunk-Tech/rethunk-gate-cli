@@ -67,6 +67,7 @@ func TestActionsAllowedRefreshVarBypassesTheCache(t *testing.T) {
 }
 
 func TestActionsAllowedVerbArguments(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	qt.Check(t, qt.Equals(runActionsAllowed(testCtx(t), t.TempDir(), nil, &stdout, &stderr), InvalidUsage))
 	qt.Check(t, qt.Equals(runActionsAllowed(testCtx(t), t.TempDir(), []string{"/nonexistent/linter"}, &stdout, &stderr), Fatal))
