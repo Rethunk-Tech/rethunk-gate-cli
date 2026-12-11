@@ -110,6 +110,22 @@ func TestLimitsReportsAnEnclosingCapLowerThanTheConfiguredOne(t *testing.T) {
 	qt.Check(t, qt.StringContains(got.Reason, "2G"))
 }
 
+// --mem beats the config files, and an unrequested default under an enclosing
+// cap says it adds no scope rather than that the cap is "lower".
+func TestLimitsHonoursMemAndNamesTheDefaultReason(t *testing.T) {
+	holdProbes(t, true, 40<<30, "", "", true)
+	root := limitsFixture(t, "")
+
+	def := limitsJSON(t, root)
+	qt.Check(t, qt.Equals(def.Scope, "inherit"))
+	qt.Check(t, qt.StringContains(def.Reason, "adds no scope"))
+
+	var got limitsReport
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(runPassed(t, root, "--mem", "2G", "--json", "limits")), &got)))
+	qt.Check(t, qt.Equals(got.Scope, "create"))
+	qt.Check(t, qt.Equals(got.MemoryMax, "2G"))
+}
+
 // With no user systemd the cap cannot be applied; the report says so rather
 // than naming a cap no scope will hold.
 func TestLimitsSaysNoScopeWhenSystemdIsUnavailable(t *testing.T) {

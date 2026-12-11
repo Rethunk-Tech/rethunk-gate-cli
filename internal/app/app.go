@@ -524,7 +524,7 @@ func (st *runState) reportVerb(ctx context.Context, dir string, args []string, s
 		return InvalidUsage, true
 	}
 	if word == "limits" {
-		return runLimits(ctx, dir, st.opts.jsonList, stdout, stderr), true
+		return runLimits(ctx, st, dir, st.opts.jsonList, stdout, stderr), true
 	}
 	// A flag after the verb is the one mistake to name: it was meant to go
 	// before it, and run as a gate name it would silently not count.

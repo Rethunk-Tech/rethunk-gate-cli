@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
@@ -121,6 +123,9 @@ func limitsScope(ctx context.Context, size string, explicit bool, e env.Env) (sc
 	if limit == 0 {
 		return "inherit", "no cgroup memory controller is visible"
 	}
+	if !explicit {
+		return "inherit", "already under a " + formatSize(limit) + " cap; the default " + size + " adds no scope"
+	}
 	return "inherit", "an enclosing " + formatSize(limit) + " cap is lower than " + size
 }
 
@@ -150,20 +155,22 @@ func writeLimitsText(w io.Writer, report limitsReport) error {
 	return nil
 }
 
-// runLimits prints the limits a run here would sit under. It detects the
-// project for the same reason a run does -- the project's configuration is
-// what names the cap -- and then reports without running anything.
-func runLimits(ctx context.Context, dir string, asJSON bool, stdout, stderr io.Writer) Code {
-	st := &runState{
-		opts:    options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}},
-		timeout: defaultTimeout,
-		budget:  defaultBudget,
+// runLimits prints the limits a run here would sit under. Only the root and
+// its [limits] name the cap (--mem, already in st, beats them), so nothing is
+// detected.
+func runLimits(ctx context.Context, st *runState, dir string, asJSON bool, stdout, stderr io.Writer) Code {
+	root, err := detect.ProjectRoot(dir)
+	if err != nil {
+		fmt.Fprintf(stderr, "gate: %v\n", err)
+		return Fatal
 	}
-	project, _, code, ok := st.detectGates(ctx, dir, nil, stderr)
-	if !ok {
-		return code
+	cfg, err := config.Load(st.opts.environ(), root)
+	if err != nil {
+		fmt.Fprintf(stderr, "gate: %v\n", err)
+		return InvalidUsage
 	}
-	report, err := limitsFor(ctx, project.Root, st.opts.memory, st.opts.memExplicit, st.opts.environ())
+	st.applyLimits(cfg)
+	report, err := limitsFor(ctx, root, st.opts.memory, st.opts.memExplicit, st.opts.environ())
 	if err != nil {
 		fmt.Fprintf(stderr, "gate: cannot resolve the state directory: %v\n", err)
 		return Fatal
