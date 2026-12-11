@@ -610,7 +610,7 @@ continue; interrupted/skipped and log-write failures are not excusable.
 `requires` is a probe: a shell string like `run`, run before the gate in the
 gate's `dir`, `env` and `timeout`. When it exits non-zero the gate's command
 does not run: the gate is `skipped`, stderr says
-``gate: SKIP  <gate>  (not run: requires `<probe>` exited N)``, the run does
+``gate: SKIP  <gate>  <command>  (not run: requires `<probe>` exited N)``, the run does
 not fail, a serial group runs on past it, and the record is partial, so it
 never stands in for a full pass. A gate that `needs` it is skipped too. The
 probe's output is dropped and the skipped gate writes no log. The probe is
@@ -764,7 +764,7 @@ Trailer records the timeout. Process group: SIGINT, then SIGKILL after 5 s.
 Windows: killed outright. Why SIGINT: [AGENTS.md](../AGENTS.md#interrupts).
 
 ```console
-gate: TIMEOUT after 1m0s  make test  (killed, not failed)
+gate: TIMEOUT after 1m0s  test  make test  (killed, not failed)
 gate: raise it for that gate alone: .gate.toml [gates.test] timeout = "2m"
 ```
 
@@ -900,7 +900,7 @@ Filename is command plus a random suffix. **0600 in a 0700 directory**.
 caller's (0755 if created, never 0700, never swept).
 
 When any step failed, the report ends with one line per failure,
-`gate: failed: <name> (gate run <role>) -> <full log path>`, after the summary, so
+`gate: failed: <name> (gate run <role>) -> <full log path>` (`gate: failed (allowed): ...` for an allowed failure, which does not set the exit status), after the summary, so
 `tail -3` names what failed and where.
 
 `--version` prints a `flags and defaults:` line (built-in values and any flags given, not `.gate.toml`) naming timeout, budget, memory cap, the load wait's `max-load` and `max-load-wait` (or `load wait off`), the lock scope (or `lock off`), log directory, retention. The load wait and lock values also take the environment and `~/.config/gate/config.toml`.

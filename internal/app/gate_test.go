@@ -3013,6 +3013,18 @@ func TestAllowFailureFalseStillFailsAndStopsTheGroup(t *testing.T) {
 	qt.Check(t, qt.StringContains(stderr, "SKIP"))
 }
 
+// An allowed failure is named as allowed in the closing lines, and its verdict
+// line leads with the gate's name.
+func TestAllowedFailureIsMarkedInTheClosingLine(t *testing.T) {
+	t.Parallel()
+	root := project(t, "", "[gates.flaky]\nrun = \"exit 7\"\nallow-failure = true\n", false)
+
+	_, stderr, code := runGateTest(t, "-C", root)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.StringContains(stderr, "gate: failed (allowed): "))
+	qt.Check(t, qt.StringContains(stderr, "gate: FAIL (allowed) exit 7  flaky  exit 7  "))
+}
+
 // The stream keeps the honest status word -- the gate did fail -- and marks
 // that the run ignored it, so a consumer aggregating the stream reads the
 // same verdict gate's own exit status carries.
@@ -3863,7 +3875,7 @@ func TestOkLineNamesALongShellGateByRole(t *testing.T) {
 	qt.Check(t, qt.Not(qt.StringContains(stdout, long)), qt.Commentf("pass line repeats the long command: %q", stdout))
 	qt.Check(t, qt.StringContains(stdout, "gate: ok  g0  "), qt.Commentf("pass line does not name the role: %q", stdout))
 	stdout, _, _ = runGateTest(t, "-C", gateProject(t, "true"))
-	qt.Check(t, qt.StringContains(stdout, "gate: ok  true  "), qt.Commentf("a short command lost its name: %q", stdout))
+	qt.Check(t, qt.StringContains(stdout, "gate: ok  g0  true  "), qt.Commentf("a short command lost its name: %q", stdout))
 }
 
 // A test target only an opt-in gate runs is reached: a default run names the

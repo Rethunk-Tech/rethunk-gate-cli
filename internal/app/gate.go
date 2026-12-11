@@ -441,6 +441,17 @@ func (s gateSpec) label() string {
 	return s.role
 }
 
+// verdictName leads a verdict line with the gate's name when it has one the
+// command does not already say, so a SKIP line, which has no trailer, maps back
+// to `gate run NAME`.
+func (s gateSpec) verdictName() string {
+	l := s.label()
+	if s.role == "" || s.role == l {
+		return l
+	}
+	return s.role + "  " + l
+}
+
 // oneLine collapses every run of whitespace to one space. A config `run` is a
 // shell string and may span lines; it reaches one-line places -- a verdict
 // header, a stream prefix -- so a multi-line command there would turn one
@@ -1287,7 +1298,7 @@ func reportOutcome(res gateResult, opts options, quote func(io.Writer, *lineTrac
 		// verdict, and inventing one would be the lie this reports to
 		// avoid. It goes to stderr because it only ever accompanies a
 		// failure.
-		fmt.Fprintf(stderr, "gate: SKIP  %s  (not run: %s)\n", res.spec.short(), res.skipReason)
+		fmt.Fprintf(stderr, "gate: SKIP  %s  (not run: %s)\n", res.spec.verdictName(), res.skipReason)
 	case outcomeNoRun:
 		// No command, so no verdict to pass through: gate's own failure,
 		// printed by the caller, is the whole report.
@@ -1301,7 +1312,7 @@ func reportOutcome(res gateResult, opts options, quote func(io.Writer, *lineTrac
 		if res.cancelled {
 			word = "cancelled"
 		}
-		fmt.Fprintf(stderr, "gate: %s  %s  (stopped, not failed)\n", word, res.spec.short())
+		fmt.Fprintf(stderr, "gate: %s  %s  (stopped, not failed)\n", word, res.spec.verdictName())
 		quote(stderr, res.tracker)
 		fmt.Fprintf(stderr, "gate: partial log  %s\n", res.logPath)
 		return Interrupted
@@ -1311,7 +1322,7 @@ func reportOutcome(res gateResult, opts options, quote func(io.Writer, *lineTrac
 			allowed = "; allowed"
 		}
 		fmt.Fprintf(stderr, "gate: TIMEOUT after %s  %s  (killed, not failed%s)\n",
-			res.spec.timeout, res.spec.short(), allowed)
+			res.spec.timeout, res.spec.verdictName(), allowed)
 		quote(stderr, res.tracker)
 		fmt.Fprintf(stderr, "gate: partial log  %s\n", res.logPath)
 		return TimedOut
@@ -1344,7 +1355,7 @@ func reportRan(res gateResult, opts options, quote func(io.Writer, *lineTracker)
 				cached += "  (timeout " + res.spec.timeout.String() + ")"
 			}
 			fmt.Fprintf(stdout, "gate: ok  %s  %s  %s%s\n",
-				res.spec.label(), res.elapsed.Round(time.Millisecond), res.logPath, cached)
+				res.spec.verdictName(), res.elapsed.Round(time.Millisecond), res.logPath, cached)
 		}
 		return
 	}
@@ -1354,12 +1365,12 @@ func reportRan(res gateResult, opts options, quote func(io.Writer, *lineTracker)
 	}
 	if res.oom {
 		fmt.Fprintf(stderr, "gate: FAIL%s %s  %s  %s\n",
-			allowed, "killed: memory cap "+res.memory, res.spec.short(), res.elapsed.Round(time.Millisecond))
+			allowed, "killed: memory cap "+res.memory, res.spec.verdictName(), res.elapsed.Round(time.Millisecond))
 		quote(stderr, res.tracker)
 		return
 	}
 	fmt.Fprintf(stderr, "gate: FAIL%s exit %d  %s  %s\n",
-		allowed, int(res.code), res.spec.short(), res.elapsed.Round(time.Millisecond))
+		allowed, int(res.code), res.spec.verdictName(), res.elapsed.Round(time.Millisecond))
 	quote(stderr, res.tracker)
 }
 
