@@ -29,13 +29,10 @@ import (
 // it is not the thing this tool exists to avoid.
 const defaultTail = 40
 
-// defaultTimeout bounds each gate. Chosen deliberately at one minute, with
-// the cost known: of 12,569 real gate invocations measured over a week, 141
-// (1.12%) ran longer than 60s and p99 was 65.0s -- so this sits almost
-// exactly on the 99th percentile and will kill roughly one working gate in
-// ninety. That is why a timeout reports 124 and says "killed", never
-// "failed", why --timeout raises it for a whole run, and why a gate that is
-// genuinely slower says so itself with `timeout` in .gate.toml.
+// defaultTimeout bounds a gate with too few recorded runs to derive its own.
+// A timeout reports 124 and says "killed", never "failed"; --timeout raises it
+// for a whole run, and a gate that is genuinely slower says so itself with
+// `timeout` in .gate.toml.
 const defaultTimeout = time.Minute
 
 // defaultBudget and e2eBudget are the fleet's local gate budgets: a run

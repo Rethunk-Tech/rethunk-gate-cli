@@ -1120,7 +1120,7 @@ func repoPath(name string) bool {
 }
 
 // gitDeadline bounds the one program detection runs. Detection is meant to be
-// invisible against a 0.14s median gate, and a git that never returns would
+// invisible against a typical gate, and a git that never returns would
 // otherwise hang every run in that repository. A var so a test need not wait it out.
 var gitDeadline = 5 * time.Second
 
