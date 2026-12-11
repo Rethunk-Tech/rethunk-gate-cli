@@ -353,11 +353,11 @@ exclude = ["python-app-broken", ".github/test-fixtures/*-unformatted"]
 ```
 
 `path.Match` against the gate's directory name and its last segment. User +
-project entries join. Directory-named gates, and the `canon` role; turn other
-roles off by configuring them. `--list` notes each, naming the file the
-matching entry came from (`.gate.toml`, or the user file's path); its frozen install is
-skipped. Empty or unreadable patterns are refused. `exclude = ["canon"]`
-turns the `canon` gate off.
+project entries join. Directory-named gates, and the `canon`, `gitleaks` and
+`deptry` convention gates; turn other roles off by configuring them. `--list`
+notes each, naming the file the matching entry came from (`.gate.toml`, or the
+user file's path); its frozen install is skipped. Empty or unreadable patterns
+are refused. `exclude = ["canon"]` turns the `canon` gate off.
 
 ### CI coverage warnings
 

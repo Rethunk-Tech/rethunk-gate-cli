@@ -1312,6 +1312,12 @@ func excludeFile(path string) string {
 	return path
 }
 
+// toolConventionGate names the convention gates that run one tool under the
+// tool's own name rather than a role.
+func toolConventionGate(name string) bool {
+	return name == "canon" || name == "gitleaks" || name == "deptry"
+}
+
 func appendNote(notes []string, note string) []string {
 	if note == "" || slices.Contains(notes, note) {
 		return notes
@@ -1325,13 +1331,13 @@ func appendNote(notes []string, note string) []string {
 // nothing true to say: "CI runs X/" is claimed only for a directory a
 // workflow names.
 func leftOutNote(cfg config.Config, root string, g detect.Gate) (detect.Gate, string, bool) {
-	// Directory-named gates, and the canon role: everything else is a
-	// role, turned off by configuring it rather than by detect.exclude.
-	if by := cfg.ExcludedBy(g.Name); by != "" && (g.Dir != "" || g.Name == "canon") {
+	// Directory-named gates and the tool-named convention gates: everything
+	// else is a role, turned off by configuring it rather than by detect.exclude.
+	if by := cfg.ExcludedBy(g.Name); by != "" && (g.Dir != "" || toolConventionGate(g.Name)) {
 		file := "detect.exclude in " + excludeFile(by)
 		switch {
 		case g.Dir == "":
-			return g, "canon, but " + file + " leaves it out", true
+			return g, g.Name + ", but " + file + " leaves it out", true
 		case strings.HasPrefix(g.Source, "CI working-directory "):
 			return g, "CI runs " + strings.TrimSuffix(g.Name, "-vuln") + "/, but " + file + " leaves it out", true
 		case strings.HasPrefix(g.Source, "nested project "):
