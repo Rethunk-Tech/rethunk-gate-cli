@@ -24,13 +24,15 @@ func Prune(e env.Env, maxAge time.Duration) (removed int) {
 		return 0
 	}
 	for _, sub := range []string{"results", "repos"} {
-		removed += pruneDir(filepath.Join(state, "gate", sub), maxAge)
+		removed += pruneDir(filepath.Join(state, "gate", sub), maxAge, maxGoneRecords)
 	}
 	return removed
 }
 
-// maxGoneRecords bounds the records kept for roots that no longer exist.
-const maxGoneRecords = 500
+// maxGoneRecords bounds the records kept for roots that no longer exist. It
+// sits above a month of worktree churn, so the age is what normally removes a
+// record and the cap only stops a runaway.
+const maxGoneRecords = 20000
 
 // dropRecord removes a record and the sibling files kept under its stem.
 func dropRecord(dir, stem string) bool {
@@ -43,7 +45,7 @@ func dropRecord(dir, stem string) bool {
 	return true
 }
 
-func pruneDir(dir string, maxAge time.Duration) (removed int) {
+func pruneDir(dir string, maxAge time.Duration, limit int) (removed int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0
@@ -86,9 +88,9 @@ func pruneDir(dir string, maxAge time.Duration) (removed int) {
 		}
 		gone = append(gone, goneRecord{stem, info.ModTime()})
 	}
-	if len(gone) > maxGoneRecords {
+	if len(gone) > limit {
 		slices.SortFunc(gone, func(a, b goneRecord) int { return b.mod.Compare(a.mod) })
-		for _, g := range gone[maxGoneRecords:] {
+		for _, g := range gone[limit:] {
 			if dropRecord(dir, g.stem) {
 				removed++
 			}

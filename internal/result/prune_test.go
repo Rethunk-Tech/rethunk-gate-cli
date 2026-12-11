@@ -75,16 +75,16 @@ func TestPruneWalksRepoPasses(t *testing.T) {
 	assertSurvivors(t, dir, map[string]bool{"gone.json": false, "young.json": true, "live.json": true})
 }
 
-// Records of gone roots beyond 500 go oldest first even inside the age; a
+// Records of gone roots beyond the cap go oldest first even inside the age; a
 // live root's record is never counted.
 func TestPruneCapsRecordsOfGoneRoots(t *testing.T) {
 	dir := stateSubdir(t, "results")
 	live := t.TempDir()
-	for i := range 503 {
+	for i := range 8 {
 		agedRecord(t, dir, fmt.Sprintf("g%d.json", i), "/nonexistent/x", time.Duration(i+1)*time.Minute)
 	}
 	agedRecord(t, dir, "live.json", live, 1000*time.Hour)
 
-	qt.Check(t, qt.Equals(Prune(env.Env(os.Environ()), 30*24*time.Hour), 3))
-	assertSurvivors(t, dir, map[string]bool{"g0.json": true, "g499.json": true, "g500.json": false, "g502.json": false, "live.json": true})
+	qt.Check(t, qt.Equals(pruneDir(dir, 30*24*time.Hour, 5), 3))
+	assertSurvivors(t, dir, map[string]bool{"g0.json": true, "g4.json": true, "g5.json": false, "g7.json": false, "live.json": true})
 }
