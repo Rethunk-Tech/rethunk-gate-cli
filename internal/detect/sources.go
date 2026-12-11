@@ -1515,7 +1515,7 @@ func gateNestedPackage(ctx context.Context, proj *Project, rel string) {
 		if g.Name == "vuln" && strings.HasPrefix(g.Source, "convention: bun") {
 			continue
 		}
-		if (slices.Contains(declaredNames, g.Name) || g.Name == "format") && (entered == "" || !strings.Contains(entered, toolKey(g.Argv))) {
+		if (slices.Contains(declaredNames, g.Name) || g.Name == "format") && (entered == "" || !strings.Contains(entered, enteredKey(g.Argv))) {
 			parts = append(parts, g)
 		}
 	}
