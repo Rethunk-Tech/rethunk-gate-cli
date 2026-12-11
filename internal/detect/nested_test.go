@@ -28,6 +28,17 @@ func TestCIRunPythonProjectBelowTheRootIsGated(t *testing.T) {
 	qt.Check(t, qt.Equals(host.Dir, filepath.Join(root, "host")))
 	qt.Check(t, qt.StringContains(host.Display(), "uv run pytest"))
 	qt.Check(t, qt.StringContains(host.Display(), "uv run ruff check ."))
+
+	// An Azure pipeline names the directory and the tools the same way.
+	azure := t.TempDir()
+	testutil.Write(t, azure, "Makefile", "")
+	testutil.Write(t, azure, ".azuredevops/pipelines/ci.yml",
+		"steps:\n  - script: |\n      set -euo pipefail\n      govulncheck ./...\n    workingDirectory: a/b/svc\n    displayName: \"pytest too\"\n  - task: X@1\n    inputs:\n      workingDirectory: $(Build.SourcesDirectory)/x\n")
+	testutil.Write(t, azure, "a/b/svc/go.mod", "module svc\n")
+	qt.Check(t, qt.IsTrue(hasGate(detect(t, azure), "a/b/svc")))
+	got := CIGaps(t.Context(), azure, []string{"make ci"})
+	qt.Assert(t, qt.HasLen(got, 1), qt.Commentf("gaps = %v", got))
+	qt.Check(t, qt.StringContains(got[0], "(.azuredevops/pipelines/ci.yml:4)"))
 }
 
 // A nested manifest CI never names is still found, one or two levels down.

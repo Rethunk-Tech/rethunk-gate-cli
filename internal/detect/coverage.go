@@ -85,6 +85,12 @@ type ciInvocation struct {
 
 var runKey = regexp.MustCompile(`^(\s*)(?:-\s+)?run:\s*(.*)$`)
 
+// azureRunKey is an Azure Pipelines shell step. The dash is part of the
+// indent so the sibling keys that follow a block (displayName, which often
+// names tools) are not read as its body. Only in a pipeline file: a GitHub
+// `script:` is an action input holding JavaScript.
+var azureRunKey = regexp.MustCompile(`^(\s*(?:-\s+)?)(?:script|bash):\s*(.*)$`)
+
 // shellSeparators split one `run:` line into the commands it chains.
 var shellSeparators = regexp.MustCompile(`&&|\|\||;|\|`)
 
@@ -98,14 +104,23 @@ func ciInvocations(ctx context.Context, root string) []ciInvocation {
 	return steps
 }
 
+// runKeyFor is the pattern that opens a shell step in the CI file at rel.
+func runKeyFor(rel string) *regexp.Regexp {
+	if strings.HasPrefix(rel, filepath.ToSlash(azurePipelines)+"/") {
+		return azureRunKey
+	}
+	return runKey
+}
+
 // eachCIRunLine calls visit with every line of shell a workflow's `run:` step
 // holds, and where it sits. A block scalar yields its body lines; a one-line
 // step yields its command.
 func eachCIRunLine(ctx context.Context, root string, visit func(file string, number int, line string)) {
-	files := WorkflowFiles(root)
+	files := ciFiles(root)
 	for _, file := range files {
 		rel, _ := filepath.Rel(root, file)
 		rel = filepath.ToSlash(rel)
+		runKey := runKeyFor(rel)
 		// Read and split rather than scan: a generated or minified workflow
 		// can carry one line past bufio.Scanner's cap, and a truncated scan
 		// loses every `run:` after it without saying so -- exactly where

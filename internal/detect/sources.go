@@ -1417,7 +1417,7 @@ func declaresPytest(root string) bool {
 // ciPackageDirs lists the subdirectories the repository's CI workflows run
 // commands in, relative to root and sorted.
 func ciPackageDirs(root string) []string {
-	files := WorkflowFiles(root)
+	files := ciFiles(root)
 	var dirs []string
 	for _, file := range files {
 		data, err := readSmall(file)
@@ -1426,7 +1426,7 @@ func ciPackageDirs(root string) []string {
 		}
 		for _, dir := range workingDirectories(string(data)) {
 			rel := filepath.ToSlash(filepath.Clean(dir))
-			if strings.Contains(dir, "${{") || rel == "." || !filepath.IsLocal(rel) || slices.Contains(dirs, rel) {
+			if strings.Contains(dir, "${{") || strings.Contains(dir, "$(") || rel == "." || !filepath.IsLocal(rel) || slices.Contains(dirs, rel) {
 				continue
 			}
 			dirs = append(dirs, rel)

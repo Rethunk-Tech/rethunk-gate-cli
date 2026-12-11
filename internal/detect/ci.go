@@ -494,7 +494,12 @@ func workingDirectories(workflow string) []string {
 	var dirs []string
 	for line := range strings.SplitSeq(workflow, "\n") {
 		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
-		if value, ok := strings.CutPrefix(line, "working-directory:"); ok {
+		value, ok := strings.CutPrefix(line, "working-directory:")
+		if !ok {
+			// Azure Pipelines' spelling of the same key.
+			value, ok = strings.CutPrefix(line, "workingDirectory:")
+		}
+		if ok {
 			dirs = append(dirs, unquote(stripComment(strings.TrimSpace(value))))
 		}
 	}
@@ -618,6 +623,27 @@ func stripComment(v string) string {
 // IsYAML reports whether name is a .yml or .yaml file name.
 func IsYAML(name string) bool {
 	return strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")
+}
+
+// azurePipelines is where Azure DevOps reads a repository's pipelines.
+var azurePipelines = filepath.Join(".azuredevops", "pipelines")
+
+// azurePipelineFiles are the paths of root's Azure Pipelines YAML files, sorted.
+func azurePipelineFiles(root string) []string {
+	entries, _ := os.ReadDir(filepath.Join(root, azurePipelines))
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() && IsYAML(e.Name()) {
+			files = append(files, filepath.Join(root, azurePipelines, e.Name()))
+		}
+	}
+	return files
+}
+
+// ciFiles are the files whose steps say what CI runs and where: GitHub
+// workflows, then Azure pipelines.
+func ciFiles(root string) []string {
+	return append(WorkflowFiles(root), azurePipelineFiles(root)...)
 }
 
 // WorkflowFiles are the paths of root's .github/workflows YAML files, sorted.

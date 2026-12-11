@@ -355,7 +355,8 @@ turns the `canon` gate off.
 ### CI coverage warnings
 
 `--list`, `--json`, and the start of a run warn, never fail, when a workflow
-`run:` step, or a `run-*` input of the shared `Rethunk-Tech/gh-actions`
+`run:` step (or an `.azuredevops/pipelines` `script:` / `bash:` step), or a
+`run-*` input of the shared `Rethunk-Tech/gh-actions`
 `setup-go`, `setup-python`, `setup-rust` or `setup-bun` action (one set to
 anything but `"false"`, or left at a default that is on), runs a known tool no
 gate runs: go test, vet, build, mod tidy and
@@ -392,7 +393,8 @@ and no `test` script run `bun test`.
 
 ### Packages CI runs in a subdirectory
 
-Detection stops at the nearest manifest. A workflow `working-directory` that
+Detection stops at the nearest manifest. A workflow `working-directory` (or
+an `.azuredevops/pipelines` step's `workingDirectory`) that
 is a JS package with its own lockfile, or a Go module with its own `go.mod`,
 becomes one gate named for that directory, run there: roles only (a
 turbo-only package is `turbo run <roles...>`; else `sh -c`, stop on first
