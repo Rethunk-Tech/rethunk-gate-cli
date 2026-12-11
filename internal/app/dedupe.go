@@ -77,7 +77,7 @@ func mergeSameWork(gates []gateSpec, work [][]detect.Step, alive []bool) []strin
 	var notes []string
 	for i := range gates {
 		for j := i + 1; j < len(gates) && alive[i]; j++ {
-			if !alive[j] || gates[i].dir != gates[j].dir || !slices.Equal(stepKeys(work[i]), stepKeys(work[j])) {
+			if !alive[j] || gates[i].dir != gates[j].dir || !slices.Equal(stepKeys(work[i]), stepKeys(work[j])) || differentContext(gates[i], gates[j]) {
 				continue
 			}
 			keep, lose := gates[i], gates[j]
@@ -90,6 +90,22 @@ func mergeSameWork(gates []gateSpec, work [][]detect.Step, alive []bool) []strin
 		}
 	}
 	return notes
+}
+
+// differentContext reports whether two gates with the same steps still run
+// them under different conditions: another requires probe, another dependency
+// set, or another value for a shared env key. Folding those would drop a
+// gate's guard or its environment and let a bare run pass without running it.
+func differentContext(a, b gateSpec) bool {
+	if a.requires != b.requires || !slices.Equal(slices.Sorted(slices.Values(a.needs)), slices.Sorted(slices.Values(b.needs))) {
+		return true
+	}
+	for k, v := range a.env {
+		if w, ok := b.env[k]; ok && w != v {
+			return true
+		}
+	}
+	return false
 }
 
 // dedupePlan is what deciding which gate keeps a shared step needs.

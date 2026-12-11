@@ -34,6 +34,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- Two gates running the same command are no longer merged when their `requires`, `needs` or a shared `env` value differ, so a bare run no longer passes without running a declared gate.
 - `gate doctor` reads `uses:` the way the workflows gate does: `actions-floating-ref` and `actions-stale-ref` now fire for a one-line flow mapping (`- {uses: …}`) and for a local composite action a workflow calls, and no longer for text inside a `run: |` script. `gate fix` pins both shapes, writing the version comment after a flow mapping's closing brace.
 - Detecting a Go module no longer runs `go list -test ./...` to decide whether the convention build gate is needed: the module's import clauses are read in-process, which takes most of a second off every verb in a large module. Where that reading could differ from the toolchain's (a `go.work`, vendored dependencies, a local `replace`, `-tags` or `-mod` in `GOFLAGS`), the build gate stays.
 - A time limit or interrupt that lands just after the command exited, before gate has its status, no longer replaces that status with a timeout.

@@ -436,7 +436,7 @@ become a note. Same-name config overrides.
 Each gate is broken into steps (`<runner> run <script>`, root turbo tasks
 including `//#name`, through `&&`) and each step runs once:
 
-- **Merged** — same steps, same directory: one gate, more specific name.
+- **Merged** — same steps, same directory: one gate, more specific name. Gates with another `requires`, another `needs`, or another value for a shared `env` key are different work and stay apart.
 - **Instrumented wins** — coverage flags or `-race` drop the plain run.
 - **Script file wins** — a one-file script cannot be split; it keeps steps
   its lines run (`detect.ScriptLines`, read never run). Comments do not count;
