@@ -125,14 +125,15 @@ func RunProject(ctx context.Context, proj detect.Project, cfg config.Config) []F
 		findings = append(findings, f)
 	}
 
+	reads := &fileReads{m: map[string]string{}}
 	checkSupersededTooling(root, add)
 	checkGoVuln(root, proj, cfg, add)
 	checkPythonAudit(root, proj, cfg, add)
 	checkRustClippy(root, proj, cfg, add)
 	checkBunAudit(root, proj, cfg, add)
-	checkGoRace(root, proj, cfg, add)
+	checkGoRace(root, proj, cfg, reads, add)
 	checkNoCI(proj, cfg, add)
-	checkWorkflows(proj, add)
+	checkWorkflows(proj, reads, add)
 	checkDependabot(proj, add)
 	checkNpxInPackageScripts(root, proj, add)
 	checkDeclaredGates(root, proj, add)
@@ -194,6 +195,22 @@ func resultWhy(reason string) string {
 
 // readFile is a convenience that treats an unreadable file as absent, since
 // every check here is best-effort by design.
+// fileReads memoises one RunProject's reads of workflow files, which several
+// checks scan. A nil one reads straight through.
+type fileReads struct{ m map[string]string }
+
+func (r *fileReads) read(path string) string {
+	if r == nil {
+		return readFile(path)
+	}
+	if body, ok := r.m[path]; ok {
+		return body
+	}
+	body := readFile(path)
+	r.m[path] = body
+	return body
+}
+
 func readFile(path string) string {
 	data, err := fsutil.ReadSmall(path)
 	if err != nil {
@@ -412,7 +429,7 @@ func definesGoTest(body string, declaresGate bool) bool {
 // Comment lines are dropped, so a note about -race is not mistaken for a step
 // that runs it. The repository root is read as well as the module, since CI
 // and the Makefile usually live there.
-func checkGoRace(root string, proj detect.Project, cfg config.Config, add func(Finding)) {
+func checkGoRace(root string, proj detect.Project, cfg config.Config, reads *fileReads, add func(Finding)) {
 	if !detect.Exists(filepath.Join(root, "go.mod")) {
 		return
 	}
@@ -462,7 +479,7 @@ func checkGoRace(root string, proj detect.Project, cfg config.Config, add func(F
 		}
 		take(packageScripts(dir), false)
 		for _, f := range detect.WorkflowFiles(dir) {
-			take(readFile(f), false)
+			take(reads.read(f), false)
 		}
 		entries, _ := os.ReadDir(filepath.Join(dir, ".azuredevops", "pipelines"))
 		for _, e := range entries {
@@ -579,7 +596,7 @@ func repoRoot(dir string) (string, bool) {
 // answer to "where do this repo's workflows live". A workspace member has no
 // .github of its own, so judging from proj.Root would report every CI gap from
 // the repository root and none of them from a member directory.
-func checkWorkflows(proj detect.Project, add func(Finding)) {
+func checkWorkflows(proj detect.Project, reads *fileReads, add func(Finding)) {
 	// Outside a repository there is nothing to walk up to, and the project
 	// directory is the only root there is.
 	root, ok := repoRoot(proj.Root)
@@ -627,10 +644,16 @@ func checkWorkflows(proj detect.Project, add func(Finding)) {
 	}
 
 	// A file a workflow could not be read past is judged on what was read.
-	uses, _ := detect.WorkflowUses(root)
+	uses, _ := detect.WorkflowUsesRead(root, func(path string) ([]byte, error) {
+		body := reads.read(path)
+		if body == "" {
+			return nil, os.ErrNotExist
+		}
+		return []byte(body), nil
+	})
 	good := pinTarget(uses)
 	for _, path := range detect.WorkflowFiles(root) {
-		body := readFile(path)
+		body := reads.read(path)
 		if body == "" {
 			continue
 		}

@@ -53,7 +53,7 @@ func judgeSetupGo(t *testing.T, ref string) []Finding {
 // goRace returns what the race check reports for the project at dir.
 func goRace(dir string, proj detect.Project) []Finding {
 	var findings []Finding
-	checkGoRace(dir, proj, config.Config{}, func(f Finding) { findings = append(findings, f) })
+	checkGoRace(dir, proj, config.Config{}, nil, func(f Finding) { findings = append(findings, f) })
 	return findings
 }
 
