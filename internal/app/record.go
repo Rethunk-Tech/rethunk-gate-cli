@@ -254,9 +254,9 @@ func reuseVerdict(reusable bool, why string) recordReuse {
 // the same checks narrowed to the set named: that stored record must name this
 // tree, have exited 0, carry exactly those gates, all ok, and hash to the same
 // fingerprint a run of them computes now.
-func recordReuseFor(ctx context.Context, run *runState, dir string, roles []string, stderr io.Writer) (bool, string) {
+func recordReuseFor(ctx context.Context, run *runState, dir string, roles []string, tree *stored.State, stderr io.Writer) (bool, string) {
 	st := &runState{
-		opts:       options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache},
+		opts:       options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache, tree: tree},
 		timeout:    run.timeout,
 		timeoutSet: run.timeoutSet,
 		budget:     defaultBudget,
@@ -303,12 +303,13 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 	// names. Then the fingerprint to trust is the whole run's, and covering
 	// the asked-for gates is what makes that pass this set's answer.
 	full := &runState{
-		opts:       options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache},
+		opts:       options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache, tree: tree},
 		timeout:    run.timeout,
 		timeoutSet: run.timeoutSet,
 		budget:     defaultBudget,
 	}
-	fullProj, _, _, ok := full.detectGates(ctx, dir, nil, io.Discard)
+	// The same project and configuration, built for no names this time.
+	fullProj, _, ok := full.buildGates(ctx, st.detected, st.detectedCfg, nil, io.Discard)
 	if !ok {
 		return false, "gates"
 	}
@@ -318,6 +319,14 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 		return (g.e2e && fullOpts.skipE2E) || (g.fuzz && fullOpts.skipFuzz)
 	})
 	return requestedPass(ctx, project.Root, fullOpts, roles)
+}
+
+// readTree is root's tree state: the one the caller handed in, else git's.
+func (o options) readTree(ctx context.Context, root string) stored.State {
+	if o.tree != nil {
+		return *o.tree
+	}
+	return stored.ReadTree(ctx, root)
 }
 
 // requestedPass is the reuse verdict for a named gate set: the stored record
@@ -334,7 +343,7 @@ func requestedPass(ctx context.Context, root string, opts options, roles []strin
 	case err != nil:
 		return false, "unreadable"
 	}
-	state := stored.ReadTree(ctx, root)
+	state := opts.readTree(ctx, root)
 	if !state.OK || rec.Schema != recordSchema || rec.Head != state.Head || rec.Status != state.Status {
 		return false, "stale"
 	}
@@ -367,16 +376,17 @@ func requestedPass(ctx context.Context, root string, opts options, roles []strin
 // roles narrows the reuse verdict to a requested gate set; none means every
 // gate a bare run would judge.
 func runRecord(ctx context.Context, run *runState, dir string, roles []string, asJSON bool, stdout, stderr io.Writer) Code {
-	proj, err := detect.Detect(ctx, dir)
+	// The record is keyed by the root alone, which needs no detection.
+	root, err := detect.ProjectRoot(dir)
 	if err != nil {
 		fmt.Fprintf(stderr, "gate: cannot inspect this directory: %v\n", err)
 		return Fatal
 	}
-	rec, err := loadRecord(env.From(ctx), proj.Root)
+	rec, err := loadRecord(env.From(ctx), root)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if asJSON {
-				reusable, why := recordReuseFor(ctx, run, dir, roles, stderr)
+				reusable, why := recordReuseFor(ctx, run, dir, roles, nil, stderr)
 				if err := writeRecordView(stdout, nil, stored.State{}, false, "missing", reuseVerdict(reusable, why)); err != nil {
 					fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
 					return Fatal
@@ -388,11 +398,11 @@ func runRecord(ctx context.Context, run *runState, dir string, roles []string, a
 		fmt.Fprintf(stderr, "gate: cannot read the result record: %v\n", err)
 		return Fatal
 	}
-	state := stored.ReadTree(ctx, proj.Root)
+	state := stored.ReadTree(ctx, root)
 	carryRecord(ctx, env.From(ctx), &rec, state, false)
 	fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
 	if asJSON {
-		reusable, why := recordReuseFor(ctx, run, dir, roles, stderr)
+		reusable, why := recordReuseFor(ctx, run, dir, roles, &state, stderr)
 		if err := writeRecordView(stdout, &rec, state, fresh, reason, reuseVerdict(reusable, why)); err != nil {
 			fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
 			return Fatal
@@ -450,7 +460,7 @@ func findReuse(ctx context.Context, root string, opts options, persist bool) (pa
 	var state stored.State
 	var exact, portable string
 	read := sync.OnceFunc(func() {
-		state = stored.ReadTree(ctx, root)
+		state = opts.readTree(ctx, root)
 		exact, portable = gateFingerprints(ctx, opts)
 	})
 	why := "missing"

@@ -294,6 +294,9 @@ type options struct {
 	// fullGates are those roles' gates: a merged record that completes the
 	// pass is fingerprinted over them, as a bare run would be.
 	fullGates []gateSpec
+	// tree is the tree state a reuse query's caller already read, so the
+	// reuse checks do not ask git for it again; nil reads it.
+	tree *stored.State
 
 	// tempDir is this run's private TMPDIR and GOTMPDIR, empty when no base
 	// was available to make one under. runGates fills it in and removes it.
