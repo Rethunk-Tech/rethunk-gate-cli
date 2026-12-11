@@ -221,7 +221,7 @@ func embedsGenerated(root string) bool {
 // or script holds, so that text is read too. A project without workflows has
 // nothing to contradict.
 func ciRunsToolchain(ctx context.Context, root, chain string) bool {
-	files := WorkflowFiles(root)
+	files := ciFiles(root)
 	if len(files) == 0 || !slices.ContainsFunc(ciTools, func(t ciTool) bool { return t.toolchain == chain }) {
 		return true
 	}
