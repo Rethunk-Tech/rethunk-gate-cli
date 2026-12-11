@@ -114,7 +114,7 @@ func allowedFindings(ctx context.Context, dir string, fetch allowed.Fetcher, tod
 	if err != nil || repo == "" {
 		return nil, skip("origin is not a GitHub repository")
 	}
-	if top, err := e.Command(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel").Output(); err == nil {
+	if top, err := e.GitCommand(ctx, "", dir, "rev-parse", "--show-toplevel").Output(); err == nil {
 		dir = strings.TrimSpace(string(top))
 	}
 	uses, err := allowed.Collect(dir)

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -148,7 +147,7 @@ func procArgv(ctx context.Context, pid int) (argv []string, ppid int, ok bool) {
 	// argv column may be truncated, which costs a recognisable "push" only.
 	psCtx, cancel := context.WithTimeout(ctx, psDeadline)
 	defer cancel()
-	out, err := exec.CommandContext(psCtx, "ps", "-o", "ppid=", "-o", "args=", "-p", strconv.Itoa(pid)).Output() //nolint:gosec // fixed argv, pid is this process's ancestor
+	out, err := env.From(ctx).Command(psCtx, "ps", "-o", "ppid=", "-o", "args=", "-p", strconv.Itoa(pid)).Output()
 	if err != nil {
 		return nil, 0, false
 	}

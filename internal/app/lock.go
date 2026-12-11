@@ -89,8 +89,7 @@ func resolvedPath(p string) string {
 
 func gitLockPath(ctx context.Context, dir string, args ...string) (string, bool) {
 	e := env.From(ctx)
-	cmd := e.Command(ctx, "git", append([]string{"-C", dir, "rev-parse"}, args...)...)
-	cmd.Env = e.Git("")
+	cmd := e.GitCommand(ctx, "", dir, append([]string{"rev-parse"}, args...)...)
 	out, err := cmd.Output()
 	if err != nil {
 		return "", false

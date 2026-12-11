@@ -1,6 +1,10 @@
 package env
 
-import "strings"
+import (
+	"context"
+	"os/exec"
+	"strings"
+)
 
 // Git is the environment for gate's own read-only git calls. Optional locks
 // stay off so this never contends with a gate that is itself running git.
@@ -25,4 +29,13 @@ func (e Env) Git(attrSource string) []string {
 		out = append(out, "GIT_ATTR_SOURCE="+attrSource)
 	}
 	return out
+}
+
+// GitCommand is a read-only git call in dir under Git's environment. Emptying
+// core.fsmonitor keeps a repository gate did not create from naming a program
+// for git to execute on gate's behalf.
+func (e Env) GitCommand(ctx context.Context, attrSource, dir string, args ...string) *exec.Cmd {
+	cmd := e.Command(ctx, "git", append([]string{"-C", dir, "-c", "core.fsmonitor="}, args...)...)
+	cmd.Env = e.Git(attrSource)
+	return cmd
 }

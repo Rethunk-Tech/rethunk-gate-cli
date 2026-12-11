@@ -64,8 +64,8 @@ type Loaded struct {
 func TreeID(ctx context.Context, root string, dirty bool) string {
 	e := env.From(ctx)
 	git := func(extraEnv []string, args ...string) (string, bool) {
-		cmd := e.Command(ctx, "git", append([]string{"-C", root, "-c", "core.fsmonitor="}, args...)...)
-		cmd.Env = append(e.Git(""), extraEnv...)
+		cmd := e.GitCommand(ctx, "", root, args...)
+		cmd.Env = append(cmd.Env, extraEnv...)
 		out, err := cmd.Output()
 		return strings.TrimSpace(string(out)), err == nil
 	}
@@ -274,11 +274,7 @@ func ReadTree(ctx context.Context, root string) State {
 func gitReader(ctx context.Context, root, emptyTree string) gitRead {
 	e := env.From(ctx)
 	return func(stdin []byte, args ...string) ([]byte, bool) {
-		cmd := e.Command(ctx, "git", append([]string{
-			"-C", root,
-			"-c", "core.fsmonitor=",
-		}, args...)...)
-		cmd.Env = e.Git(emptyTree)
+		cmd := e.GitCommand(ctx, emptyTree, root, args...)
 		if len(stdin) > 0 {
 			cmd.Stdin = bytes.NewReader(stdin)
 		}
@@ -319,8 +315,7 @@ var emptyTrees = map[string]string{
 // is what an attributes source with nothing bound to anything resolves to.
 func gitTree(ctx context.Context, root string) (string, bool) {
 	e := env.From(ctx)
-	cmd := e.Command(ctx, "git", "-C", root, "hash-object", "-t", "tree", "--stdin")
-	cmd.Env = e.Git("")
+	cmd := e.GitCommand(ctx, "", root, "hash-object", "-t", "tree", "--stdin")
 	cmd.Stdin = strings.NewReader("")
 	out, err := cmd.Output()
 	if err != nil {

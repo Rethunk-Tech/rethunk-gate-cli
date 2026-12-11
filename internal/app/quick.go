@@ -399,10 +399,7 @@ func changedFiles(ctx context.Context, root string) ([]string, error) {
 	// price is that a stat-dirty file with unchanged content is listed too.
 	e := env.From(ctx)
 	git := func(dir string, args ...string) ([]string, error) {
-		cmd := e.Command(ctx, "git", append([]string{
-			"-C", dir, "-c", "core.fsmonitor=",
-		}, args...)...)
-		cmd.Env = e.Git("")
+		cmd := e.GitCommand(ctx, "", dir, args...)
 		out, err := cmd.Output()
 		if err != nil {
 			return nil, gitReason(err)

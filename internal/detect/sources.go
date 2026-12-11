@@ -1084,14 +1084,7 @@ func listGitFiles(ctx context.Context, root string) ([]string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, gitDeadline)
 	defer cancel()
 	e := env.From(ctx)
-	cmd := e.Command(ctx, "git",
-		// Emptying core.fsmonitor is the whole reason this is safe to run in
-		// a repository gate did not create: a repository can otherwise name a
-		// program there for git to execute on its behalf.
-		"-c", "core.fsmonitor=",
-		"ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*")
-	cmd.Dir = root
-	cmd.Env = e.Git("")
+	cmd := e.GitCommand(ctx, "", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, false

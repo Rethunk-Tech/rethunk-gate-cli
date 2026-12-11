@@ -41,7 +41,7 @@ func trusted(ctx context.Context, root string, cfg config.Config) bool {
 
 // originURL is the URL git would fetch origin from, with url.insteadOf applied.
 func originURL(ctx context.Context, dir string) (string, error) {
-	out, err := env.From(ctx).Command(ctx, "git", "-C", dir, "remote", "get-url", "origin").Output()
+	out, err := env.From(ctx).GitCommand(ctx, "", dir, "remote", "get-url", "origin").Output()
 	return strings.TrimSpace(string(out)), err
 }
 

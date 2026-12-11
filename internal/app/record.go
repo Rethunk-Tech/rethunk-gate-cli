@@ -747,10 +747,7 @@ type ignoredListing struct {
 func (l *ignoredListing) read(ctx context.Context, root string) string {
 	list := func() string {
 		// --directory keeps an ignored node_modules one entry instead of a walk.
-		e := env.From(ctx)
-		cmd := e.Command(ctx, "git", "-C", root, "-c", "core.fsmonitor=", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
-		cmd.Env = e.Git("")
-		b, _ := cmd.Output()
+		b, _ := env.From(ctx).GitCommand(ctx, "", root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory").Output()
 		return string(b)
 	}
 	if l == nil {
