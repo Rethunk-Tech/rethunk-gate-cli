@@ -3,7 +3,6 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"github.com/go-quicktest/qt"
@@ -111,31 +110,26 @@ func TestCacheScannerCapsAnOversizedLineLikeLineTrackerDoes(t *testing.T) {
 
 func TestSkipGoTestCacheAddsCountOneAndKeepsAnExplicitCount(t *testing.T) {
 	t.Parallel()
-	qt.Assert(t, qt.DeepEquals(skipGoTestCache(testCtx(t), []string{"A=1"}), []string{"A=1", "GOFLAGS=-count=1"}))
+	qt.Assert(t, qt.DeepEquals(skipGoTestCache([]string{"A=1"}), []string{"A=1", "GOFLAGS=-count=1"}))
 	// The gate's own GOFLAGS, appended after the process one, is the one extended.
-	got := skipGoTestCache(testCtx(t), []string{"GOFLAGS=-mod=mod", "GOFLAGS=-race"})
+	got := skipGoTestCache([]string{"GOFLAGS=-mod=mod", "GOFLAGS=-race"})
 	qt.Assert(t, qt.Equals(got[len(got)-1], "GOFLAGS=-race -count=1"))
 	explicit := []string{"GOFLAGS=-count=3"}
-	qt.Assert(t, qt.DeepEquals(skipGoTestCache(testCtx(t), explicit), explicit))
+	qt.Assert(t, qt.DeepEquals(skipGoTestCache(explicit), explicit))
 
-	// With no GOFLAGS in the environment, the value go itself reports is kept.
-	bin := t.TempDir()
-	testutil.WriteScript(t, bin, "go", "#!/bin/sh\necho -tags=integration\n")
-	got = skipGoTestCache(testCtx(t), []string{"PATH=" + bin})
+	// With no GOFLAGS in the environment, the go env file's value is kept: the
+	// file $GOENV names, else <config dir>/go/env, and GOENV=off means none.
+	// Read in process: no go is on this PATH.
+	dir := t.TempDir()
+	goenv := filepath.Join(dir, "env")
+	qt.Assert(t, qt.IsNil(os.WriteFile(goenv, []byte("GOPROXY=off\nGOFLAGS=-tags=integration\n"), 0o600)))
+	got = skipGoTestCache([]string{"PATH=/nonexistent", "GOENV=" + goenv})
 	qt.Assert(t, qt.Equals(got[len(got)-1], "GOFLAGS=-tags=integration -count=1"))
-
-	// Gates that start together share one spawn.
-	bin = t.TempDir()
-	calls := filepath.Join(bin, "calls")
-	testutil.WriteScript(t, bin, "go", "#!/bin/sh\necho x >> "+calls+"\necho -tags=once\n")
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Go(func() { skipGoTestCache(testCtx(t), []string{"PATH=" + bin}) })
-	}
-	wg.Wait()
-	spawned, err := os.ReadFile(filepath.Clean(calls))
-	qt.Assert(t, qt.IsNil(err))
-	qt.Assert(t, qt.Equals(string(spawned), "x\n"))
+	got = skipGoTestCache([]string{"GOENV=off"})
+	qt.Assert(t, qt.Equals(got[len(got)-1], "GOFLAGS=-count=1"))
+	testutil.Write(t, dir, "go/env", "GOFLAGS=-mod=vendor\n")
+	got = skipGoTestCache([]string{"XDG_CONFIG_HOME=" + dir})
+	qt.Assert(t, qt.Equals(got[len(got)-1], "GOFLAGS=-mod=vendor -count=1"))
 }
 
 func TestApplyForceCacheSetsTurboForceUnconditionally(t *testing.T) {

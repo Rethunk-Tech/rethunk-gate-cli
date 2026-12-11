@@ -3,15 +3,14 @@ package app
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
@@ -215,7 +214,7 @@ func (s *cacheScanner) verdict() cacheVerdict {
 // effective GOFLAGS (the last one in childEnv, as os/exec keeps) is left alone.
 // It is applied at exec, not to the gate spec, so listings and the pass
 // fingerprint show only what the project set.
-func skipGoTestCache(ctx context.Context, childEnv []string) []string {
+func skipGoTestCache(childEnv []string) []string {
 	flags, set := "", false
 	for _, kv := range childEnv {
 		if v, ok := strings.CutPrefix(kv, "GOFLAGS="); ok {
@@ -223,7 +222,7 @@ func skipGoTestCache(ctx context.Context, childEnv []string) []string {
 		}
 	}
 	if !set {
-		flags = goEnvFlags(ctx, childEnv)
+		flags = goEnvFlags(childEnv)
 	}
 	if strings.Contains(flags, "-count") {
 		return childEnv
@@ -232,39 +231,50 @@ func skipGoTestCache(ctx context.Context, childEnv []string) []string {
 }
 
 // childGoCache is skipGoTestCache unless the project kept Go's cache on.
-func childGoCache(ctx context.Context, childEnv []string, opts options) []string {
+func childGoCache(childEnv []string, opts options) []string {
 	if opts.goTestCache {
 		return childEnv
 	}
-	return skipGoTestCache(ctx, childEnv)
+	return skipGoTestCache(childEnv)
 }
 
-// goEnvFlagsCache memoises goEnvFlags per PATH and Go config location. Each
-// entry is a func() string that spawns once, so gates starting together share
-// one `go env` instead of each missing an empty cache.
-var goEnvFlagsCache sync.Map
-
-// goEnvFlags is what `go env GOFLAGS` reports under childEnv. The environment
-// wins over the go env file, so injecting GOFLAGS=-count=1 alone would drop a
-// stored value (tags, -mod); extending what go reports keeps it. Empty when go
-// is not on PATH or the read fails.
-func goEnvFlags(ctx context.Context, childEnv []string) string {
+// goEnvFlags is the GOFLAGS the go env file holds, read in place of spawning
+// `go env GOFLAGS`. The environment wins over the file, so injecting
+// GOFLAGS=-count=1 alone would drop a stored value (tags, -mod); extending the
+// file's keeps it. The file is $GOENV, else <user config dir>/go/env, and
+// GOENV=off means none. A GOROOT/go.env default is not read; the stock one
+// sets no GOFLAGS.
+func goEnvFlags(childEnv []string) string {
 	e := env.Env(childEnv)
-	key := strings.Join([]string{e.Getenv("PATH"), e.Getenv("GOENV"), e.Getenv("HOME"), e.Getenv("XDG_CONFIG_HOME")}, "\x00")
-	read, _ := goEnvFlagsCache.LoadOrStore(key, sync.OnceValue(func() string {
-		if _, err := e.LookPath("go"); err != nil {
+	path := e.Getenv("GOENV")
+	if path == "off" {
+		return ""
+	}
+	if path == "" {
+		dir := e.Getenv("XDG_CONFIG_HOME")
+		switch {
+		case dir != "":
+		case runtime.GOOS == "linux" && e.Getenv("HOME") != "":
+			dir = filepath.Join(e.Getenv("HOME"), ".config")
+		case runtime.GOOS != "linux":
+			dir, _ = os.UserConfigDir()
+		}
+		if dir == "" {
 			return ""
 		}
-		// The first caller's cancellation must not become every gate's answer.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		out, err := e.Command(ctx, "go", "env", "GOFLAGS").Output()
-		if err != nil {
-			return ""
+		path = filepath.Join(dir, "go", "env")
+	}
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return ""
+	}
+	flags := ""
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "GOFLAGS="); ok {
+			flags = strings.TrimSpace(v)
 		}
-		return strings.TrimSpace(string(out))
-	}))
-	return read.(func() string)() //nolint:forcetypeassert // only OnceValue funcs are stored
+	}
+	return flags
 }
 
 // applyForceCache rewrites spec so the fleet's three cache-bearing tools

@@ -1583,7 +1583,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	for k, v := range spec.env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	cmd.Env = childGoCache(ctx, cmd.Env, opts)
+	cmd.Env = childGoCache(cmd.Env, opts)
 	runEntry, runPairs := activeRunEnv(res.logPath)
 	cmd.Env = append(append(cmd.Env, activeRootsVar+"="+activeRootsValue(opts.environ(), spec.root, spec.dir)), runPairs...)
 	if isolated {
