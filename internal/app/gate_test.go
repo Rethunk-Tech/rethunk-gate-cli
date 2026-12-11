@@ -311,7 +311,7 @@ func TestAnEmptyCommandNameKeepsItsOwnVerdict(t *testing.T) {
 	stdout, stderr, code := runGateTest(t, "")
 	qt.Assert(t, qt.Not(qt.Equals(code, Success)), qt.Commentf("stdout = %q, stderr = %q", stdout, stderr))
 	qt.Check(t, qt.Not(qt.StringContains(stderr, "SKIP")), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.StringContains(stderr, "FAIL"))
+	qt.Check(t, qt.StringContains(stderr, "empty command"))
 }
 
 // A config `run` is a shell string and may span lines. The trailer is the one
@@ -700,8 +700,8 @@ func TestReportFollowsDeclarationOrderNotFinishOrder(t *testing.T) {
 	root := gateProject(t, "sleep 0.05; exit 3", "exit 4")
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Not(qt.Equals(code, Success)), qt.Commentf("stderr = %q", stderr))
-	slow := strings.Index(stderr, "exit 3  sleep")
-	fast := strings.Index(stderr, "exit 4  exit 4")
+	slow := strings.Index(stderr, "exit 3  g0  sleep")
+	fast := strings.Index(stderr, "exit 4  g1  exit 4")
 	if slow < 0 || fast < 0 {
 		t.Fatalf("stderr did not report both gates: %q", stderr)
 	}
