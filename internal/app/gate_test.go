@@ -1971,15 +1971,16 @@ func TestHelpDocumentsOnlyFlagsTheParserAccepts(t *testing.T) {
 	if len(flags) < 8 {
 		t.Fatalf("only found %d flags in the help; the extractor is broken: %v", len(flags), flags)
 	}
-	// -C into an empty directory is not decoration. A flag given with no
-	// command makes gate detect the *current* project and run its gates --
-	// and the current project here is gate itself, whose test gate is
-	// `make test`. Without this the suite forks itself until the machine
-	// gives up; it did exactly that once.
-	empty := t.TempDir()
+	// The parser alone: a flag given to Run with no command would run the
+	// gates of whatever project it found.
 	for _, flag := range flags {
-		_, stderr, _ := runGateTest(t, "-C", empty, flag)
-		qt.Check(t, qt.Not(qt.StringContains(stderr, "unrecognized flag")), qt.Commentf("help documents %s but the parser rejects it", flag))
+		if flag == "-C" {
+			// parseChdir takes it off before the parser sees the rest.
+			continue
+		}
+		var stdout, stderr bytes.Buffer
+		(&runState{}).parseFlags(testCtx(t), []string{flag}, &stdout, &stderr)
+		qt.Check(t, qt.Not(qt.StringContains(stderr.String(), "provided but not defined")), qt.Commentf("help documents %s but the parser rejects it", flag))
 	}
 }
 
@@ -2823,7 +2824,7 @@ func TestFixFlagIsRefusedWithAPointerAtTheVerb(t *testing.T) {
 	_, stderr, code := runGateTest(t, "--fix")
 	qt.Assert(t, qt.Equals(code, InvalidUsage))
 	qt.Check(t, qt.StringContains(stderr, "gate fix"))
-	qt.Check(t, qt.Not(qt.StringContains(stderr, "unrecognized flag")))
+	qt.Check(t, qt.Not(qt.StringContains(stderr, "provided but not defined")))
 }
 
 func TestFixHelpIsItsOwn(t *testing.T) {
