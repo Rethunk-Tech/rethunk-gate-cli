@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/fsutil"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -312,7 +313,7 @@ func loadFiles(paths ...string) (Config, error) {
 		if path == "" {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Clean(path))
+		data, err := fsutil.ReadSmall(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}

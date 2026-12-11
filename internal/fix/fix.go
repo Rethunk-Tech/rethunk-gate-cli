@@ -19,6 +19,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/doctor"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/fsutil"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -131,7 +132,7 @@ func applyWorkflow(f doctor.Finding, dryRun bool, edit func(string) (string, str
 // when missingOK, else a skip.
 func editFile(f doctor.Finding, path string, dryRun, missingOK bool, edit func(string) (string, string)) (Result, error) {
 	var body string
-	data, err := os.ReadFile(filepath.Clean(path))
+	data, err := fsutil.ReadSmall(path)
 	switch {
 	case err == nil:
 		body = string(data)

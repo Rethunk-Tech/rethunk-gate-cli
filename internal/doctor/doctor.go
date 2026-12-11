@@ -21,6 +21,7 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/fsutil"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
@@ -194,7 +195,7 @@ func resultWhy(reason string) string {
 // readFile is a convenience that treats an unreadable file as absent, since
 // every check here is best-effort by design.
 func readFile(path string) string {
-	data, err := os.ReadFile(filepath.Clean(path))
+	data, err := fsutil.ReadSmall(path)
 	if err != nil {
 		return ""
 	}
