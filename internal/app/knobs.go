@@ -7,6 +7,7 @@ import (
 
 type (
 	stopGraceKey struct{}
+	deadlineKey  struct{}
 	prePushKey   struct{}
 )
 
@@ -21,6 +22,23 @@ func stopGraceOf(ctx context.Context) time.Duration {
 		return d
 	}
 	return defaultStopGrace
+}
+
+// deadlineSource bounds a context by a time limit, as context.WithTimeout does.
+type deadlineSource func(context.Context, time.Duration) (context.Context, context.CancelFunc)
+
+// withDeadlineSource is ctx whose time limits come from source; a test passes
+// one that expires on evidence, since a clock races how fast a child starts.
+func withDeadlineSource(ctx context.Context, source deadlineSource) context.Context {
+	return context.WithValue(ctx, deadlineKey{}, source)
+}
+
+// withLimit is ctx ending with context.DeadlineExceeded once d has passed.
+func withLimit(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if source, ok := ctx.Value(deadlineKey{}).(deadlineSource); ok {
+		return source(ctx, d)
+	}
+	return context.WithTimeout(ctx, d)
 }
 
 // withPrePushHook is ctx with the probe for whether gate runs inside a pre-push hook.

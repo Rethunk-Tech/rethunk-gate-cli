@@ -21,14 +21,17 @@ import (
 // SIGKILL.
 func TestATimedOutGateRunsItsInterruptHandler(t *testing.T) {
 	t.Parallel()
-	marker := filepath.Join(t.TempDir(), "handled")
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "handled")
+	trapped := filepath.Join(dir, "trapped")
 	// The sleep is in the foreground: sh starts a background job with SIGINT
 	// ignored, and one would hold the log pipe open for the whole grace.
-	script := "trap 'touch " + marker + "; exit 0' INT; sleep 10"
+	script := "trap 'touch " + marker + "; exit 0' INT; touch " + trapped + "; sleep 10"
 
-	// The limit is long enough for sh to install the trap even on a loaded
-	// host: a SIGINT that lands first kills sh before it has a handler.
-	_, _, code := runGateTest(t, "--timeout", "2s", "--log", tempLog(t), "sh", "-c", script)
+	// The limit passes once sh has its trap: a SIGINT that lands first kills
+	// sh before it has a handler.
+	expireDeadlineWhen(t, func() bool { return exists(trapped) })
+	_, _, code := runGateTest(t, "--timeout", "1m", "--log", tempLog(t), "sh", "-c", script)
 
 	qt.Assert(t, qt.Equals(code, TimedOut))
 	qt.Check(t, qt.IsTrue(exists(marker)), qt.Commentf("the SIGINT handler never ran before gate returned"))

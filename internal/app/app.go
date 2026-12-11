@@ -1548,7 +1548,7 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 		runCtx := ctx
 		if timeout > 0 {
 			var cancel context.CancelFunc
-			runCtx, cancel = context.WithTimeout(ctx, timeout)
+			runCtx, cancel = withLimit(ctx, timeout)
 			defer cancel()
 		}
 		code, stopped := runInstall(runCtx, install, project.Root, stderr)

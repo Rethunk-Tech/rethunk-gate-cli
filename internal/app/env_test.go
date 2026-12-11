@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -78,6 +80,7 @@ func getenv(t testing.TB, key string) string {
 var (
 	testGraces sync.Map // test name -> time.Duration
 	testHooks  sync.Map // test name -> func() bool
+	testReady  sync.Map // test name -> func() bool
 )
 
 // testStopGrace is the grace a test's runs get unless it sets its own: short,
@@ -100,6 +103,72 @@ func setPrePushHook(t *testing.T, in bool) {
 	t.Cleanup(func() { testHooks.Delete(t.Name()) })
 }
 
+// expireDeadlineWhen makes every time limit of t's runs pass once ready
+// reports true, whatever its duration: the child has then provably reached the
+// state the test is about, which no duration promises on a loaded host.
+func expireDeadlineWhen(t *testing.T, ready func() bool) {
+	t.Helper()
+	testReady.Store(t.Name(), ready)
+	t.Cleanup(func() { testReady.Delete(t.Name()) })
+}
+
+// exited is a ready check: the process whose pid the file at path holds has
+// been reaped, so whoever waited on it has its status.
+func exited(path string) func() bool {
+	return func() bool {
+		raw, err := os.ReadFile(filepath.Clean(path))
+		pid, convErr := strconv.Atoi(strings.TrimSpace(string(raw)))
+		return err == nil && convErr == nil && processGone(pid)
+	}
+}
+
+// evidenceDeadline is a context whose deadline passes when ready says so.
+type evidenceDeadline struct {
+	context.Context //nolint:containedctx // a Context implementation holds its parent
+
+	done chan struct{}
+	mu   sync.Mutex
+	err  error
+}
+
+func (c *evidenceDeadline) Done() <-chan struct{} { return c.done }
+
+func (c *evidenceDeadline) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
+}
+
+func (c *evidenceDeadline) end(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err == nil {
+		c.err = err
+		close(c.done)
+	}
+}
+
+func newEvidenceDeadline(parent context.Context, ready func() bool) (context.Context, context.CancelFunc) {
+	c := &evidenceDeadline{Context: parent, done: make(chan struct{})}
+	go func() {
+		for {
+			select {
+			case <-parent.Done():
+				c.end(parent.Err())
+				return
+			case <-c.done:
+				return
+			case <-time.After(2 * time.Millisecond):
+			}
+			if ready() {
+				c.end(context.DeadlineExceeded)
+				return
+			}
+		}
+	}()
+	return c, func() { c.end(context.Canceled) }
+}
+
 // testCtx is t's context carrying its environment, stop grace and hook probe.
 func testCtx(t *testing.T) context.Context {
 	t.Helper()
@@ -114,6 +183,12 @@ func testCtx(t *testing.T) context.Context {
 	probe := func() bool { return false }
 	if v, ok := testHooks.Load(t.Name()); ok {
 		probe, _ = v.(func() bool)
+	}
+	if v, ok := testReady.Load(t.Name()); ok {
+		ready, _ := v.(func() bool)
+		ctx = withDeadlineSource(ctx, func(parent context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
+			return newEvidenceDeadline(parent, ready)
+		})
 	}
 	return withPrePushHook(ctx, probe)
 }

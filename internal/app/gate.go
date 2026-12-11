@@ -1374,7 +1374,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	runCtx := ctx
 	if spec.timeout > 0 {
 		var cancel context.CancelFunc
-		runCtx, cancel = context.WithTimeout(ctx, spec.timeout)
+		runCtx, cancel = withLimit(ctx, spec.timeout)
 		defer cancel()
 	}
 

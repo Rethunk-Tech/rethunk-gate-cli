@@ -533,14 +533,17 @@ func gateProject(t *testing.T, commands ...string) string {
 func TestIndependentGatesOverlap(t *testing.T) {
 	t.Parallel()
 
-	// Each gate stamps its start and end. Overlapped, both starts precede both
-	// ends; serialised, the second start follows the first end. The ordering
-	// holds however slow the host is, which a wall-clock budget does not.
+	// Each gate stamps its start, waits for the other's start stamp, and
+	// stamps its end. Overlapped, both starts precede both ends; serialised,
+	// the first gives up waiting and the second start follows its end. The
+	// ordering holds however slow the host is, which a wall-clock budget does
+	// not.
 	marks := t.TempDir()
-	gate := func(name string) string {
-		return "date +%s%N > " + filepath.Join(marks, name+".start") + "; sleep 1; date +%s%N > " + filepath.Join(marks, name+".end")
+	gate := func(name, other string) string {
+		return "date +%s%N > " + filepath.Join(marks, name+".start") + "; n=0; while [ ! -s " + filepath.Join(marks, other+".start") +
+			" ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done; date +%s%N > " + filepath.Join(marks, name+".end")
 	}
-	root := gateProject(t, gate("a"), gate("b"))
+	root := gateProject(t, gate("a", "b"), gate("b", "a"))
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
 
@@ -1710,6 +1713,7 @@ func TestTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	started := filepath.Join(dir, "child-started")
+	pidFile := filepath.Join(dir, "child-pid")
 	orphan := filepath.Join(dir, "orphan-survived")
 	release := filepath.Join(dir, "release")
 	// A failed assert skips the release below; a survivor would then poll a deleted directory forever.
@@ -1730,13 +1734,21 @@ func TestTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	// because sh starts a background job with SIGINT ignored. A survivor
 	// writes the orphan file only once the test releases it, so how late the
 	// kill lands under load cannot make a killed child look like a survivor.
-	script := "(touch " + started + "; while [ ! -e " + release + " ]; do sleep 0.05; done; touch " + orphan + "); sleep 10"
-	_, _, code := runGateTest(t, "--timeout", "1s", "--log", tempLog(t), "sh", "-c", script)
+	// The limit passes once the subshell has marked its start.
+	script := "(sh -c 'echo $PPID' > " + pidFile + "; touch " + started + "; while [ ! -e " + release + " ]; do sleep 0.05; done; touch " + orphan + "); sleep 10"
+	expireDeadlineWhen(t, func() bool { return exists(started) })
+	_, _, code := runGateTest(t, "--timeout", "1m", "--log", tempLog(t), "sh", "-c", script)
 	qt.Assert(t, qt.Equals(code, TimedOut))
 	qt.Assert(t, qt.IsTrue(exists(started)), qt.Commentf("the background child never ran, so nothing here is proven"))
 
+	// A survivor sees the release, writes the orphan file and exits; a killed
+	// subshell is already gone. Either way its pid going is the end of it.
 	qt.Assert(t, qt.IsNil(os.WriteFile(release, nil, 0o600)))
-	time.Sleep(500 * time.Millisecond)
+	gone := exited(pidFile)
+	for deadline := time.Now().Add(10 * time.Second); !gone() && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	qt.Assert(t, qt.IsTrue(gone()), qt.Commentf("the subshell is still running"))
 	qt.Check(t, qt.IsFalse(exists(orphan)), qt.Commentf("a process spawned by the gate survived the timeout kill"))
 }
 
@@ -3973,12 +3985,19 @@ func TestChdirErrorForms(t *testing.T) {
 // already exited stopped nothing, so the command's own status is the verdict.
 func TestDeadlineDuringThePipeWaitKeepsTheCommandsStatus(t *testing.T) {
 	t.Parallel()
-	setStopGrace(t, 2*time.Second)
 
 	for _, want := range []Code{Success, 7} {
-		_, stderr, code := runGateTest(t, "--timeout", "1s", "--log", tempLog(t), "sh", "-c", "(sleep 20 &); sleep 0.2; exit "+strconv.Itoa(int(want)))
-		qt.Check(t, qt.Equals(code, want), qt.Commentf("stderr = %q", stderr))
-		qt.Check(t, qt.Not(qt.StringContains(stderr, "TIMEOUT")))
+		t.Run(strconv.Itoa(int(want)), func(t *testing.T) {
+			t.Parallel()
+			setStopGrace(t, 200*time.Millisecond)
+			pidFile := filepath.Join(t.TempDir(), "pid")
+			// The limit passes once the command is reaped, while its
+			// background sleep still holds the pipe.
+			expireDeadlineWhen(t, exited(pidFile))
+			_, stderr, code := runGateTest(t, "--timeout", "1m", "--log", tempLog(t), "sh", "-c", "(sleep 20 &); echo $$ > "+pidFile+"; exit "+strconv.Itoa(int(want)))
+			qt.Check(t, qt.Equals(code, want), qt.Commentf("stderr = %q", stderr))
+			qt.Check(t, qt.Not(qt.StringContains(stderr, "TIMEOUT")))
+		})
 	}
 }
 
@@ -3997,12 +4016,24 @@ func TestAFailingCommandThatLeavesAWriterBehindNotesTheCutLog(t *testing.T) {
 // them, not one for the command and another for the child holding the log.
 func TestStoppedGateWaitsOneGraceForACommandAndItsChild(t *testing.T) {
 	t.Parallel()
-	setStopGrace(t, 2*time.Second)
+	const grace = time.Second
+	setStopGrace(t, grace)
 
-	start := time.Now()
-	_, stderr, code := runGateTest(t, "--timeout", "300ms", "--log", tempLog(t), "sh", "-c", `trap "" INT; sleep 30 & sleep 30`)
+	// The limit passes once sh ignores SIGINT and has started its child, and
+	// the stop is timed from there, so how slowly sh starts is not in it.
+	ready := filepath.Join(t.TempDir(), "ready")
+	var stopped time.Time
+	expireDeadlineWhen(t, func() bool {
+		if !exists(ready) {
+			return false
+		}
+		stopped = time.Now()
+		return true
+	})
+	_, stderr, code := runGateTest(t, "--timeout", "1m", "--log", tempLog(t), "sh", "-c", `trap "" INT; sleep 30 & touch `+ready+`; sleep 30`)
+	took := time.Since(stopped)
 	qt.Check(t, qt.Not(qt.Equals(code, Success)), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.IsTrue(time.Since(start) < 3300*time.Millisecond), qt.Commentf("took %v", time.Since(start)))
+	qt.Check(t, qt.IsTrue(took < 2*grace), qt.Commentf("took %v", took))
 }
 
 // The install half of the same rule: a deadline that passes while gate waits
@@ -4020,12 +4051,14 @@ func TestInstallExitingZeroWithAChildHoldingItsOutputSucceeds(t *testing.T) {
 
 func TestInstallDeadlineDuringThePipeWaitKeepsItsFailure(t *testing.T) {
 	t.Parallel()
-	setStopGrace(t, 2*time.Second)
+	setStopGrace(t, 200*time.Millisecond)
 
 	root := t.TempDir()
-	proj := detect.Project{Root: root, Installs: []detect.Install{{Dir: root, Argv: []string{"sh", "-c", "(sleep 20 &); sleep 0.2; exit 7"}}}}
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	expireDeadlineWhen(t, exited(pidFile))
+	proj := detect.Project{Root: root, Installs: []detect.Install{{Dir: root, Argv: []string{"sh", "-c", "(sleep 20 &); echo $$ > " + pidFile + "; exit 7"}}}}
 	var stderr bytes.Buffer
-	code := frozenInstall(testCtx(t), proj, time.Second, &stderr)
+	code := frozenInstall(testCtx(t), proj, time.Minute, &stderr)
 	qt.Check(t, qt.Equals(code, Code(7)), qt.Commentf("stderr = %q", stderr.String()))
 	qt.Check(t, qt.Not(qt.StringContains(stderr.String(), "killed on timeout")))
 }
