@@ -390,7 +390,7 @@ func runRecord(ctx context.Context, run *runState, dir string, roles []string, a
 					return Fatal
 				}
 			}
-			fmt.Fprintln(stderr, "gate: result record missing")
+			fmt.Fprintln(stderr, "gate: result record missing; run `gate`")
 			return recordNotFresh
 		}
 		fmt.Fprintf(stderr, "gate: cannot read the result record: %v\n", err)
@@ -411,13 +411,21 @@ func runRecord(ctx context.Context, run *runState, dir string, roles []string, a
 	}
 	switch reason {
 	case "stale":
-		fmt.Fprintln(stderr, "gate: result record stale")
+		fmt.Fprintln(stderr, "gate: result record stale; run `gate`")
 		return recordNotFresh
 	case "failed":
-		fmt.Fprintln(stderr, "gate: result record failed")
+		fmt.Fprintln(stderr, "gate: result record failed; run `gate --failed`")
 		return Code(rec.Exit)
 	case "partial":
-		fmt.Fprintln(stderr, "gate: result record partial")
+		if rec.Holes {
+			fmt.Fprintln(stderr, "gate: result record partial: a check was skipped or a tool was missing; `gate` names it")
+			return recordNotFresh
+		}
+		names := make([]string, 0, len(rec.Gates))
+		for _, g := range rec.Gates {
+			names = append(names, cmp.Or(g.Name, g.Display))
+		}
+		fmt.Fprintf(stderr, "gate: result record partial: only %s ran; run `gate`\n", strings.Join(names, ", "))
 		return recordNotFresh
 	}
 	return Success
@@ -889,7 +897,7 @@ func selectFailed(ctx context.Context, root string, opts *options, stderr io.Wri
 	rec, err := loadCarried(ctx, opts.environ(), root, state)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintln(stderr, "gate: result record missing")
+			fmt.Fprintln(stderr, "gate: result record missing; run `gate`")
 			return InvalidUsage
 		}
 		fmt.Fprintf(stderr, "gate: cannot read the result record: %v\n", err)
@@ -908,7 +916,7 @@ func selectFailed(ctx context.Context, root string, opts *options, stderr io.Wri
 	if _, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state); reason == "stale" {
 		// A pass of another tree does not say this one has nothing failing.
 		if len(names) == 0 {
-			fmt.Fprintln(stderr, "gate: result record stale")
+			fmt.Fprintln(stderr, "gate: result record stale; run `gate`")
 			return InvalidUsage
 		}
 		fmt.Fprintf(stderr, "gate: tree changed since the failed run; running what failed then: %s\n", strings.Join(names, ", "))

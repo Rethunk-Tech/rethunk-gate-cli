@@ -25,6 +25,7 @@ Notable changes to `gate`. The format follows
 ### Changed
 
 - `gate --failed` after an edit runs the gates the last run recorded as failed, saying so on stderr, instead of exiting 129 on the stale record. A stale record with no failed gate still exits 129.
+- `gate record`'s stderr line names the next step (``run `gate` ``, ``run `gate --failed` ``), and a partial record says which gates it holds or that a check or tool was skipped.
 - `gate record` no longer writes: carrying a record to a commit of the same tree happens only during a run.
 
 ### Fixed

@@ -466,12 +466,12 @@ func TestRecordSaysPartialAfterANamedRun(t *testing.T) {
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Equals(code, recordNotFresh))
-	qt.Check(t, qt.Equals(stderr, "gate: result record partial\n"))
+	qt.Check(t, qt.Equals(stderr, "gate: result record partial: only build ran; run `gate`\n"))
 	qt.Check(t, qt.StringContains(stdout, "partial  true"))
 
 	js, stderr, code := runGateTest(t, "-C", root, "--json", "record")
 	qt.Check(t, qt.Equals(code, recordNotFresh))
-	qt.Check(t, qt.Equals(stderr, "gate: result record partial\n"))
+	qt.Check(t, qt.Equals(stderr, "gate: result record partial: only build ran; run `gate`\n"))
 	var got record
 	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(js), &got)), qt.Commentf("stdout = %q", js))
 	qt.Check(t, qt.IsTrue(got.Partial))
@@ -716,7 +716,7 @@ func TestRecordMissing(t *testing.T) {
 
 	js, stderr, code := runGateTest(t, "-C", root, "--json", "record")
 	qt.Check(t, qt.Equals(code, recordNotFresh))
-	qt.Check(t, qt.Equals(stderr, "gate: result record missing\n"))
+	qt.Check(t, qt.Equals(stderr, "gate: result record missing; run `gate`\n"))
 	assertRecordView(t, js, false, "missing")
 	qt.Check(t, qt.Not(qt.StringContains(js, `"current"`)))
 	var missing struct {
