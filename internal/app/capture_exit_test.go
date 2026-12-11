@@ -45,8 +45,9 @@ func TestWrappedExitCodesCollidingWithGateCodesPassThrough(t *testing.T) {
 
 // `gate -- WORD` runs a program of that name, with its arguments and status.
 func TestReservedWordEscapesRunThePathProgram(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setenv(t, "PATH", dir+string(os.PathListSeparator)+getenv(t, "PATH"))
 	words := []string{"doctor", "run", "fix", "record", "limits", "quick", "completion", "man", "actions-allowed", "isolate-env"}
 	for i, word := range words {
 		script := fmt.Sprintf("#!/bin/sh\necho \"fixture-%s $*\"\nexit %d\n", word, 40+i)
