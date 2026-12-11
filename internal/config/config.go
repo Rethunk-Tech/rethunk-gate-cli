@@ -150,6 +150,10 @@ type Config struct {
 	FailFast    bool
 	HasFailFast bool
 
+	// GoTestCache leaves Go's test-result cache on for every gate instead of
+	// appending -count=1 to GOFLAGS. Default off.
+	GoTestCache bool
+
 	// LockScope is "worktree" to give each worktree its own lock; empty or
 	// "repo" serialises runs across every worktree of one repository. Set at
 	// all, it also locks a wrapped command.
@@ -207,6 +211,7 @@ type File struct {
 	FuzzBudget  *string   `toml:"fuzz-budget"`
 	Jobs        *int      `toml:"jobs"`
 	FailFast    *bool     `toml:"fail-fast"`
+	GoTestCache *bool     `toml:"go-test-cache"`
 	Trusted     *[]string `toml:"trusted-orgs"`
 	MaxLoad     *float64  `toml:"max-load"`
 	MaxLoadWait *string   `toml:"max-load-wait"`
@@ -463,6 +468,12 @@ func (c *Config) mergeLoadWait(f File) (unusable []string) {
 }
 
 // mergeSettings layers the run-wide keys and returns the ones it refused.
+func (c *Config) mergeGoTestCache(f File) {
+	if f.GoTestCache != nil {
+		c.GoTestCache = *f.GoTestCache
+	}
+}
+
 func (c *Config) mergeSettings(f File) (unusable []string) {
 	// Same parse as a gate's timeout, and the same refusal for a value that
 	// is not a duration.
@@ -503,6 +514,8 @@ func (c *Config) mergeSettings(f File) (unusable []string) {
 	if f.FailFast != nil {
 		c.FailFast, c.HasFailFast = *f.FailFast, true
 	}
+
+	c.mergeGoTestCache(f)
 
 	unusable = append(unusable, c.mergeLoadWait(f)...)
 

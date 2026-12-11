@@ -284,7 +284,8 @@ not parsed; the env vars reach a nested tool.
 Without the flag every gate still gets `-count=1` appended to `GOFLAGS` (the value `go env GOFLAGS` reports when the environment has none),
 unless that value already names a `-count`: gate's pass record skips an
 unchanged tree, and Go's test-result cache costs more on a miss (hashing every
-file a test opened) than it saves.
+file a test opened) than it saves. Top-level `go-test-cache = true` in
+`.gate.toml` turns that off for the repo: `GOFLAGS` is left as found.
 
 ### What it looks at, in order
 
@@ -556,7 +557,7 @@ MDBOOK_VERSION = "0.4"
 ```
 
 Gate keys: `run`, `serial`, `needs`, `timeout`, `dir`, `env`, `allow-failure`, `e2e`, `ci`, `isolate`, `requires`.
-Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `trusted-orgs` ([`--trust`](#--trust)), `max-load`, `max-load-wait` ([Load wait](#load-wait)), `[detect] exclude`, `[lock] scope` ([`Concurrent runs`](#concurrent-runs)), `[limits] memory` ([Memory cap](#memory-cap)), `[quick] gates` ([`gate quick`](#gate-quick)).
+Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `go-test-cache` (bool, default false; true leaves `GOFLAGS` alone so Go's test cache stays on, see [`--force-cache`](#cache-awareness)), `trusted-orgs` ([`--trust`](#--trust)), `max-load`, `max-load-wait` ([Load wait](#load-wait)), `[detect] exclude`, `[lock] scope` ([`Concurrent runs`](#concurrent-runs)), `[limits] memory` ([Memory cap](#memory-cap)), `[quick] gates` ([`gate quick`](#gate-quick)).
 
 `run` is a shell string (`sh` / `cmd`). It runs under `sh -c` without `-e`, so in a multi-line `run` only the last command's status counts: guard earlier lines with `|| exit 1`, or start the string with `set -e`.
 `timeout` is the same grammar as `--timeout` (`5m`, `90s`, `1m30s`, `0`).

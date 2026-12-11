@@ -272,6 +272,10 @@ type options struct {
 	// are the same statement; the flag wins when both are present.
 	failFast bool
 
+	// goTestCache (top-level go-test-cache = true) skips skipGoTestCache, so
+	// Go's test-result cache stays on.
+	goTestCache bool
+
 	// memory is the systemd MemoryMax the whole run runs under. Empty or "0"
 	// means no wrap. The default is 24G; --mem and [limits] memory override.
 	memory string
@@ -1554,7 +1558,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	for k, v := range spec.env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	cmd.Env = skipGoTestCache(ctx, cmd.Env)
+	cmd.Env = childGoCache(ctx, cmd.Env, opts)
 	runEntry, runPairs := activeRunEnv(res.logPath)
 	cmd.Env = append(append(cmd.Env, activeRootsVar+"="+activeRootsValue(opts.environ(), spec.root, spec.dir)), runPairs...)
 	if isolated {

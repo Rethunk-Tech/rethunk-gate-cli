@@ -3365,6 +3365,26 @@ func TestForceCacheBustsMakeAndGoTestInsideARunString(t *testing.T) {
 	qt.Assert(t, qt.StringContains(string(with), "-count=1"))
 }
 
+// go-test-cache = true leaves GOFLAGS as the environment had it.
+func TestGoTestCacheKeyLeavesGoflagsAlone(t *testing.T) {
+	t.Parallel()
+	setenv(t, "GOFLAGS", "")
+
+	bin := t.TempDir()
+	root := t.TempDir()
+	seen := filepath.Join(root, "go-flags")
+	testutil.WriteScript(t, bin, "go", fmt.Sprintf("#!/bin/sh\nprintf 'x%%sx\\n' \"$GOFLAGS\" > %q\n", seen))
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
+	testutil.Write(t, root, ".gate.toml", "go-test-cache = true\n\n[gates.gotest]\nrun = \"go test ./...\"\n")
+
+	runPassed(t, root)
+	got, err := os.ReadFile(filepath.Clean(seen))
+	if err != nil {
+		t.Fatal(err)
+	}
+	qt.Assert(t, qt.Equals(strings.TrimSpace(string(got)), "xx"))
+}
+
 // Without --force-cache, a gate that would have been rewritten runs exactly
 // as named -- forcing is opt-in, never inferred from the gate's shape.
 func TestWithoutForceCacheAGoTestGateIsUnchanged(t *testing.T) {

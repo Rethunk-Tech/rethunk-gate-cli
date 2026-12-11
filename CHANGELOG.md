@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Added
 
+- Top-level `go-test-cache = true` in `.gate.toml` stops gate appending `-count=1` to `GOFLAGS`, so a repo keeps Go's test-result cache.
 - Gate key `requires = "<probe>"`: the probe runs before the gate, and when it exits non-zero the gate is skipped with the reason and the record is partial, where a guard inside `run` reported a pass for a command that never ran.
 - Gate key `ci = false`: the gate runs locally and by name, and a bare run in CI leaves it out and says `gate: N gate(s) skipped in CI (ci = false in .gate.toml)`, where a `[ -n "$CI" ] ||` guard reported a pass for a command that never ran.
 - A run held back by load says so as the wait starts, `gate: waiting for load (L > MAX, up to BOUND)`, instead of staying silent until it ends; `--quiet` drops the line.

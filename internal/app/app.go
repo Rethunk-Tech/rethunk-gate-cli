@@ -1280,6 +1280,7 @@ func (st *runState) applyConfig(ctx context.Context, cfg config.Config, roles []
 	if cfg.HasFailFast && !st.failFastSet {
 		opts.failFast = cfg.FailFast
 	}
+	opts.goTestCache = cfg.GoTestCache
 	st.applyLimits(cfg)
 }
 

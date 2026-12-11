@@ -493,6 +493,13 @@ func TestRunWideSettingsReplacePerKeyIncludingADeliberateOff(t *testing.T) {
 	qt.Check(t, qt.IsTrue(cfg.HasTrustedOrgs))
 	qt.Check(t, qt.HasLen(cfg.TrustedOrgs, 0))
 	qt.Check(t, qt.Equals(cfg.LockScope, "worktree"))
+	qt.Check(t, qt.IsFalse(cfg.GoTestCache))
+
+	cached := t.TempDir()
+	testutil.Write(t, cached, ProjectFile, "go-test-cache = true\n")
+	cfg, err = Load(env.Env(os.Environ()), cached)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.IsTrue(cfg.GoTestCache))
 
 	mixed := t.TempDir()
 	testutil.Write(t, mixed, ProjectFile, "trusted-orgs = [\"GitHub\", \"Azure\"]\n")

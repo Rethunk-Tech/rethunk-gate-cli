@@ -231,6 +231,14 @@ func skipGoTestCache(ctx context.Context, childEnv []string) []string {
 	return append(childEnv, "GOFLAGS="+strings.TrimSpace(flags+" -count=1"))
 }
 
+// childGoCache is skipGoTestCache unless the project kept Go's cache on.
+func childGoCache(ctx context.Context, childEnv []string, opts options) []string {
+	if opts.goTestCache {
+		return childEnv
+	}
+	return skipGoTestCache(ctx, childEnv)
+}
+
 // goEnvFlagsCache memoises goEnvFlags per PATH and Go config location. Each
 // entry is a func() string that spawns once, so gates starting together share
 // one `go env` instead of each missing an empty cache.
