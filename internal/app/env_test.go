@@ -104,6 +104,8 @@ func setPrePushHook(t *testing.T, in bool) {
 func testCtx(t *testing.T) context.Context {
 	t.Helper()
 	ctx := env.With(t.Context(), testEnv(t))
+	_, scan := testOrphanScans.Load(t.Name())
+	ctx = withOrphanScan(ctx, scan)
 	grace := testStopGrace
 	if v, ok := testGraces.Load(t.Name()); ok {
 		grace, _ = v.(time.Duration)

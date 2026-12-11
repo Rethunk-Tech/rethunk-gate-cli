@@ -19,6 +19,7 @@ import (
 // A child that called setsid left the gate's process group, so only its
 // environment ties it to the run. It must not outlive a passing gate.
 func TestGateKillsASetsidChildItLeftBehind(t *testing.T) {
+	setOrphanScan(t)
 	root := t.TempDir()
 	pidFile := filepath.Join(root, "pid")
 	script := "setsid sleep 300 >/dev/null 2>&1 & echo $! > " + pidFile

@@ -583,7 +583,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	// directory its children were pointed at is the only place their
 	// leftovers land -- and this run knows where that is.
 	opts = opts.withEnv(ctx)
-	opts.tempDir = prepareTempDirs(opts.environ(), stderr, opts.quiet)
+	opts.tempDir = prepareTempDirs(ctx, opts.environ(), stderr, opts.quiet)
 	if opts.tempDir != "" {
 		defer func() { _ = removeAllWritable(opts.tempDir) }()
 	}
@@ -1478,7 +1478,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	}
 	_ = pr.Close()
 	res.started = true
-	killOrphans(runEntry, childStart)
+	killGateOrphans(ctx, runEntry, childStart)
 
 	// Whether the command left a partial last line has to be read before
 	// close finalises it, so the trailer below starts on a line of its own

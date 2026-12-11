@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -49,7 +50,6 @@ func newRunTempDir(base string) (string, error) {
 // entries each part of the sweep removed. Housekeeping never fails a run: an
 // entry that will not go is simply still there for the next sweep.
 func sweepOrphans(e env.Env) (runs, builds, homes, logs, locks int) {
-	killDeadRunOrphans()
 	if base := childTempDir(e); base != "" {
 		runs, builds = sweepTemp(base)
 	}
@@ -141,7 +141,10 @@ func reportSweep(e env.Env, w io.Writer, quiet bool) {
 // one under). The two go together because they are the same rule seen from
 // both ends: this run clears the last one's leftovers and leaves none of its
 // own.
-func prepareTempDirs(e env.Env, w io.Writer, quiet bool) string {
+func prepareTempDirs(ctx context.Context, e env.Env, w io.Writer, quiet bool) string {
+	if orphanScanOf(ctx) {
+		killDeadRunOrphans()
+	}
 	reportSweep(e, w, quiet)
 	base := childTempDir(e)
 	if base == "" {

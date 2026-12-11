@@ -29,12 +29,7 @@ func killOrphans(entry string, since uint64) {
 		if pid, err := strconv.Atoi(filepath.Base(dir)); err != nil || pid == os.Getpid() {
 			continue
 		}
-		if since > 0 {
-			if start := statStart(dir); start > 0 && start < since {
-				continue
-			}
-		}
-		if judge(dir, want) {
+		if judge(dir, want, since) {
 			pending = append(pending, dir)
 		}
 	}
@@ -45,7 +40,7 @@ func killOrphans(entry string, since uint64) {
 		time.Sleep(5 * time.Millisecond)
 		still := pending[:0]
 		for _, dir := range pending {
-			if judge(dir, want) {
+			if judge(dir, want, since) {
 				still = append(still, dir)
 			}
 		}
@@ -84,8 +79,10 @@ func statStart(dir string) uint64 {
 
 // judge kills the process behind dir when its environment carries want, and
 // reports whether it could not tell yet because the environ read came back empty
-// from a live process.
-func judge(dir string, want []byte) bool {
+// from a live process. One that started before since is neither: stat is read
+// only once the environment has made the process a candidate, since nearly
+// every process on the host is ruled out by its environment alone.
+func judge(dir string, want []byte, since uint64) bool {
 	env, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "environ")))
 	if err != nil {
 		return false
@@ -93,16 +90,28 @@ func judge(dir string, want []byte) bool {
 	if len(env) == 0 {
 		// Kernel threads and zombies have no readable exe link.
 		_, err := os.Readlink(filepath.Join(dir, "exe"))
-		return err == nil
+		return err == nil && !startedBefore(dir, since)
 	}
 	pid, _ := strconv.Atoi(filepath.Base(dir))
 	for kv := range bytes.SplitSeq(env, []byte{0}) {
 		if bytes.Equal(kv, want) {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+			if !startedBefore(dir, since) {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
 			break
 		}
 	}
 	return false
+}
+
+// startedBefore reports whether the process at dir is known to have started
+// before since, 0 for no bound.
+func startedBefore(dir string, since uint64) bool {
+	if since == 0 {
+		return false
+	}
+	start := statStart(dir)
+	return start > 0 && start < since
 }
 
 // pidNamespace is this process's pid namespace link, "" when unreadable.
@@ -157,6 +166,9 @@ func killDeadRunOrphansIn(dirs []string) {
 			if rest, ok := bytes.CutPrefix(kv, nsPrefix); ok {
 				ownerNS = rest
 			}
+		}
+		if len(entry) == 0 {
+			continue
 		}
 		if len(ownerNS) > 0 {
 			if ours == "" || string(ownerNS) != ours {
