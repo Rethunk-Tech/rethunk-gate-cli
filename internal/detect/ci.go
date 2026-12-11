@@ -28,8 +28,7 @@ var (
 	// A workspace package's script: `bun run --filter '@app/mobile' check`.
 	filteredScriptStep = regexp.MustCompile(`^bun run --filter[= ]'?([^' ]+)'? ([A-Za-z0-9_:.@/-]+)$`)
 	yamlKey            = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
-	pushEvents         = []string{"push", "pull_request", "pull_request_target"}
-	prTrigger          = regexp.MustCompile(`\b(push|pull_request|pull_request_target)\b`)
+	pushEvents         = []string{"push", "pull_request", "pull_request_target", "merge_group"}
 	// A job that brings up a database or a stack first runs its later steps
 	// against it, and nothing on this machine is guaranteed to be listening.
 	startsServices = regexp.MustCompile(`supabase start|docker(?:-| )compose up|docker run`)
@@ -306,7 +305,7 @@ func ciScriptSteps(root string) []ciStep {
 // events a local gate stands in for. A manual Lighthouse run or a nightly job
 // is not what a push is judged by.
 func triggersOnPush(lines []string) bool {
-	matched, _ := triggersOn(lines, pushEvents, prTrigger)
+	matched, _ := triggersOn(lines, pushEvents)
 	return matched
 }
 
@@ -315,18 +314,16 @@ func TriggersOnPush(lines []string) bool { return triggersOnPush(lines) }
 
 var pullRequestEvents = []string{"pull_request", "pull_request_target", "merge_group"}
 
-var pullRequestTrigger = regexp.MustCompile(`\b(pull_request|pull_request_target|merge_group)\b`)
-
 // TriggersOnPullRequest reports whether a workflow runs on a pull request or
 // merge group, and whether it declares its events at all.
 func TriggersOnPullRequest(lines []string) (matched, hasOn bool) {
-	return triggersOn(lines, pullRequestEvents, pullRequestTrigger)
+	return triggersOn(lines, pullRequestEvents)
 }
 
 // triggersOn parses the `on:` block for both questions: whether any of events
-// fires the workflow (inline is the same set as a regexp), and whether there
-// is an `on:` key at all.
-func triggersOn(lines, events []string, inline *regexp.Regexp) (matched, hasOn bool) {
+// fires the workflow, and whether there is an `on:` key at all.
+func triggersOn(lines, events []string) (matched, hasOn bool) {
+	inline := regexp.MustCompile(`\b(` + strings.Join(events, "|") + `)\b`)
 	i, ok := topLevel(lines, "on")
 	if !ok {
 		i, ok = topLevel(lines, `"on"`)
@@ -342,7 +339,7 @@ func triggersOn(lines, events []string, inline *regexp.Regexp) (matched, hasOn b
 	}
 	keys := maps.Collect(children(lines, i))
 	for key, j := range keys {
-		if key == "push" && tagOnly(lines, j) && !hasKey(keys, "pull_request", "pull_request_target") {
+		if key == "push" && tagOnly(lines, j) && !hasKey(keys, pullRequestEvents[:2]...) {
 			continue
 		}
 		if slices.Contains(events, key) {

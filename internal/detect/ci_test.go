@@ -16,6 +16,7 @@ func TestTriggersOnPush(t *testing.T) {
 		{"on: [push]", true},
 		{"on:\n  push:\n    branches: [main]", true},
 		{"on:\n  pull_request_target:", true},
+		{"on:\n  merge_group:", true},
 		{"\"on\":\n  pull_request:", true},
 		{"'on':\n  push:", true},
 		{"on:\n  - push", true},
