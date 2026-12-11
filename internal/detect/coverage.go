@@ -365,7 +365,8 @@ func workspaceScripts(root string) string {
 			if err != nil || !d.IsDir() || p == root {
 				return nil //nolint:nilerr // an unreadable directory is simply not credited
 			}
-			if scriptDirsSkipped[d.Name()] || d.Name() == ".git" {
+			// The only names a workspace glob cannot mean: packages/build is a package.
+			if d.Name() == "node_modules" || d.Name() == ".git" {
 				return filepath.SkipDir
 			}
 			rel, _ := filepath.Rel(root, p)
@@ -381,9 +382,6 @@ func workspaceScripts(root string) string {
 	}
 	var b strings.Builder
 	for _, f := range files {
-		if rel, _ := filepath.Rel(root, f); slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(part string) bool { return scriptDirsSkipped[part] }) {
-			continue
-		}
 		if data, err := readSmall(f); err == nil {
 			b.Write(data)
 			b.WriteByte('\n')

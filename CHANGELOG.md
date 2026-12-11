@@ -43,6 +43,7 @@ Notable changes to `gate`. The format follows
 - Detection bounds the size of project files it reads, skips vendored scripts, survives unreadable directories, runs yarn scripts as `yarn run`, treats `npm-shrinkwrap.json` as npm, roots .NET at its solution, judges `hashFiles` guards against the files CI checks out, and credits turbo and `-race` CI coverage only for workspace packages and the `go test` command itself.
 - A .NET project whose root holds only an `*.fsproj` is found from its subdirectories.
 - A `turbo.json` with comments or trailing commas still delegates to turbo, and `turbo.jsonc` is read where there is no `turbo.json`.
+- A workspace package named `build`, `dist`, `target` or `.next` counts toward the CI tools a turbo gate is credited with.
 
 ## [0.11.0] - 2026-12-05
 

@@ -84,7 +84,10 @@ func TestCIGapsTurboCreditsOnlyWorkspacePackages(t *testing.T) {
 	testutil.Write(t, root, "stray/package.json", `{"scripts":{"t":"go test -race ./..."}}`)
 	turbo := []string{"turbo run test"}
 	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, turbo), 1))
-	testutil.Write(t, root, "packages/a/package.json", `{"scripts":{"t":"go test -race ./..."}}`)
+	testutil.Write(t, root, "packages/node_modules/dep/package.json", `{"scripts":{"t":"go test -race ./..."}}`)
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, turbo), 1))
+	// A package may be named like a build output.
+	testutil.Write(t, root, "packages/build/package.json", `{"scripts":{"t":"go test -race ./..."}}`)
 	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, turbo), 0))
 }
 
