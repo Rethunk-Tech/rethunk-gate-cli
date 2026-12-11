@@ -1012,7 +1012,11 @@ func (st *runState) dropE2E(project detect.Project, stderr io.Writer) (code Code
 	}
 	opts.optIn = skipped
 	if len(opts.gates) == 0 && len(skipped) > 0 {
-		fmt.Fprintf(stderr, "gate: every gate in %s is e2e or fuzz, which runs only on request\n", project.Root)
+		why := "e2e or fuzz, which runs only on request"
+		if opts.skippedLocal > 0 {
+			why = "e2e, fuzz or ci = false, which a run in CI skips or runs only on request"
+		}
+		fmt.Fprintf(stderr, "gate: every gate in %s is %s\n", project.Root, why)
 		fmt.Fprintln(stderr, "gate: run `gate --e2e` or `gate --fuzz`, or `gate run <name>` for one")
 		return InvalidUsage, false
 	}
