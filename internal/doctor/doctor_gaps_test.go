@@ -99,7 +99,7 @@ func TestFloatingAndStaleActionRefsInOneFileAreBothReported(t *testing.T) {
 // A flow-mapping step and a local composite action are steps CI runs; a run
 // script that prints "uses:" is not.
 func TestFloatingRefIsReadFromFlowMappingsAndCompositeActions(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
 	testutil.Write(t, dir, ".github/workflows/ci.yml",

@@ -984,7 +984,7 @@ func TestPinFindsTheUsesLineAfterLeadingLines(t *testing.T) {
 // Doctor reports a flow-mapping step and a composite action's step, so the pin
 // has to land on both, with the comment outside the mapping.
 func TestPinRewritesFlowMappingsAndCompositeActions(t *testing.T) {
-	isolatePath(t)
+	testutil.IsolatePath(t)
 	dir := t.TempDir()
 	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
 	testutil.Write(t, dir, ".github/workflows/ci.yml",
