@@ -34,8 +34,8 @@ func testEnv(t testing.TB) env.Env {
 		}
 	}
 	for _, c := range changes {
-		if key, _, set := strings.Cut(c, "="); set {
-			e = e.Set(key, c[len(key)+1:])
+		if strings.Contains(c, "=") {
+			e = append(slices.Clone(e), c)
 			continue
 		}
 		var kept env.Env

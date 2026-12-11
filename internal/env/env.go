@@ -55,12 +55,6 @@ func (e Env) Getenv(key string) string {
 	return v
 }
 
-// Set returns a copy of e with key set. Tests use it to build an environment
-// without touching the process's.
-func (e Env) Set(key, value string) Env {
-	return append(append(Env(nil), e...), key+"="+value)
-}
-
 // Environ is e as a slice a child's Env can hold.
 func (e Env) Environ() []string { return append([]string(nil), e...) }
 

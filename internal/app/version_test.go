@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -120,7 +121,7 @@ func TestVersionNamesTheLoadWaitAndLock(t *testing.T) {
 			t.Parallel()
 			c.opts.env = base
 			for k, v := range c.env {
-				c.opts.env = c.opts.env.Set(k, v)
+				c.opts.env = append(slices.Clone(c.opts.env), k+"="+v)
 			}
 			qt.Check(t, qt.StringContains(describeWaits(c.opts, c.user), c.want))
 		})
