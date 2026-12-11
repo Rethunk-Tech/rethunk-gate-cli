@@ -77,6 +77,7 @@ func defaultJobs(read func() (float64, int)) int {
 type loadWaiter struct {
 	env    env.Env
 	stderr io.Writer
+	quiet  bool
 	read   func() (float64, int)
 	poll   time.Duration
 	bound  time.Duration
@@ -89,7 +90,7 @@ func newLoadWaiter(opts options, stderr io.Writer) *loadWaiter {
 	if opts.noLoadWait || envOn(opts.environ().Getenv, loadWaitOffEnv) {
 		return nil
 	}
-	return &loadWaiter{env: opts.environ(), stderr: stderr, read: systemLoad, poll: loadWaitPoll, bound: loadBound(opts.environ(), opts.maxLoadWait), max: opts.maxLoad}
+	return &loadWaiter{env: opts.environ(), stderr: stderr, quiet: opts.quiet, read: systemLoad, poll: loadWaitPoll, bound: loadBound(opts.environ(), opts.maxLoadWait), max: opts.maxLoad}
 }
 
 // wait holds the whole run back once, before its first gate: the first caller
@@ -123,7 +124,7 @@ func waitedNote(d time.Duration) string {
 func (w *loadWaiter) poll1(ctx context.Context) time.Duration {
 	start := time.Now()
 	var ceiling float64
-	first, gaveUp := -1.0, false
+	first, gaveUp, announced := -1.0, false, false
 	for {
 		load, cpus := w.read()
 		ceiling = loadCeiling(w.env, w.max, cpus)
@@ -137,6 +138,11 @@ func (w *loadWaiter) poll1(ctx context.Context) time.Duration {
 			gaveUp = true
 			break
 		}
+		// Said once, before the wait: the bound can be half an hour of silence.
+		if !announced && !w.quiet {
+			fmt.Fprintf(w.stderr, "gate: waiting for load (%.1f > %g, up to %s)\n", load, ceiling, w.bound)
+		}
+		announced = true
 		select {
 		case <-ctx.Done():
 			return time.Since(start)

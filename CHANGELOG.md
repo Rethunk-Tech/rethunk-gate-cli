@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Added
 
+- A run held back by load says so as the wait starts, `gate: waiting for load (L > MAX, up to BOUND)`, instead of staying silent until it ends; `--quiet` drops the line.
 - `gate --json record [GATE...]` gains `reuse`: whether a run of those gates here (every gate a bare run would judge when none are named) would answer from the stored pass instead of running, and the one check that refused it (`missing`, `stale`, `partial`, `failed`, `expired`, `gates`, `fingerprint`, `dirty`, `no gates`, `detection`, `not a bare run`). It is the same `findReuse` check a bare run's skip takes, and it still writes nothing.
 - `gate [-C DIR] [--json] limits` prints the limits a run there would sit under: the memory cap user config and `.gate.toml` resolve to, the tightest enclosing `memory.max` / `cpu.max` / `pids.max`, whether a systemd scope will be created (`create`, `inherit`, `none`) with a reason, and the resolved `state_dir` (`GATE_STATE_DIR` honoured).
 - `GATE_NO_INSTALL=1` skips the frozen install, printing `gate: installs skipped (GATE_NO_INSTALL)` once, so a caller that installed a checkout earlier in a session does not pay for the sync on every later pass.

@@ -126,7 +126,8 @@ func TestLoadWaiterLine(t *testing.T) {
 			},
 		}
 		w.wait(testCtx(t))
-		qt.Check(t, qt.StringContains(out.String(), "gate: waited "), qt.Commentf(tc.name))
+		qt.Check(t, qt.IsTrue(strings.HasPrefix(out.String(), "gate: waiting for load (40.0 > 32, up to 50ms)\ngate: waited ")), qt.Commentf("%s: %q", tc.name, out.String()))
+		qt.Check(t, qt.Equals(strings.Count(out.String(), "waiting"), 1), qt.Commentf(tc.name))
 		qt.Check(t, qt.IsTrue(strings.HasSuffix(out.String(), tc.want)), qt.Commentf("%s: %q", tc.name, out.String()))
 	}
 }
