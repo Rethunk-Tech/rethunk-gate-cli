@@ -473,7 +473,7 @@ func findUp(dir string, names []string) (string, bool) {
 // hasDotnetManifest reports a solution or project file in dir; their names
 // vary, so manifestNames cannot list them.
 func hasDotnetManifest(dir string) bool {
-	for _, pat := range []string{"*.sln", "*.slnx", "*.csproj"} {
+	for _, pat := range []string{"*.sln", "*.slnx", "*.csproj", "*.fsproj"} {
 		if m, _ := filepath.Glob(filepath.Join(dir, pat)); len(m) > 0 {
 			return true
 		}

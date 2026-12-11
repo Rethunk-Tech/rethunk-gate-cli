@@ -107,6 +107,12 @@ func TestDotnetRepoRootsAtTheSolutionFromASubdirectory(t *testing.T) {
 	testutil.Write(t, dir, "App.sln", "")
 	testutil.Write(t, dir, "src/App/App.csproj", "")
 	qt.Check(t, qt.Equals(locateProject(filepath.Join(dir, "src")).Root, dir))
+
+	fsharp := t.TempDir()
+	testutil.Write(t, fsharp, ".git/HEAD", "")
+	testutil.Write(t, fsharp, "App.fsproj", "")
+	testutil.Write(t, fsharp, "src/Lib.fs", "")
+	qt.Check(t, qt.Equals(locateProject(filepath.Join(fsharp, "src")).Root, fsharp))
 }
 
 func TestToolKey(t *testing.T) {
