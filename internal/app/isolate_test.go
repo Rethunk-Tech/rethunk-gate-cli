@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -178,6 +179,41 @@ func TestPrePushHookIsRecognisedFromItsAncestry(t *testing.T) {
 			qt.Check(t, qt.Equals(slices.ContainsFunc(tc.procs, matchPrePushHook), tc.want))
 		})
 	}
+}
+
+const walkHelperEnv = "GATE_TEST_WALK_HELPER"
+
+// The real ancestor walk finds a `git push` above the process that asks. The
+// test binary runs twice more: once under the name git with a push argument
+// (the "hook"), and once as that process's child, which does the asking.
+func TestWalkForPrePushHookFindsARealAncestor(t *testing.T) {
+	t.Parallel()
+	switch os.Getenv(walkHelperEnv) {
+	case "child":
+		if walkForPrePushHook(t.Context()) {
+			return
+		}
+		t.Fatal("no pre-push hook found above this process")
+	case "parent":
+		exe, err := os.Executable()
+		qt.Assert(t, qt.IsNil(err))
+		child := exec.CommandContext(t.Context(), exe, "-test.run=^TestWalkForPrePushHookFindsARealAncestor$") //nolint:gosec // this test binary
+		child.Env = append(os.Environ(), walkHelperEnv+"=child")
+		out, err := child.CombinedOutput()
+		qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
+		return
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("no process tree to read")
+	}
+	exe, err := os.Executable()
+	qt.Assert(t, qt.IsNil(err))
+	link := filepath.Join(t.TempDir(), "git")
+	qt.Assert(t, qt.IsNil(os.Symlink(exe, link)))
+	cmd := exec.CommandContext(t.Context(), link, "-test.run=^TestWalkForPrePushHookFindsARealAncestor$", "push") //nolint:gosec // symlink to this test binary
+	cmd.Env = append(os.Environ(), walkHelperEnv+"=parent")
+	out, err := cmd.CombinedOutput()
+	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
 }
 
 // The escape hatch is the deliberate one, so it wins over the hook that turned
