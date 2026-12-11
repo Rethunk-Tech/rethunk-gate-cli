@@ -286,6 +286,29 @@ func rejectPathFormat(t *testing.T) {
 	setenv(t, "PATH", dir+string(os.PathListSeparator)+getenv(t, "PATH"))
 }
 
+// Both scopes of one directory come from a single git spawn, however often
+// they are asked for.
+func TestLockKeyAsksGitOncePerDirectory(t *testing.T) {
+	t.Parallel()
+	gitPath, err := testEnv(t).LookPath("git")
+	if err != nil {
+		t.Skipf("no git to shim: %v", err)
+	}
+	root := lockTestRepo(t, "true")
+	shim := t.TempDir()
+	calls := filepath.Join(shim, "calls")
+	testutil.WriteScript(t, shim, "git", "#!/bin/sh\necho x >> "+strconvQuote(calls)+"\nexec "+strconvQuote(gitPath)+" \"$@\"\n")
+	setenv(t, "PATH", shim+string(os.PathListSeparator)+getenv(t, "PATH"))
+
+	ctx := testCtx(t)
+	top, common := lockKey(ctx, root, "worktree"), lockKey(ctx, root, "repo")
+	qt.Check(t, qt.Equals(top, lockKey(ctx, root, "worktree")))
+	qt.Check(t, qt.Equals(common, filepath.Join(top, ".git")))
+	made, err := os.ReadFile(calls) //nolint:gosec // a path this test made
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(string(made), "x\n"))
+}
+
 func TestLockKeyWithoutPathFormatStillKeysTheWorktree(t *testing.T) {
 	t.Parallel()
 	rejectPathFormat(t)

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
@@ -31,28 +32,59 @@ var onLockWait = func() {}
 // dir, so every worktree of one repo shares it, or the git worktree root for
 // scope "worktree". Outside git it is dir itself.
 func lockKey(ctx context.Context, dir, scope string) string {
-	flag := "--git-common-dir"
-	if scope == "worktree" {
-		flag = "--show-toplevel"
-	}
-	key := dir
-	if out, ok := gitLockPath(ctx, dir, "--path-format=absolute", flag); ok {
-		key = out
-	} else if out, ok := gitLockPath(ctx, dir, flag); ok {
-		// git older than 2.31 has no --path-format; --git-common-dir
-		// is then relative to dir, not to this process.
-		key = out
-		if !filepath.IsAbs(key) {
-			key = filepath.Join(dir, key)
+	e := env.From(ctx)
+	memo := strings.Join([]string{dir, e.Getenv("PATH"), e.Getenv("GIT_DIR")}, "\x00")
+	cached, _ := lockKeysCache.Load(memo)
+	keys, ok := cached.(lockKeys)
+	if !ok {
+		keys = readLockKeys(ctx, dir)
+		// A cancelled read says nothing about the directory.
+		if ctx.Err() == nil {
+			lockKeysCache.Store(memo, keys)
 		}
 	}
-	if abs, err := filepath.Abs(key); err == nil {
-		key = abs
+	if scope == "worktree" {
+		return keys.top
 	}
-	if resolved, err := filepath.EvalSymlinks(key); err == nil {
-		key = resolved
+	return keys.common
+}
+
+// lockKeys is both scopes' keys for one directory.
+type lockKeys struct{ top, common string }
+
+// lockKeysCache memoises readLockKeys per directory, PATH and GIT_DIR: a
+// listing and a run each ask for both scopes several times.
+var lockKeysCache sync.Map
+
+// readLockKeys asks git for the worktree root and the common git dir of dir
+// in one spawn.
+func readLockKeys(ctx context.Context, dir string) lockKeys {
+	top, common := dir, dir
+	if out, ok := gitLockPath(ctx, dir, "--path-format=absolute", "--show-toplevel", "--git-common-dir"); ok && strings.Count(out, "\n") == 1 {
+		top, common, _ = strings.Cut(out, "\n")
+	} else if out, ok := gitLockPath(ctx, dir, "--git-common-dir"); ok {
+		// git older than 2.31 has no --path-format, and a bare repository
+		// no top; --git-common-dir is then relative to dir, not to this
+		// process.
+		common = out
+		if !filepath.IsAbs(common) {
+			common = filepath.Join(dir, common)
+		}
+		if out, ok := gitLockPath(ctx, dir, "--show-toplevel"); ok {
+			top = out
+		}
 	}
-	return key
+	return lockKeys{top: resolvedPath(top), common: resolvedPath(common)}
+}
+
+func resolvedPath(p string) string {
+	if abs, err := filepath.Abs(strings.TrimRight(p, "\r")); err == nil {
+		p = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		p = resolved
+	}
+	return p
 }
 
 func gitLockPath(ctx context.Context, dir string, args ...string) (string, bool) {
