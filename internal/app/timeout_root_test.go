@@ -81,7 +81,7 @@ func TestRunWarnsWhenAnUnreadableTreeSavesNoRecord(t *testing.T) {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon+"\n[gates.g]\nrun = \"true\"\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.g]\nrun = \"true\"\n")
 	committedRepo(t, root)
 	testutil.Write(t, root, "secret", "x\n")
 	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(root, "secret"), 0)))

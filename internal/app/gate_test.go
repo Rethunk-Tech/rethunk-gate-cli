@@ -78,6 +78,10 @@ func conventionProject(t *testing.T, tool string) (root, bin string) {
 	root = t.TempDir()
 	bin = plantBin(t, root, tool)
 	testutil.Write(t, root, "package.json", `{"name":"app"}`)
+	if tool == "canon" {
+		// The suite's user config leaves the canon convention out.
+		setenv(t, "XDG_CONFIG_HOME", t.TempDir())
+	}
 	if tool == "shellcheck" {
 		testutil.Write(t, root, "build.sh", "#!/bin/sh\ntrue\n")
 	}
@@ -301,7 +305,7 @@ func TestAMultiLineRunKeepsOneTrailerAndOneVerdict(t *testing.T) {
 	setenv(t, "TMPDIR", t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "help:\n\t@true\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon+"\n[gates.test]\nrun = \"\"\"\necho one\necho two\nexit 3\n\"\"\"\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.test]\nrun = \"\"\"\necho one\necho two\nexit 3\n\"\"\"\n")
 
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Code(3)), qt.Commentf("stderr = %q", stderr))
@@ -431,7 +435,7 @@ func TestRunReportsNotFoundAndSignalDistinctly(t *testing.T) {
 
 func TestRunUsageWithNoCommandAndNothingDetectable(t *testing.T) {
 	root := t.TempDir()
-	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	testutil.Write(t, root, ".gate.toml", "")
 	t.Chdir(root)
 	_, stderr, code := runGateTest(t)
 	qt.Assert(t, qt.Equals(code, InvalidUsage))
@@ -507,10 +511,6 @@ func TestRunQuietSuppressesOnlyThePassLine(t *testing.T) {
 	qt.Check(t, qt.StringContains(stderr, "bad"), qt.Commentf("quiet failure stayed silent: %q", stderr))
 }
 
-// detectNoCanon keeps a fixture's gate list exactly what the test named.
-// `canon` on PATH would otherwise add a convention gate in every repository.
-const detectNoCanon = "[detect]\nexclude = [\"canon\"]\n"
-
 // gateProject writes a fixture whose .gate.toml declares the given commands as
 // gates, in declaration order, and returns its root. The manifest is a Makefile
 // with no recognised target, so detection finds the root and contributes
@@ -520,7 +520,6 @@ func gateProject(t *testing.T, commands ...string) string {
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
 	var b strings.Builder
-	b.WriteString(detectNoCanon + "\n")
 	for i, command := range commands {
 		fmt.Fprintf(&b, "[gates.g%d]\nrun = %q\n\n", i, command)
 	}
@@ -853,7 +852,7 @@ func TestGatesStoppedByAFailingGroupAreReportedAsSkipped(t *testing.T) {
 	// build first, per gateOrder, and the config is what puts them in one
 	// group -- without it these two would run concurrently.
 	testutil.Write(t, root, "Makefile", "build:\n\texit 5\n\ntest:\n\ttouch "+filepath.Join(root, "test-ran")+"\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon+"\n[gates.build]\nserial = true\n\n[gates.test]\nserial = true\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.build]\nserial = true\n\n[gates.test]\nserial = true\n")
 
 	_, stderr, code := runGateTest(t, "-C", root)
 
@@ -938,6 +937,9 @@ func TestResolvedPathIsShortenedOnTheVerdictLineOnly(t *testing.T) {
 // listings cannot drift apart.
 func TestJSONListingCarriesWhatListDoes(t *testing.T) {
 	t.Parallel()
+	// The config list and notes are compared whole, so the suite's user config
+	// and its exclusion note stay out.
+	setenv(t, "XDG_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
 	tsc := plantBin(t, root, "tsc")
 	testutil.Write(t, root, "tsconfig.json", "{}")
@@ -1752,7 +1754,7 @@ func timeoutProject(t *testing.T, body string) string {
 	t.Helper()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon+"\n"+body)
+	testutil.Write(t, root, ".gate.toml", ""+body)
 	return root
 }
 
@@ -2181,7 +2183,7 @@ func TestNDJSONReportsEveryGate(t *testing.T) {
 	testutil.Write(t, root, "Makefile", "build:\n\texit 5\n\ntest:\n\ttrue\n")
 	// Serial, so the failing build stops test and leaves a skipped gate to
 	// report -- the outcome with no verdict of its own.
-	testutil.Write(t, root, ".gate.toml", detectNoCanon+"\n[gates.build]\nserial = true\n\n[gates.test]\nserial = true\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.build]\nserial = true\n\n[gates.test]\nserial = true\n")
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
 	// make reports 2 for a failed recipe, whatever the recipe itself exited.
@@ -2220,7 +2222,7 @@ func TestNDJSONKeepsStdoutMachineOnly(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	testutil.Write(t, root, ".gate.toml", "")
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
@@ -2257,7 +2259,7 @@ func TestNDJSONNamesInterruptedCancelledNotFoundAndTimedOut(t *testing.T) {
 	// fail-fast stops the slow gate; the failing one reports its own status.
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon+"\n[gates.bad]\nrun = \"sleep 0.5; exit 1\"\n\n[gates.slow]\nrun = \"sleep 30\"\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.bad]\nrun = \"sleep 0.5; exit 1\"\n\n[gates.slow]\nrun = \"sleep 30\"\n")
 	stdout, stderr, _ := runGateTest(t, "-C", root, "--ndjson", "--fail-fast")
 	got := ndjson(stdout)
 	qt.Assert(t, qt.Equals(len(got), 2), qt.Commentf("stdout = %q stderr = %q", stdout, stderr))
@@ -2268,7 +2270,7 @@ func TestNDJSONNamesInterruptedCancelledNotFoundAndTimedOut(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "started")
 	solo := t.TempDir()
 	testutil.Write(t, solo, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, solo, ".gate.toml", detectNoCanon+"\n[gates.g]\nrun = \"touch "+marker+"; sleep 30\"\n")
+	testutil.Write(t, solo, ".gate.toml", "[gates.g]\nrun = \"touch "+marker+"; sleep 30\"\n")
 	ctx, cancel := context.WithCancel(testCtx(t))
 	var out, errBuf bytes.Buffer
 	done := make(chan Code, 1)
@@ -2525,7 +2527,7 @@ func TestAllowedTimeoutStillPrintsRemedyAndStaysGreen(t *testing.T) {
 
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon+"[gates.a]\nrun = \"sleep 10\"\nallow-failure = true\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.a]\nrun = \"sleep 10\"\nallow-failure = true\n")
 
 	_, stderr, code := runGateTest(t, "-C", root, "--timeout", "50ms")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("an allowed timeout failed the run: %q", stderr))
@@ -3034,7 +3036,7 @@ func TestAllowedFailureNDJSONKeepsTheWordAndMarksIt(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon+"\n[gates.docs]\nrun = \"exit 3\"\nallow-failure = true\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.docs]\nrun = \"exit 3\"\nallow-failure = true\n")
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("an allowed failure failed the run: %q", stderr))
@@ -3199,7 +3201,7 @@ func TestProfileLeavesTheNDJSONStreamAlone(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	testutil.Write(t, root, ".gate.toml", "")
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson", "--profile")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
@@ -3274,7 +3276,7 @@ func TestNDJSONCarriesTheCacheLabel(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "test:\n\tprintf 'Cached:    3 cached, 3 total\\n'\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	testutil.Write(t, root, ".gate.toml", "")
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
@@ -3292,7 +3294,7 @@ func TestNDJSONCarriesConfiguredDirAndTimeout(t *testing.T) {
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Join(root, "sub"), 0o750)))
 	testutil.Write(t, root, ".gate.toml",
-		detectNoCanon+"\n[gates.docs]\nrun = \"true\"\ndir = \"sub\"\ntimeout = \"5m\"\n\n"+
+		"[gates.docs]\nrun = \"true\"\ndir = \"sub\"\ntimeout = \"5m\"\n\n"+
 			"[gates.other]\nrun = \"echo other\"\n\n"+
 			"[gates.unbounded]\nrun = \"echo unbounded\"\ntimeout = \"0\"\n")
 

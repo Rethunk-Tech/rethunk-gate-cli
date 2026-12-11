@@ -127,7 +127,7 @@ func TestExcludedNestedPackageSkipDoesNotMakeThePassPartial(t *testing.T) {
 
 	// Without the exclusion the module is gated, and govulncheck's absence
 	// leaves the vuln role unjudged: that pass is partial.
-	testutil.Write(t, root, ".gate.toml", detectNoCanon+"[gates.keep]\nrun = \"true\"\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.keep]\nrun = \"true\"\n")
 	stdout, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.StringContains(stdout, "partial pass, vuln skipped for a missing tool"))

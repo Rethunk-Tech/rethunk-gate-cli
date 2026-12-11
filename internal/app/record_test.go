@@ -99,6 +99,15 @@ func runSuite(m *testing.M) int {
 			panic(err)
 		}
 	}
+	// `canon` on PATH would add a convention gate to every fixture, so a run
+	// here would do more than one in CI and depend on a host tool.
+	userConfig := filepath.Join(dir, "config", "gate", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(userConfig), 0o700); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(userConfig, []byte("[detect]\nexclude = [\"canon\"]\n"), 0o600); err != nil {
+		panic(err)
+	}
 	for _, k := range []string{"CI", "GITHUB_ACTIONS", stored.StateDirEnv, partialFileVar} {
 		if err := os.Unsetenv(k); err != nil {
 			panic(err)
@@ -162,7 +171,7 @@ func TestRunWritesARecordForTheHeadItTested(t *testing.T) {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\texit 3\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	testutil.Write(t, root, ".gate.toml", "")
 	head := committedRepo(t, root)
 
 	stdout, _, code := runGateTest(t, "-C", root)
@@ -476,7 +485,7 @@ func TestPartialPassKeepsAFreshFullPassRecord(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	testutil.Write(t, root, ".gate.toml", "")
 	committedRepo(t, root)
 
 	_, _, code := runGateTest(t, "-C", root)
@@ -509,7 +518,7 @@ func TestCarryRecordSkipsTheWriteWhenANewerRunSaved(t *testing.T) {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	testutil.Write(t, root, ".gate.toml", "")
 	committedRepo(t, root)
 	_, _, code := runGateTest(t, "-C", root, "run", "build")
 	qt.Assert(t, qt.Equals(code, Success))
@@ -533,7 +542,7 @@ func TestNamedPassesMergeAndCarryToACommit(t *testing.T) {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	testutil.Write(t, root, ".gate.toml", "")
 	committedRepo(t, root)
 	testutil.Write(t, root, "new.txt", "x")
 
@@ -839,7 +848,7 @@ func TestFailedRerunsOnlyLastFailures(t *testing.T) {
 			setenv(t, "XDG_STATE_HOME", t.TempDir())
 			root := t.TempDir()
 			testutil.Write(t, root, "Makefile", tc.makefile)
-			testutil.Write(t, root, ".gate.toml", detectNoCanon)
+			testutil.Write(t, root, ".gate.toml", "")
 			committedRepo(t, root)
 			if tc.setup != nil {
 				tc.setup(t, root)
@@ -1108,7 +1117,7 @@ func TestFailedNamesGatesTheSelectionDropped(t *testing.T) {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	testutil.Write(t, root, ".gate.toml", "")
 	committedRepo(t, root)
 	_, _, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success))
@@ -1260,7 +1269,7 @@ func TestRecordCommandDoesNotRewriteTheRecord(t *testing.T) {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon)
+	testutil.Write(t, root, ".gate.toml", "")
 	committedRepo(t, root)
 	_, _, code := runGateTest(t, "-C", root, "run", "build")
 	qt.Assert(t, qt.Equals(code, Success))

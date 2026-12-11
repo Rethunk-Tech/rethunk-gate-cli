@@ -49,7 +49,7 @@ func TestUserStopRecordsInterruptedNotCancelled(t *testing.T) {
 	started := filepath.Join(root, "slow-started")
 	failed := filepath.Join(root, "fast-failed")
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", detectNoCanon+"[gates.fast]\nrun = 'while [ ! -f "+started+" ]; do sleep 0.01; done; touch "+failed+"; exit 7'\n\n"+
+	testutil.Write(t, root, ".gate.toml", "[gates.fast]\nrun = 'while [ ! -f "+started+" ]; do sleep 0.01; done; touch "+failed+"; exit 7'\n\n"+
 		"[gates.slow]\nrun = 'trap \"sleep 0.15; exit 0\" INT; touch "+started+"; while :; do sleep 0.01; done'\n")
 	committedRepo(t, root)
 
