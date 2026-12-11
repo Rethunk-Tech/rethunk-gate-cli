@@ -242,6 +242,14 @@ func TestTurboGatesRunTheResolvedBinary(t *testing.T) {
 	qt.Check(t, qt.Equals(test.Argv[0], turbo),
 		qt.Commentf("a bare name is not on PATH and would exit 127"))
 	qt.Check(t, qt.StringContains(test.Source, "turbo.json"))
+
+	// turbo reads comments and trailing commas, under either file name.
+	jsonc := t.TempDir()
+	testutil.Write(t, jsonc, "turbo.jsonc", "{\n  // why \"lint\" exists\n  \"tasks\": {\"lint\": {\"env\": [\"A//B\",],}, /* later */ },\n}\n")
+	testutil.Write(t, jsonc, "package.json", `{"scripts":{"lint":"biome check ."}}`)
+	testutil.Write(t, jsonc, "bun.lock", "")
+	turbo = testutil.WriteExecutable(t, jsonc, "node_modules/.bin/turbo")
+	qt.Check(t, qt.Equals(gateNamed(t, detect(t, jsonc), "lint").Argv[0], turbo))
 }
 
 // With no turbo to run, delegating to it would hand every role to a command

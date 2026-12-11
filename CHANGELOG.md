@@ -42,6 +42,7 @@ Notable changes to `gate`. The format follows
 - The status hash covers a changed file's executable bit and a `.env` symlinked from above its directory; a record carry never overwrites one a newer run saved; a tree's ID is computed without writing to the repository's object store.
 - Detection bounds the size of project files it reads, skips vendored scripts, survives unreadable directories, runs yarn scripts as `yarn run`, treats `npm-shrinkwrap.json` as npm, roots .NET at its solution, judges `hashFiles` guards against the files CI checks out, and credits turbo and `-race` CI coverage only for workspace packages and the `go test` command itself.
 - A .NET project whose root holds only an `*.fsproj` is found from its subdirectories.
+- A `turbo.json` with comments or trailing commas still delegates to turbo, and `turbo.jsonc` is read where there is no `turbo.json`.
 
 ## [0.11.0] - 2026-12-05
 

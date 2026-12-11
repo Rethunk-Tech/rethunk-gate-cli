@@ -283,7 +283,7 @@ file a test opened) than it saves.
 ### What it looks at, in order
 
 1. **Makefile** targets
-2. **turbo.json** tasks (inside a workspace member, only that package's tasks)
+2. **turbo.json** (or `turbo.jsonc`; comments and trailing commas allowed) tasks (inside a workspace member, only that package's tasks)
 3. **package.json** scripts
 4. **Conventions** for remaining roles: `go build` (dropped when `go test`
    compiles every package: each has tests or is a dependency of a tested one,

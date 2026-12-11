@@ -57,7 +57,7 @@ func ciScriptGates(proj *Project) {
 	}
 	ws := proj.workspaceOrRoot()
 	b := &ciGateBuilder{proj: proj, pkg: pkg, runner: packageRunner(ws), blocked: map[string]string{}}
-	if Exists(filepath.Join(ws, "turbo.json")) {
+	if _, ok := turboFile(ws); ok {
 		b.turbo = resolve(ws, proj, "turbo")
 	}
 

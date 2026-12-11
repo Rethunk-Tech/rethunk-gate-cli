@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -1170,9 +1171,63 @@ type turboTask struct {
 	DependsOn []string `json:"dependsOn"`
 }
 
-// readTurboTasks reads turbo.json's tasks, under either spelling turbo has used.
+// turboNames are the files turbo reads its tasks from, in its own order.
+var turboNames = []string{"turbo.json", "turbo.jsonc"}
+
+// turboFile is the turbo config in dir.
+func turboFile(dir string) (string, bool) {
+	for _, name := range turboNames {
+		if file := filepath.Join(dir, name); Exists(file) {
+			return file, true
+		}
+	}
+	return "", false
+}
+
+// stripJSONC drops the comments and trailing commas turbo accepts in either
+// file and encoding/json refuses, leaving string contents alone.
+func stripJSONC(data []byte) []byte {
+	out := make([]byte, 0, len(data))
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		switch {
+		case c == '"':
+			start := i
+			for i++; i < len(data) && data[i] != '"'; i++ {
+				if data[i] == '\\' {
+					i++
+				}
+			}
+			out = append(out, data[start:min(i+1, len(data))]...)
+		case c == '/' && i+1 < len(data) && data[i+1] == '/':
+			for i+1 < len(data) && data[i+1] != '\n' {
+				i++
+			}
+		case c == '/' && i+1 < len(data) && data[i+1] == '*':
+			end := bytes.Index(data[i+2:], []byte("*/"))
+			if end < 0 {
+				return out
+			}
+			i += end + 3
+		case c == '}' || c == ']':
+			if trimmed := bytes.TrimRight(out, " \t\r\n"); bytes.HasSuffix(trimmed, []byte(",")) {
+				out = trimmed[:len(trimmed)-1]
+			}
+			out = append(out, c)
+		default:
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// readTurboTasks reads turbo's tasks, under either spelling turbo has used.
 func readTurboTasks(dir string) (map[string]turboTask, bool) {
-	data, err := readSmall(filepath.Join(dir, "turbo.json"))
+	file, ok := turboFile(dir)
+	if !ok {
+		return nil, false
+	}
+	data, err := readSmall(file)
 	if err != nil {
 		return nil, false
 	}
@@ -1180,7 +1235,7 @@ func readTurboTasks(dir string) (map[string]turboTask, bool) {
 		Tasks    map[string]turboTask `json:"tasks"`
 		Pipeline map[string]turboTask `json:"pipeline"`
 	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	if err := json.Unmarshal(stripJSONC(data), &cfg); err != nil {
 		return nil, false
 	}
 	if cfg.Tasks == nil {

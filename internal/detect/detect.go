@@ -447,7 +447,7 @@ func IsBunWorkspace(dir string) bool {
 	return slices.ContainsFunc(NodeLockfiles(dir), func(l NodeLock) bool { return l.Manager == "bun" })
 }
 
-var workspaceNames = slices.Concat([]string{"turbo.json"}, nodeLockNames())
+var workspaceNames = slices.Concat(turboNames, nodeLockNames())
 
 func nodeLockNames() []string {
 	var names []string
