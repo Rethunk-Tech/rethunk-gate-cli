@@ -50,14 +50,24 @@ func TestLogAndPipeFaultsAreReported(t *testing.T) {
 		qt.Check(t, qt.ErrorMatches(res.fatalErr, ".*may be incomplete.*"), qt.Commentf(name))
 	}
 
-	f := &faultyLog{}
-	wrapLog = func(file *os.File) io.WriteCloser { f.File = file; return f }
-	makePipe = func() (*os.File, *os.File, error) { return nil, nil, errors.New("no fds") }
-	log := tempLog(t)
-	res := runOne(testCtx(t), spec(), options{logPath: log})
-	qt.Check(t, qt.ErrorMatches(res.fatalErr, ".*cannot make a pipe.*"))
-	qt.Check(t, qt.IsTrue(f.closed))
-	b, err := os.ReadFile(log) //nolint:gosec // test-created temp path
-	qt.Assert(t, qt.IsNil(err))
-	qt.Check(t, qt.StringContains(string(b), trailerPrefix))
+	for name, f := range map[string]*faultyLog{
+		"clean":   {},
+		"trailer": {failTrailer: true},
+		"close":   {failClose: true},
+	} {
+		wrapLog = func(file *os.File) io.WriteCloser { f.File = file; return f }
+		makePipe = func() (*os.File, *os.File, error) { return nil, nil, errors.New("no fds") }
+		log := tempLog(t)
+		res := runOne(testCtx(t), spec(), options{logPath: log})
+		qt.Check(t, qt.ErrorMatches(res.fatalErr, ".*cannot make a pipe.*"), qt.Commentf(name))
+		if name != "clean" {
+			qt.Check(t, qt.ErrorMatches(res.fatalErr, ".*cannot make a pipe.*may be incomplete.*"), qt.Commentf(name))
+		}
+		qt.Check(t, qt.IsTrue(f.closed), qt.Commentf(name))
+		b, err := os.ReadFile(log) //nolint:gosec // test-created temp path
+		qt.Assert(t, qt.IsNil(err))
+		if !f.failTrailer {
+			qt.Check(t, qt.StringContains(string(b), trailerPrefix), qt.Commentf(name))
+		}
+	}
 }
