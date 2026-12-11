@@ -72,11 +72,7 @@ func activeRootsValue(e env.Env, dirs ...string) string {
 		if dir == "" {
 			continue
 		}
-		abs, err := filepath.Abs(dir)
-		if err != nil {
-			abs = dir
-		}
-		roots = detect.AppendUnique(roots, abs)
+		roots = detect.AppendUnique(roots, absPath(dir))
 	}
 	return strings.Join(roots, "\n")
 }

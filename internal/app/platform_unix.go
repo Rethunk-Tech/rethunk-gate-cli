@@ -71,15 +71,6 @@ func childTempDir(e env.Env) string {
 	return "/var/tmp"
 }
 
-// absPath makes a base absolute: children run in the project directory, so a
-// relative one handed to them would name a different place.
-func absPath(p string) string {
-	if abs, err := filepath.Abs(p); err == nil {
-		return abs
-	}
-	return p
-}
-
 // pidAlive reports whether pid names a process that still exists. EPERM means
 // it exists and belongs to someone else, which is still alive.
 func pidAlive(pid int) bool {

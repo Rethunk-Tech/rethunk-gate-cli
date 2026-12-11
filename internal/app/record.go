@@ -717,9 +717,7 @@ func gateBinaries(e env.Env, gates []gateSpec) map[string]string {
 		if err != nil {
 			continue
 		}
-		if resolved, err := filepath.EvalSymlinks(path); err == nil {
-			path = resolved
-		}
+		path = stored.Canonical(path)
 		if info, err := os.Stat(path); err == nil {
 			out[g.argv[0]] = fmt.Sprintf("%s %d %d", path, info.Size(), info.ModTime().UnixNano())
 		}
