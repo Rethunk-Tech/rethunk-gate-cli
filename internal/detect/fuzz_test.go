@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,6 +33,9 @@ func TestFuzzGatesNamesEachTargetAndSkipsModulesWithout(t *testing.T) {
 // The script hands each "dir:Target" through awk, tr and xargs, none of which
 // may re-parse a quote or backslash in the directory name.
 func TestFuzzScriptReachesAPackageDirWithAQuoteAndBackslash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a backslash is a path separator on windows, so no directory name can hold one")
+	}
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module m\n\ngo 1.22\n")
 	testutil.Write(t, root, `we'ird\dir/f_test.go`, "package weird\n\nimport \"testing\"\n\nfunc FuzzX(f *testing.F) { f.Fuzz(func(t *testing.T, b []byte) {}) }\n")
