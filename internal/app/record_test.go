@@ -129,9 +129,9 @@ func packageScratch(e env.Env, pattern string) (string, error) {
 
 // committedRepo is a repository at root with every file committed, under a
 // git config that cannot reach the developer's own.
-func committedRepo(t *testing.T, root string) string {
+func committedRepo(t *testing.T, root string) {
 	t.Helper()
-	return testutil.CommitAll(t, root)
+	testutil.CommitAll(t, root)
 }
 
 func readRecord(t *testing.T, root string) record {
@@ -171,7 +171,8 @@ func TestRunWritesARecordForTheHeadItTested(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	root := project(t, "build:\n\ttrue\n\ntest:\n\texit 3\n", "", false)
-	head := committedRepo(t, root)
+	committedRepo(t, root)
+	head := testutil.Git(t, root, "rev-parse", "HEAD")
 
 	stdout, _, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Code(2)))
@@ -406,7 +407,8 @@ func TestRecordReportsAFreshPass(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
-	head := committedRepo(t, root)
+	committedRepo(t, root)
+	head := testutil.Git(t, root, "rev-parse", "HEAD")
 
 	_, _, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success))

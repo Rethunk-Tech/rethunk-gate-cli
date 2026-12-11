@@ -166,11 +166,10 @@ func Git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// CommitAll makes dir a repository with every file committed and returns HEAD.
-func CommitAll(t *testing.T, dir string) string {
+// CommitAll makes dir a repository with every file committed.
+func CommitAll(t *testing.T, dir string) {
 	t.Helper()
 	Git(t, dir, "init", "--quiet")
 	Git(t, dir, "add", ".")
 	Git(t, dir, "commit", "--quiet", "-m", "first")
-	return Git(t, dir, "rev-parse", "HEAD")
 }
