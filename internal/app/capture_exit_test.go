@@ -23,8 +23,10 @@ func TestLineTrackerBoundsAPartialLineAcrossWrites(t *testing.T) {
 	}
 	qt.Check(t, qt.Equals(tr.partial.Len(), maxTrackedLine))
 	_, _ = tr.Write([]byte("\nnext\n"))
-	qt.Check(t, qt.Equals(len(tr.tail[0]), maxTrackedLine))
-	qt.Check(t, qt.Equals(tr.tail[1], "next"))
+	qt.Check(t, qt.Equals(len(tr.tail()[0]), maxTrackedLine))
+	qt.Check(t, qt.Equals(tr.tail()[1], "next"))
+	_, _ = tr.Write([]byte("last\n"))
+	qt.Check(t, qt.DeepEquals(tr.tail(), []string{"next", "last"}), qt.Commentf("oldest first once the tail is full"))
 }
 
 // Statuses that collide with gate's own codes are still just the command's.

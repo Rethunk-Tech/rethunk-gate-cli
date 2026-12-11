@@ -106,7 +106,7 @@ func (s *resultStream) emit(res gateResult) {
 	}
 	rec := toResult(res)
 	if rec.Status != "ok" && rec.Status != "skipped" && res.tracker != nil {
-		rec.Summary = res.tracker.tail
+		rec.Summary = res.tracker.tail()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

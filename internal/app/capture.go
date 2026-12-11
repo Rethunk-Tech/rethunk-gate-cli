@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"strings"
 )
 
 // maxTrackedLine bounds how much of a single line the tracker keeps in
@@ -23,8 +22,11 @@ type lineTracker struct {
 
 	partial bytes.Buffer
 
-	// tail holds the last tailN lines seen, oldest first.
-	tail []string
+	// ring holds the last tailN lines seen in reused buffers, so a line on
+	// its way past costs a copy and no allocation; next is the oldest one
+	// once the ring is full.
+	ring [][]byte
+	next int
 
 	// saw records that the command wrote something, which an empty tail does
 	// not: with --tail 0 the tracker keeps nothing, and "no output" would be
@@ -69,13 +71,28 @@ func (t *lineTracker) appendPartial(p []byte) {
 }
 
 func (t *lineTracker) finishLine() {
-	line := strings.TrimRight(t.partial.String(), "\r")
-	t.partial.Reset()
-
-	t.tail = append(t.tail, line)
-	if len(t.tail) > t.tailN {
-		t.tail = t.tail[len(t.tail)-t.tailN:]
+	line := bytes.TrimRight(t.partial.Bytes(), "\r")
+	switch {
+	case t.tailN <= 0:
+	case len(t.ring) < t.tailN:
+		t.ring = append(t.ring, bytes.Clone(line))
+	default:
+		t.ring[t.next] = append(t.ring[t.next][:0], line...)
+		t.next = (t.next + 1) % len(t.ring)
 	}
+	t.partial.Reset()
+}
+
+// tail is the last tailN lines seen, oldest first.
+func (t *lineTracker) tail() []string {
+	if len(t.ring) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(t.ring))
+	for i := range t.ring {
+		out = append(out, string(t.ring[(t.next+i)%len(t.ring)]))
+	}
+	return out
 }
 
 // pending reports whether the stream ended mid-line. Callers appending to the

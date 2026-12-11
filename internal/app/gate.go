@@ -1788,7 +1788,7 @@ func writeFailureRegion(w io.Writer, tracker *lineTracker) {
 	if tracker == nil {
 		return
 	}
-	tail := tracker.tail
+	tail := tracker.tail()
 	if len(tail) == 0 {
 		// "no output" and "none kept" are different facts, and only one of
 		// them is true under --tail 0. The log is complete either way, so

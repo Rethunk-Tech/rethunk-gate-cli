@@ -135,10 +135,23 @@ func (s *cacheScanner) appendPartial(p []byte) {
 }
 
 func (s *cacheScanner) finishLine() {
-	line := s.partial.String()
+	line := bytes.TrimSpace(s.partial.Bytes())
+	// Every pattern is anchored on one of these literals, so any other line
+	// is counted without a string or a regexp.
+	marker := false
+	for _, prefix := range cacheMarkerPrefixes {
+		marker = marker || bytes.HasPrefix(line, prefix)
+	}
+	switch {
+	case marker:
+		s.observe(string(line))
+	case len(line) > 0:
+		s.nonBlankLines++
+	}
 	s.partial.Reset()
-	s.observe(strings.TrimSpace(strings.TrimRight(line, "\r")))
 }
+
+var cacheMarkerPrefixes = [][]byte{[]byte("Cached:"), []byte("ok"), []byte("FAIL"), []byte("make: ")}
 
 // close finalises a stream that ended mid-line, the same reason
 // lineTracker.close exists.
