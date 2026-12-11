@@ -21,6 +21,10 @@ import (
 // SIGKILL.
 func TestATimedOutGateRunsItsInterruptHandler(t *testing.T) {
 	t.Parallel()
+	// The handler forks, and a loaded host can hold that past a short grace:
+	// the SIGKILL then lands first and the test reads it as no handler. Gate
+	// returns as soon as the group is gone, so a long grace costs nothing.
+	setStopGrace(t, time.Minute)
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "handled")
 	trapped := filepath.Join(dir, "trapped")
