@@ -600,6 +600,15 @@ func TestRecordSaysFailedAfterAFailedRun(t *testing.T) {
 	qt.Check(t, qt.StringContains(stdout, state.Head))
 	qt.Check(t, qt.StringContains(stdout, state.Status))
 
+	// A failing row carries its log path, and named gates get a reuse row.
+	qt.Check(t, qt.StringContains(stdout, ".log"), qt.Commentf("stdout = %q", stdout))
+	stdout, _, _ = runGateTest(t, "-C", root, "record", "test")
+	qt.Check(t, qt.StringContains(stdout, "reuse    no: "), qt.Commentf("stdout = %q", stdout))
+	stdout, stderr, code = runGateTest(t, "-C", root, "record", "nosuch")
+	qt.Check(t, qt.Equals(code, InvalidUsage))
+	qt.Check(t, qt.Equals(stdout, ""))
+	qt.Check(t, qt.StringContains(stderr, "nosuch"))
+
 	js, stderr, code := runGateTest(t, "-C", root, "--json", "record")
 	qt.Check(t, qt.Equals(code, Code(2)))
 	qt.Check(t, qt.StringContains(stderr, "failed"))

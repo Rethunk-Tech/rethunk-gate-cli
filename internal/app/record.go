@@ -48,9 +48,10 @@ dirty) for the tree just read. That line stays on stderr.
 It also prints reuse: whether a run of the named gates here (all of them
 when none are named) would answer from that stored pass instead of
 running, decided by the same check a bare run's skip takes. reusable is
-false with the reason why not: missing, stale, partial, failed, expired,
-not a bare run, gates, fingerprint, dirty, unrecorded, or no gates
-detected.
+false with the reason why not: missing, unreadable, stale, partial, failed,
+expired, not a bare run, forced, gates, fingerprint, dirty, no gates, no
+project, or detection. In text mode, naming gates prints that verdict as a
+reuse row, and a name that is not a gate here exits 129.
 
 It never runs a gate. The only write is a stored pass borrowed from
 another worktree, and only a run adopts one: a read carries it in memory
@@ -182,7 +183,19 @@ func writeRecordText(w io.Writer, rec record) error {
 		if name == "" {
 			name = g.Display
 		}
-		if err := write("%-9s%s\n", name, g.Status); err != nil {
+		row := g.Status
+		if g.Status != "ok" {
+			if g.Reason != "" {
+				row += "  " + g.Reason
+			}
+			if g.Ms != nil {
+				row += "  " + (time.Duration(*g.Ms) * time.Millisecond).String()
+			}
+			if g.Log != "" {
+				row += "  " + g.Log
+			}
+		}
+		if err := write("%-9s%s\n", name, row); err != nil {
 			return err
 		}
 	}
@@ -310,6 +323,23 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 	full.detected, full.detectedCfg, full.hasDetected = st.detected, st.detectedCfg, st.hasDetected
 	_, why := coveringPass(ctx, full, dir, project.Root, opts, roles)
 	return why == "", why
+}
+
+// namedReuseRow is the text form's reuse row for the named gates, empty when
+// none are named. ok is false for a name that is not a gate here, which
+// recordReuseFor reports as "no gates" after detection said so on stderr.
+func namedReuseRow(ctx context.Context, run *runState, dir string, roles []string, tree *stored.State, stderr io.Writer) (row string, ok bool) {
+	if len(roles) == 0 {
+		return "", true
+	}
+	reusable, why := recordReuseFor(ctx, run, dir, roles, tree, stderr)
+	switch {
+	case reusable:
+		return "yes", true
+	case why == "no gates":
+		return "", false
+	}
+	return "no: " + why, true
 }
 
 // coveringPass is the stored pass a run of the named roles answers from: one
@@ -445,9 +475,19 @@ func runRecord(ctx context.Context, run *runState, dir string, roles []string, a
 			fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
 			return Fatal
 		}
-	} else if err := writeRecordText(stdout, rec); err != nil {
-		fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
-		return Fatal
+	} else {
+		row, ok := namedReuseRow(ctx, run, dir, roles, &state, stderr)
+		if !ok {
+			return InvalidUsage
+		}
+		err := writeRecordText(stdout, rec)
+		if err == nil && row != "" {
+			_, err = fmt.Fprintf(stdout, "%-9s%s\n", "reuse", row)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
+			return Fatal
+		}
 	}
 	switch reason {
 	case "stale":

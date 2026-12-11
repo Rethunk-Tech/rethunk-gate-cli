@@ -988,7 +988,7 @@ the run failed; failed even if partial; else partial. Missing `--json` is
 would a run of the gates named here (every gate a bare run would judge when
 none are named) answer from the stored pass instead of running?
 `{"reusable": true, "reason": null}`, or `reusable` false with the one check
-that refused: `missing`, `stale`, `partial`, `failed`, `expired` (older than
+that refused: `missing`, `unreadable`, `stale`, `partial`, `failed`, `forced`, `no project`, `expired` (older than
 10 minutes), `gates` (a different gate set), `fingerprint` (toolchain, env,
 `.env*` or a limit differs), `dirty`, `no gates`, `detection`, or
 `not a bare run` for a flag that changes what runs. A named set is answered
@@ -1012,6 +1012,8 @@ started  2026-09-23T10:00:00.123456789-07:00
 finished 2026-09-23T10:00:04.5-07:00
 test     ok
 ```
+
+A gate that did not pass adds its reason, duration and log path to its row. `gate record GATE...` adds one `reuse` row (`yes`, or `no: <reason>`) for those gates, and a name that is not a gate here exits 129.
 
 Missing/stale/partial/failed on stderr. [`--failed`](#--failed) reads this file.
 
