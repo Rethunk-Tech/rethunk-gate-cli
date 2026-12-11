@@ -97,7 +97,7 @@ func TestWorktreeScopeKeepsWorktreesApart(t *testing.T) {
 	testutil.Write(t, root, ".gate.toml", "[lock]\nscope = \"worktree\"\n\n[gates.g0]\nrun = \"true\"\n")
 	committedRepo(t, root)
 	other := filepath.Join(t.TempDir(), "wt")
-	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
+	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
 	release, ok := acquireWorkspaceLock(testCtx(t), root, "worktree", &bytes.Buffer{})
 	qt.Assert(t, qt.IsTrue(ok))
 	defer release()
@@ -115,7 +115,7 @@ func TestFullRunsInTwoWorktreesTakeTurns(t *testing.T) {
 	release := filepath.Join(t.TempDir(), "release")
 	root := lockTestRepo(t, "echo start >> "+events+"; while [ ! -f "+release+" ]; do sleep 0.01; done; echo end >> "+events)
 	other := filepath.Join(t.TempDir(), "other")
-	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
+	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
 	blocked := make(chan struct{})
 	prev := onLockWait
 	onLockWait = func() { close(blocked) }
@@ -172,7 +172,7 @@ func TestWrappedCommandTakesTheConfiguredRepoLock(t *testing.T) {
 	testutil.Write(t, root, ".gate.toml", "[lock]\nscope = \"repo\"\n")
 	committedRepo(t, root)
 	other := filepath.Join(t.TempDir(), "wt")
-	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
+	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
 	release, ok := acquireWorkspaceLock(testCtx(t), root, "repo", &bytes.Buffer{})
 	qt.Assert(t, qt.IsTrue(ok))
 
@@ -259,7 +259,7 @@ func TestActiveRootsExemptsTheParentsRepoLockFromAnotherWorktree(t *testing.T) {
 	t.Parallel()
 	root := lockTestRepo(t, "true")
 	other := filepath.Join(t.TempDir(), "other")
-	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
+	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
 	release, ok := acquireWorkspaceLock(testCtx(t), root, "repo", &bytes.Buffer{})
 	qt.Assert(t, qt.IsTrue(ok))
 	defer release()
@@ -400,7 +400,7 @@ func TestRepoScopeSerialisesTwoWorktrees(t *testing.T) {
 	t.Parallel()
 	root := lockTestRepo(t, "true")
 	other := filepath.Join(t.TempDir(), "other")
-	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
+	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
 	for _, scope := range []string{"", "repo"} {
 		release, ok := acquireWorkspaceLock(testCtx(t), root, scope, &bytes.Buffer{})
 		qt.Assert(t, qt.IsTrue(ok))

@@ -1,13 +1,13 @@
 package app
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/go-quicktest/qt"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
 // Not parallel: it swaps the package's cgroup and systemd seams.
@@ -49,11 +49,7 @@ func TestCgroupUsedReadsTheTightestLevel(t *testing.T) {
 	origProc, origFS := procSelfCgroup, cgroupFS
 	t.Cleanup(func() { procSelfCgroup, cgroupFS = origProc, origFS })
 	fs := t.TempDir()
-	write := func(rel, body string) {
-		p := filepath.Join(fs, rel)
-		qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Dir(p), 0o750)))
-		qt.Assert(t, qt.IsNil(os.WriteFile(p, []byte(body), 0o600)))
-	}
+	write := func(rel, body string) { testutil.Write(t, fs, rel, body) }
 	write("user.slice/memory.max", "17179869184\n")
 	write("user.slice/memory.current", "5\n")
 	write("user.slice/app.scope/memory.max", "8589934592\n")

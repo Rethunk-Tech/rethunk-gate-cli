@@ -33,8 +33,8 @@ func foreignClone(t *testing.T, origin string) string {
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
 	testutil.Write(t, root, "package.json", `{"name":"x"}`)
 	testutil.Write(t, root, "package-lock.json", "{}")
-	gitIn(t, root, "init", "-q")
-	gitIn(t, root, "remote", "add", "origin", origin)
+	testutil.Git(t, root, "init", "-q")
+	testutil.Git(t, root, "remote", "add", "origin", origin)
 	return root
 }
 

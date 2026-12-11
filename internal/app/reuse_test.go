@@ -14,18 +14,12 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
-// gitIn runs git in dir under a config that cannot reach the developer's own.
-func gitIn(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	return testutil.Git(t, dir, args...)
-}
-
 // reuseRepo is unchangedSkipRepo plus a second worktree of it at the same HEAD.
 func reuseRepo(t *testing.T) (root, other, marker string) {
 	t.Helper()
 	root, marker = unchangedSkipRepo(t)
 	other = filepath.Join(t.TempDir(), "other")
-	gitIn(t, root, "worktree", "add", "--quiet", "--detach", other)
+	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
 	return root, other, marker
 }
 
@@ -34,11 +28,11 @@ func reuseRepo(t *testing.T) (root, other, marker string) {
 func TestCleanPassIsReusedAcrossWorktrees(t *testing.T) {
 	t.Parallel()
 	root, other, marker := reuseRepo(t)
-	head := gitIn(t, root, "rev-parse", "HEAD")
+	head := testutil.Git(t, root, "rev-parse", "HEAD")
 	_, stderr, code := runGateTest(t, "-C", other)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	from := stored.Canonical(other)
-	gitIn(t, root, "worktree", "remove", "--force", other)
+	testutil.Git(t, root, "worktree", "remove", "--force", other)
 
 	stdout, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
@@ -67,7 +61,7 @@ func TestPassFromAnotherWorktreeIsNotReused(t *testing.T) {
 			qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(root, "new.txt"), []byte("x"), 0o600)))
 		}},
 		{name: "another head", before: func(t *testing.T, _, root string) {
-			gitIn(t, root, "commit", "--quiet", "--allow-empty", "-m", "second")
+			testutil.Git(t, root, "commit", "--quiet", "--allow-empty", "-m", "second")
 		}},
 		{name: "build env differs", before: func(t *testing.T, _, _ string) {
 			setenv(t, "GOFLAGS", "-tags=other")
@@ -121,8 +115,8 @@ func TestWorktreePassIsReusedByMainAfterAFastForward(t *testing.T) {
 	t.Parallel()
 	root, marker := unchangedSkipRepo(t)
 	testutil.Write(t, root, ".gitignore", "node_modules/\n")
-	gitIn(t, root, "add", ".gitignore")
-	gitIn(t, root, "commit", "--quiet", "-m", "ignore installs")
+	testutil.Git(t, root, "add", ".gitignore")
+	testutil.Git(t, root, "commit", "--quiet", "-m", "ignore installs")
 	testutil.Write(t, root, "node_modules/pkg/index.js", "main\n")
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
@@ -135,16 +129,16 @@ func TestWorktreePassIsReusedByMainAfterAFastForward(t *testing.T) {
 	}
 
 	other := filepath.Join(t.TempDir(), "other")
-	gitIn(t, root, "worktree", "add", "--quiet", "-b", "feature", other)
+	testutil.Git(t, root, "worktree", "add", "--quiet", "-b", "feature", other)
 	testutil.Write(t, other, "node_modules/pkg/index.js", "worktree\n")
 	testutil.Write(t, other, "feature.txt", "x\n")
-	gitIn(t, other, "add", "feature.txt")
-	gitIn(t, other, "commit", "--quiet", "-m", "feature")
+	testutil.Git(t, other, "add", "feature.txt")
+	testutil.Git(t, other, "commit", "--quiet", "-m", "feature")
 	_, stderr, code = runGateTest(t, "-C", other)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	from := stored.Canonical(other)
-	gitIn(t, root, "worktree", "remove", "--force", other)
-	gitIn(t, root, "merge", "--quiet", "--ff-only", "feature")
+	testutil.Git(t, root, "worktree", "remove", "--force", other)
+	testutil.Git(t, root, "merge", "--quiet", "--ff-only", "feature")
 
 	before := markerHits(t, marker, "ran")
 	stdout, stderr, code := runGateTest(t, "-C", root)
@@ -190,7 +184,7 @@ func TestDirtyPassIsNeitherWrittenNorReused(t *testing.T) {
 func TestListingReportsAReusablePass(t *testing.T) {
 	t.Parallel()
 	root, other, _ := reuseRepo(t)
-	head := gitIn(t, root, "rev-parse", "HEAD")
+	head := testutil.Git(t, root, "rev-parse", "HEAD")
 	stdout, _, _ := runGateTest(t, "-C", root, "--json")
 	qt.Check(t, qt.Not(qt.StringContains(stdout, `"reuse"`)))
 

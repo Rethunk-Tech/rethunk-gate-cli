@@ -578,11 +578,11 @@ func TestNamedPassesMergeAndCarryToACommit(t *testing.T) {
 	_, _, code = runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Equals(code, Success))
 
-	gitIn(t, root, "add", ".")
-	gitIn(t, root, "commit", "--quiet", "-m", "second")
+	testutil.Git(t, root, "add", ".")
+	testutil.Git(t, root, "commit", "--quiet", "-m", "second")
 	_, _, code = runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Equals(code, Success))
-	qt.Check(t, qt.Not(qt.Equals(readRecord(t, root).Head, gitIn(t, root, "rev-parse", "HEAD"))), qt.Commentf("gate record wrote"))
+	qt.Check(t, qt.Not(qt.Equals(readRecord(t, root).Head, testutil.Git(t, root, "rev-parse", "HEAD"))), qt.Commentf("gate record wrote"))
 	// A named run on the committed tree merges into the carried pass.
 	_, _, code = runGateTest(t, "-C", root, "--force", "run", "build")
 	qt.Assert(t, qt.Equals(code, Success))
@@ -595,7 +595,7 @@ func TestNamedPassesMergeAndCarryToACommit(t *testing.T) {
 
 	// A different tree at the new head is not carried.
 	testutil.Write(t, root, "new.txt", "y")
-	gitIn(t, root, "commit", "--quiet", "-am", "third")
+	testutil.Git(t, root, "commit", "--quiet", "-am", "third")
 	_, _, code = runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Equals(code, recordNotFresh))
 }
@@ -1019,8 +1019,8 @@ func mutateRecord(t *testing.T, root string, mutate func(*record)) {
 
 func commitAll(t *testing.T, root, msg string) {
 	t.Helper()
-	gitIn(t, root, "add", ".")
-	gitIn(t, root, "commit", "--quiet", "-m", msg)
+	testutil.Git(t, root, "add", ".")
+	testutil.Git(t, root, "commit", "--quiet", "-m", msg)
 }
 
 // Every way a second run must not replay the first. A different --timeout is a
@@ -1319,7 +1319,7 @@ func TestRecordCommandDoesNotRewriteTheRecord(t *testing.T) {
 	committedRepo(t, root)
 	_, _, code := runGateTest(t, "-C", root, "run", "build")
 	qt.Assert(t, qt.Equals(code, Success))
-	gitIn(t, root, "commit", "--quiet", "--allow-empty", "-m", "same tree")
+	testutil.Git(t, root, "commit", "--quiet", "--allow-empty", "-m", "same tree")
 
 	path, err := stored.Path(env.From(testCtx(t)), stored.Canonical(root))
 	qt.Assert(t, qt.IsNil(err))

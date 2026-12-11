@@ -18,8 +18,8 @@ func actionsRepo(t *testing.T, remote string) string {
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
 	dir := t.TempDir()
 	testutil.Write(t, dir, ".github/workflows/ci.yml", "jobs:\n  a:\n    steps:\n      - uses: EndBug/label-sync@v2\n")
-	gitIn(t, dir, "init", "-q")
-	gitIn(t, dir, "remote", "add", "origin", remote)
+	testutil.Git(t, dir, "init", "-q")
+	testutil.Git(t, dir, "remote", "add", "origin", remote)
 	return dir
 }
 

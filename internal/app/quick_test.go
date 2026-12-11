@@ -431,8 +431,8 @@ func TestChangedFilesErrorsOnAnUnbornHead(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "a.go", "package a\n")
-	gitIn(t, root, "init", "--quiet")
-	gitIn(t, root, "add", "a.go")
+	testutil.Git(t, root, "init", "--quiet")
+	testutil.Git(t, root, "add", "a.go")
 	_, err := changedFiles(testCtx(t), root)
 	qt.Check(t, qt.IsNotNil(err))
 }
@@ -446,7 +446,7 @@ func TestChangedFilesSkipsUninitialisedAndFailsOnBrokenSubmodules(t *testing.T) 
 	head := committedRepo(t, root)
 	link := func(path string) {
 		t.Helper()
-		gitIn(t, root, "update-index", "--add", "--cacheinfo", "160000,"+head+","+path)
+		testutil.Git(t, root, "update-index", "--add", "--cacheinfo", "160000,"+head+","+path)
 	}
 	link("gone")
 	_, err := changedFiles(testCtx(t), root)
@@ -479,7 +479,7 @@ func TestChangedFilesListsInsideInitialisedSubmodules(t *testing.T) {
 	committedRepo(t, root)
 	run := func(args ...string) {
 		t.Helper()
-		gitIn(t, root, args...)
+		testutil.Git(t, root, args...)
 	}
 	run("submodule", "add", "--quiet", sub, "vendor/sub")
 	run("commit", "--quiet", "-m", "add sub")
@@ -498,7 +498,7 @@ func TestChangedFilesCountsUnrecordedSubmoduleCommits(t *testing.T) {
 	base := t.TempDir()
 	run := func(dir string, args ...string) {
 		t.Helper()
-		gitIn(t, dir, args...)
+		testutil.Git(t, dir, args...)
 	}
 	inner := filepath.Join(base, "innersrc")
 	testutil.Write(t, inner, "i.ts", "export {}\n")

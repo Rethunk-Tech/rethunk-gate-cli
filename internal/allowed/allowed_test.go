@@ -8,18 +8,13 @@ import (
 	"testing"
 
 	"github.com/go-quicktest/qt"
-)
 
-func write(t *testing.T, root, rel, body string) {
-	t.Helper()
-	p := filepath.Join(root, rel)
-	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Dir(p), 0o750)))
-	qt.Assert(t, qt.IsNil(os.WriteFile(p, []byte(body), 0o600)))
-}
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
+)
 
 func TestCollectFollowsLocalCompositeActions(t *testing.T) {
 	root := t.TempDir()
-	write(t, root, ".github/workflows/ci.yml", `jobs:
+	testutil.Write(t, root, ".github/workflows/ci.yml", `jobs:
   a:
     uses: org/repo/.github/workflows/x.yml@v1
   b:
@@ -32,7 +27,7 @@ func TestCollectFollowsLocalCompositeActions(t *testing.T) {
       - {uses: flow/style@v1}
       - run: echo `+strings.Repeat("x", 70000)+`
 `)
-	write(t, root, ".github/actions/mine/action.yml", "runs:\n  steps:\n    - uses: EndBug/label-sync@v2\n")
+	testutil.Write(t, root, ".github/actions/mine/action.yml", "runs:\n  steps:\n    - uses: EndBug/label-sync@v2\n")
 	uses, err := Collect(root)
 	qt.Assert(t, qt.IsNil(err))
 	var refs []string
@@ -114,7 +109,7 @@ func TestLoadFetchesOncePerDay(t *testing.T) {
 
 func TestLoadRefetchesACorruptCache(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "o__r-2026-11-21.json", "{")
+	testutil.Write(t, dir, "o__r-2026-11-21.json", "{")
 	fetched := 0
 	fetch := func(string) ([]byte, error) {
 		fetched++
@@ -146,8 +141,8 @@ func TestCheckEnforcesSHAPinningWhenRequired(t *testing.T) {
 
 func TestLoadPrunesOtherDays(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "o__r-2026-11-20.json", "{}")
-	write(t, dir, "owners-2026-11-20.json", "{}")
+	testutil.Write(t, dir, "o__r-2026-11-20.json", "{}")
+	testutil.Write(t, dir, "owners-2026-11-20.json", "{}")
 	fetch := func(string) ([]byte, error) { return []byte(`{"allowed_actions":"all"}`), nil }
 	_, err := Load("o/r", dir, "2026-11-21", fetch)
 	qt.Assert(t, qt.IsNil(err))

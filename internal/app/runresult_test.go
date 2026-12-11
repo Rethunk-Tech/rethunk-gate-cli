@@ -43,7 +43,7 @@ func TestResultFileOnFailedAndPassingRuns(t *testing.T) {
 	testutil.Write(t, root, "Makefile", "help:\n\t@true\n")
 	testutil.Write(t, root, ".gate.toml", "[gates.good]\nrun = \"true\"\n\n[gates.bad]\nrun = \"exit 3\"\n")
 	committedRepo(t, root)
-	head := gitIn(t, root, "rev-parse", "HEAD")
+	head := testutil.Git(t, root, "rev-parse", "HEAD")
 
 	got, code := runWithResult(t, root, "--force")
 	qt.Assert(t, qt.Equals(code, Code(3)))
@@ -69,7 +69,7 @@ func TestResultFileOnFailedAndPassingRuns(t *testing.T) {
 func TestResultFileOnAReusedPass(t *testing.T) {
 	t.Parallel()
 	root, marker := unchangedSkipRepo(t)
-	head := gitIn(t, root, "rev-parse", "HEAD")
+	head := testutil.Git(t, root, "rev-parse", "HEAD")
 	_, code := runWithResult(t, root)
 	qt.Assert(t, qt.Equals(code, Success))
 
