@@ -98,11 +98,11 @@ jobs:
       - uses: Rethunk-Tech/gh-actions/setup-go@137cc7a9323938b98c8e4883ce1229263b20dcd2 # v1.37
         with:
           go-version-file: go.mod
+          # The lint job runs it; the smoke test below builds the binary.
+          run-govulncheck: "false"
 
-      - name: build and vet
-        run: |
-          go build ./...
-          go vet ./...
+      - name: vet
+        run: go vet ./...
 
       - name: test the packages that execute nothing
         run: go test ./internal/detect/ ./internal/doctor/
