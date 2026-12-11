@@ -43,6 +43,7 @@ func dedupe(gates []gateSpec) ([]gateSpec, []string) {
 	for i := range gates {
 		alive[i] = gates[i].role != ""
 	}
+	pinned := pinDifferentContext(gates, work, alive)
 	notes := mergeSameWork(gates, work, alive)
 
 	p := dedupePlan{gates: gates, work: work, claims: scriptClaims(gates, work, alive)}
@@ -50,6 +51,10 @@ func dedupe(gates []gateSpec) ([]gateSpec, []string) {
 
 	var out []gateSpec
 	for i := range gates {
+		if pinned[i] {
+			out = append(out, gates[i])
+			continue
+		}
 		if !alive[i] {
 			if gates[i].role == "" {
 				out = append(out, gates[i])
@@ -77,7 +82,7 @@ func mergeSameWork(gates []gateSpec, work [][]detect.Step, alive []bool) []strin
 	var notes []string
 	for i := range gates {
 		for j := i + 1; j < len(gates) && alive[i]; j++ {
-			if !alive[j] || gates[i].dir != gates[j].dir || !slices.Equal(stepKeys(work[i]), stepKeys(work[j])) || differentContext(gates[i], gates[j]) {
+			if !alive[j] || gates[i].dir != gates[j].dir || !slices.Equal(stepKeys(work[i]), stepKeys(work[j])) {
 				continue
 			}
 			keep, lose := gates[i], gates[j]
@@ -90,6 +95,27 @@ func mergeSameWork(gates []gateSpec, work [][]detect.Step, alive []bool) []strin
 		}
 	}
 	return notes
+}
+
+// pinDifferentContext takes out of the plan every gate that shares its steps
+// and directory with a gate under another context, clearing alive for it.
+// Merging or splitting those would drop one gate's guard or environment, so
+// each runs whole.
+func pinDifferentContext(gates []gateSpec, work [][]detect.Step, alive []bool) []bool {
+	pinned := make([]bool, len(gates))
+	for i := range gates {
+		for j := i + 1; j < len(gates); j++ {
+			if alive[i] && alive[j] && gates[i].dir == gates[j].dir && slices.Equal(stepKeys(work[i]), stepKeys(work[j])) && differentContext(gates[i], gates[j]) {
+				pinned[i], pinned[j] = true, true
+			}
+		}
+	}
+	for i, p := range pinned {
+		if p {
+			alive[i] = false
+		}
+	}
+	return pinned
 }
 
 // differentContext reports whether two gates with the same steps still run

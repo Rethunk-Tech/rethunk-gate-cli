@@ -100,6 +100,25 @@ run = "npm run unit"
 	qt.Check(t, qt.StringContains(out, "note: merged check into check:unit"))
 }
 
+// The same command under another requires probe, env value or needs is other
+// work: merging would drop the probe or the environment of one of them.
+func TestDedupeKeepsSameCommandWithDifferentContext(t *testing.T) {
+	t.Parallel()
+	for name, toml := range map[string]string{
+		"requires": "[gates.a]\nrun = \"echo x\"\n[gates.b]\nrun = \"echo x\"\nrequires = \"false\"\n",
+		"env":      "[gates.a]\nrun = \"echo x\"\nenv = {MODE = \"unit\"}\n[gates.b]\nrun = \"echo x\"\nenv = {MODE = \"db\"}\n",
+		"needs":    "[gates.a]\nrun = \"echo x\"\n[gates.c]\nrun = \"echo c\"\n[gates.b]\nrun = \"echo x\"\nneeds = [\"c\"]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out := listDedupe(t, dedupeProject(t, `"unit":"vitest run"`, toml))
+			qt.Check(t, qt.Not(qt.StringContains(out, "note: merged")))
+			qt.Check(t, qt.StringContains(out, "\n  a "))
+			qt.Check(t, qt.StringContains(out, "\n  b "))
+		})
+	}
+}
+
 // A coverage or -race run is the plain run measured or race-checked, so the
 // plain one is dropped, for a package script and for go test alike.
 func TestDedupeCoverageSupersedesThePlainRun(t *testing.T) {
