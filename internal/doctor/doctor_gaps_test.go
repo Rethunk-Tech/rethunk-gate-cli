@@ -1,9 +1,11 @@
 package doctor
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
@@ -47,7 +49,7 @@ func TestWorkflowJudgementsReadYAMLNotSubstrings(t *testing.T) {
 	qt.Check(t, qt.IsTrue(corepackFightsBun("jobs:\n    a:\n        steps:\n            - uses: x/setup-bun@v1\n            - run: corepack enable\n    b:\n        steps:\n            - run: pnpm install\n")),
 		qt.Commentf("four-space jobs are one job each"))
 
-	refs := actionRefs("      - uses: \"Rethunk-Tech/gh-actions/setup-go@v1\"\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.2 # thanks @bob\n")
+	refs := actionRefs(detect.ScanUses("      - uses: \"Rethunk-Tech/gh-actions/setup-go@v1\"\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1.2 # thanks @bob\n"))
 	qt.Check(t, qt.Equals(len(refs), 2))
 	qt.Check(t, qt.Equals(refs[0], actionRef{ref: "v1"}))
 	qt.Check(t, qt.Equals(refs[1], actionRef{ref: "v1.2"}))
@@ -92,6 +94,29 @@ func TestFloatingAndStaleActionRefsInOneFileAreBothReported(t *testing.T) {
 	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsTrue(reported(findings, "actions-floating-ref")), qt.Commentf("findings = %v", checkNames(findings)))
 	qt.Check(t, qt.IsTrue(reported(findings, "actions-stale-ref")), qt.Commentf("findings = %v", checkNames(findings)))
+}
+
+// A flow-mapping step and a local composite action are steps CI runs; a run
+// script that prints "uses:" is not.
+func TestFloatingRefIsReadFromFlowMappingsAndCompositeActions(t *testing.T) {
+	isolatePath(t)
+	dir := t.TempDir()
+	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
+	testutil.Write(t, dir, ".github/workflows/ci.yml",
+		"jobs:\n  a:\n    steps:\n      - {uses: Rethunk-Tech/gh-actions/setup-go@main}\n      - uses: ./.github/actions/setup\n"+
+			"      - run: |\n          uses: Rethunk-Tech/gh-actions/setup-bun@master\n")
+	testutil.Write(t, dir, ".github/actions/setup/action.yml",
+		"runs:\n  using: composite\n  steps:\n    - uses: Rethunk-Tech/gh-actions/setup-bun@v1\n")
+	var got []string
+	for _, f := range runDoctor(t, dir) {
+		if f.Check == "actions-floating-ref" {
+			got = append(got, filepath.ToSlash(f.Where)+" "+f.What)
+		}
+	}
+	qt.Check(t, qt.DeepEquals(got, []string{
+		".github/workflows/ci.yml shared action pinned to a moving ref (main)",
+		".github/actions/setup/action.yml shared action pinned to a moving ref (v1)",
+	}))
 }
 
 func TestNpxInAnNpmPackageInsideAGitRepoIsNotFlagged(t *testing.T) {

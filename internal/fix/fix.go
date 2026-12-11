@@ -638,10 +638,12 @@ func pinSharedAction(f doctor.Finding) func(string) (string, string) {
 		}
 		lines := splitLines(body)
 		changed := false
-		for i, line := range lines {
-			if !doctor.UsesLine(line, "Rethunk-Tech/gh-actions") {
+		for _, u := range detect.ScanUses(body) {
+			if !strings.Contains(u.Ref, "Rethunk-Tech/gh-actions") {
 				continue
 			}
+			i := u.Line - 1
+			line := lines[i]
 			next, ok := rewriteRef(line, old, sha, tag)
 			if !ok {
 				continue
@@ -699,6 +701,14 @@ func rewriteRef(line, oldRef, sha, tag string) (string, bool) {
 		end++
 	}
 	rest := line[end:]
+	// A flow mapping closes before the comment too.
+	flow := ""
+	if strings.HasPrefix(rest, "}") || strings.HasPrefix(rest, ",") {
+		flow, rest = rest, ""
+		if hash := strings.Index(flow, "#"); hash >= 0 {
+			flow, rest = strings.TrimRight(flow[:hash], " \t"), " "+flow[hash:]
+		}
+	}
 	trimmed := strings.TrimLeft(rest, " \t")
 	if strings.HasPrefix(trimmed, "#") {
 		comment := strings.TrimSpace(trimmed[1:])
@@ -707,11 +717,11 @@ func rewriteRef(line, oldRef, sha, tag string) (string, bool) {
 			rest = ""
 		}
 	}
-	return line[:at] + "@" + sha + closing + " # " + tag + rest, true
+	return line[:at] + "@" + sha + closing + flow + " # " + tag + rest, true
 }
 
 func refBoundary(c byte) bool {
-	return c == ' ' || c == '\t' || c == '#' || c == '"' || c == '\''
+	return strings.IndexByte(" \t#\"'},", c) >= 0
 }
 
 // dependabotToBun rewrites only the ecosystem lines doctor flagged, so an npm

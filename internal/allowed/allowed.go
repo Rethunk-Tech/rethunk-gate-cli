@@ -4,7 +4,6 @@
 package allowed
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -27,11 +26,7 @@ type Settings struct {
 }
 
 // Use is one `uses:` reference and where it was written.
-type Use struct {
-	Ref  string
-	File string
-	Line int
-}
+type Use = detect.Use
 
 // Finding is a use the settings refuse (Fail) or cannot judge (Warn).
 type Finding struct {
@@ -48,83 +43,10 @@ func (f Finding) String() string {
 	return fmt.Sprintf("%s:%d: %s: %s (%s)", f.Use.File, f.Use.Line, f.Use.Ref, level, f.Reason)
 }
 
-var usesLine = regexp.MustCompile(`^\s*(?:-\s+)?uses:\s*['"]?([^\s'"#]+)`)
-
-// flowUses matches `{uses: X}` mappings written on one line.
-var flowUses = regexp.MustCompile(`[{,]\s*uses:\s*['"]?([^\s'",}#]+)`)
-
-// blockScalarKey ends in a `|` or `>` header, whose deeper lines are text.
-var blockScalarKey = regexp.MustCompile(`:\s*[|>][+-]?\d*\s*(#.*)?$`)
-
 // Collect lists every `uses:` in the repository's workflows and in the local
 // composite actions they call, transitively. Paths in the result are relative
 // to root.
-func Collect(root string) ([]Use, error) {
-	files := detect.WorkflowFiles(root)
-	var uses []Use
-	seen := map[string]bool{}
-	for len(files) > 0 {
-		f := files[0]
-		files = files[1:]
-		if seen[f] {
-			continue
-		}
-		seen[f] = true
-		found, err := scan(root, f)
-		if err != nil {
-			return nil, err
-		}
-		for _, u := range found {
-			uses = append(uses, u)
-			if strings.HasPrefix(u.Ref, "./") {
-				dir := filepath.Join(root, filepath.FromSlash(u.Ref))
-				for _, name := range []string{"action.yml", "action.yaml"} {
-					if detect.Exists(filepath.Join(dir, name)) {
-						files = append(files, filepath.Join(dir, name))
-					}
-				}
-			}
-		}
-	}
-	return uses, nil
-}
-
-func scan(root, path string) ([]Use, error) {
-	f, err := os.Open(filepath.Clean(path))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		rel = path
-	}
-	var uses []Use
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 4<<20)
-	blockIndent := -1 // indent of the key whose block scalar we are inside
-	for n := 1; sc.Scan(); n++ {
-		line := sc.Text()
-		indent := detect.Indent(line)
-		if blockIndent >= 0 {
-			if strings.TrimSpace(line) == "" || indent > blockIndent {
-				continue
-			}
-			blockIndent = -1
-		}
-		if blockScalarKey.MatchString(line) {
-			blockIndent = indent
-		}
-		m := usesLine.FindStringSubmatch(line)
-		if m == nil {
-			m = flowUses.FindStringSubmatch(line)
-		}
-		if m != nil {
-			uses = append(uses, Use{Ref: m[1], File: filepath.ToSlash(rel), Line: n})
-		}
-	}
-	return uses, sc.Err()
-}
+func Collect(root string) ([]Use, error) { return detect.WorkflowUses(root) }
 
 // Check judges each use against s. Local (./) and docker:// references are not
 // governed by the allowlist. Under "selected" and "local_only", the repository

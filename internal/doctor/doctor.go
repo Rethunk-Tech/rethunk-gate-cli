@@ -627,7 +627,9 @@ func checkWorkflows(proj detect.Project, add func(Finding)) {
 		},
 	}
 
-	good := pinTarget(root)
+	// A file a workflow could not be read past is judged on what was read.
+	uses, _ := detect.WorkflowUses(root)
+	good := pinTarget(uses)
 	for _, path := range detect.WorkflowFiles(root) {
 		body := readFile(path)
 		if body == "" {
@@ -636,8 +638,9 @@ func checkWorkflows(proj detect.Project, add func(Finding)) {
 		for _, t := range tools {
 			t.observe(body, path, []string{root, proj.Root})
 		}
-		checkWorkflowFile(body, path, root, good, proj, add)
+		checkWorkflowFile(body, path, root, proj, add)
 	}
+	checkActionPins(root, uses, good, add)
 	for _, t := range tools {
 		t.report(add)
 	}
@@ -792,24 +795,14 @@ func workflowJobs(body string) []string {
 	return jobs
 }
 
-// checkWorkflowFile reports the gaps one workflow file has on its own.
-func checkWorkflowFile(body, path, root, good string, proj detect.Project, add func(Finding)) {
-	if corepackFightsBun(body, root, proj.Root) {
-		add(Finding{
-			Warn:  true,
-			Check: "corepack-with-setup-bun",
-			Where: path,
-			What:  "corepack enable runs alongside setup-bun",
-			Why:   "corepack manages npm/yarn/pnpm shims and fights the bun toolchain this workflow already installed",
-			Fix:   "drop the corepack enable step",
-		})
-	}
-
-	type pin struct{ ref, version string }
+// checkActionPins reports the shared-action pins that move or are behind, in
+// the workflows and in the local composite actions they call.
+func checkActionPins(root string, uses []detect.Use, good string, add func(Finding)) {
+	type pin struct{ file, ref, version string }
 	counts := map[pin]int{}
 	var order []pin
-	for _, ref := range actionRefs(body) {
-		k := pin{ref.ref, ref.version()}
+	for _, ref := range actionRefs(uses) {
+		k := pin{ref.file, ref.ref, ref.version()}
 		if counts[k] == 0 {
 			order = append(order, k)
 		}
@@ -819,13 +812,14 @@ func checkWorkflowFile(body, path, root, good string, proj detect.Project, add f
 	// every line in one go, so a finding per line would report the rest as
 	// not found.
 	for _, k := range order {
-		uses := strconv.Itoa(counts[k]) + " use(s); "
+		path := filepath.Join(root, filepath.FromSlash(k.file))
+		count := strconv.Itoa(counts[k]) + " use(s); "
 		if floatingRef(k.ref) {
 			add(Finding{
 				Check: "actions-floating-ref",
 				Where: path,
 				What:  "shared action pinned to a moving ref (" + k.ref + ")",
-				Why:   uses + "a moving ref changes what CI runs without any commit here recording it",
+				Why:   count + "a moving ref changes what CI runs without any commit here recording it",
 				Fix:   pinRemedy(good),
 			})
 			continue
@@ -835,10 +829,24 @@ func checkWorkflowFile(body, path, root, good string, proj detect.Project, add f
 				Check: "actions-stale-ref",
 				Where: path,
 				What:  "shared action pinned to " + k.ref,
-				Why:   uses + "that pin is " + k.version + " and the newest known is " + good + "; newer tags are not flagged, so this really is behind",
+				Why:   count + "that pin is " + k.version + " and the newest known is " + good + "; newer tags are not flagged, so this really is behind",
 				Fix:   "bump to " + good + " or newer",
 			})
 		}
+	}
+}
+
+// checkWorkflowFile reports the gaps one workflow file has on its own.
+func checkWorkflowFile(body, path, root string, proj detect.Project, add func(Finding)) {
+	if corepackFightsBun(body, root, proj.Root) {
+		add(Finding{
+			Warn:  true,
+			Check: "corepack-with-setup-bun",
+			Where: path,
+			What:  "corepack enable runs alongside setup-bun",
+			Why:   "corepack manages npm/yarn/pnpm shims and fights the bun toolchain this workflow already installed",
+			Fix:   "drop the corepack enable step",
+		})
 	}
 
 	if usesMatrix(body) && gatesPullRequests(body) && !hasAggregatingGate(body) {
@@ -1015,7 +1023,7 @@ func yamlDash(line string) (int, bool) {
 // and the version hint from the trailing YAML comment beside it when there is
 // one. They are kept apart so a finding can quote a clean ref while judging
 // staleness from the hint.
-type actionRef struct{ ref, hint string }
+type actionRef struct{ file, ref, hint string }
 
 // version is what staleness is judged from. A tag pin speaks for itself; a sha
 // pin says nothing about its own age, so the "# vN.N" comment beside it is the
@@ -1041,26 +1049,12 @@ func (r actionRef) version() string {
 // Measured across 27 sibling repositories: 82 of 86 uses of these actions are
 // sha pins carrying their version only in that comment, and only 4 are bare
 // tags, so the hint is the only thing most pins can be judged by.
-func actionRefs(body string) []actionRef {
+func actionRefs(uses []detect.Use) []actionRef {
 	var refs []actionRef
-	for line := range strings.SplitSeq(body, "\n") {
-		if !UsesLine(line, "Rethunk-Tech/gh-actions") {
-			continue
-		}
-		_, rest, _ := strings.Cut(line, "Rethunk-Tech/gh-actions")
-		// The action path holds no "@", so the first one starts the ref; a
-		// later one belongs to the trailing comment.
-		_, ref, ok := strings.Cut(rest, "@")
-		if !ok {
-			continue
-		}
-		var hint string
-		if cut := strings.IndexAny(ref, " \t#\"'"); cut >= 0 {
-			hint = versionHint(ref[cut:])
-			ref = ref[:cut]
-		}
-		if ref != "" {
-			refs = append(refs, actionRef{ref: ref, hint: hint})
+	for _, u := range uses {
+		action, ref, ok := strings.Cut(u.Ref, "@")
+		if ok && ref != "" && strings.Contains(action, "Rethunk-Tech/gh-actions") {
+			refs = append(refs, actionRef{file: u.File, ref: ref, hint: versionHint(u.Comment)})
 		}
 	}
 	return refs
@@ -1111,17 +1105,15 @@ var majorOnly = regexp.MustCompile(`^v\d+$`)
 // pinTarget is the tag a caller resolved, or else the newest one any of the
 // repository's workflows pins: a pin behind its own siblings is stale whether
 // or not a newer release exists.
-func pinTarget(root string) string {
+func pinTarget(uses []detect.Use) string {
 	if tag, _ := KnownGood(); tag != "" {
 		return tag
 	}
 	newest := ""
-	for _, path := range detect.WorkflowFiles(root) {
-		for _, ref := range actionRefs(readFile(path)) {
-			if v := ref.version(); newest == "" || olderThan(newest, v) {
-				if _, _, ok := ParseTag(v); ok {
-					newest = v
-				}
+	for _, ref := range actionRefs(uses) {
+		if v := ref.version(); newest == "" || olderThan(newest, v) {
+			if _, _, ok := ParseTag(v); ok {
+				newest = v
 			}
 		}
 	}

@@ -1034,6 +1034,26 @@ func TestPinFindsTheUsesLineAfterLeadingLines(t *testing.T) {
 	qt.Check(t, qt.StringContains(out, "setup-go@"+testSHA+" # "+testKnownGood))
 }
 
+// Doctor reports a flow-mapping step and a composite action's step, so the pin
+// has to land on both, with the comment outside the mapping.
+func TestPinRewritesFlowMappingsAndCompositeActions(t *testing.T) {
+	isolatePath(t)
+	dir := t.TempDir()
+	testutil.Write(t, dir, "package.json", `{"name":"demo"}`)
+	testutil.Write(t, dir, ".github/workflows/ci.yml",
+		"jobs:\n  a:\n    steps:\n      - {uses: Rethunk-Tech/gh-actions/setup-go@main, name: go}\n      - uses: ./.github/actions/setup\n")
+	testutil.Write(t, dir, ".github/actions/setup/action.yml",
+		"runs:\n  using: composite\n  steps:\n    - uses: Rethunk-Tech/gh-actions/setup-bun@main\n")
+
+	// One finding per file, applied one at a time.
+	applyNamed(t, dir, "actions-floating-ref", false)
+	applyNamed(t, dir, "actions-floating-ref", false)
+	qt.Check(t, qt.StringContains(testutil.Read(t, filepath.Join(dir, ".github/workflows/ci.yml")),
+		"- {uses: Rethunk-Tech/gh-actions/setup-go@"+testSHA+", name: go} # "+testKnownGood+"\n"))
+	qt.Check(t, qt.StringContains(testutil.Read(t, filepath.Join(dir, ".github/actions/setup/action.yml")),
+		"- uses: Rethunk-Tech/gh-actions/setup-bun@"+testSHA+" # "+testKnownGood+"\n"))
+}
+
 func TestBunAuditAppendsToAnExistingGateToml(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

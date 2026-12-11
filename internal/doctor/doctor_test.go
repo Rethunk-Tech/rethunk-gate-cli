@@ -1043,5 +1043,5 @@ func TestCommentedActionRefIsNotAUse(t *testing.T) {
 	findings := runDoctor(t, dir)
 	qt.Check(t, qt.IsFalse(reported(findings, "actions-floating-ref")), qt.Commentf("%v", checkNames(findings)))
 	body := testutil.Read(t, filepath.Join(dir, ".github/workflows/ci.yml"))
-	qt.Check(t, qt.Equals(len(actionRefs(body)), 1))
+	qt.Check(t, qt.Equals(len(actionRefs(detect.ScanUses(body))), 1))
 }

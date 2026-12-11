@@ -695,6 +695,11 @@ plus `warnings` (`[]` if none). Text omits `warnings`. `--ndjson` refused.
 Judgements are repository-wide (a release workflow omitting `run-govulncheck`
 while CI enables it is not a gap). `gate --fix` as a flag is refused.
 
+The two `actions-*-ref` checks read every `uses:` the workflows gate reads:
+block steps, one-line flow mappings (`- {uses: …}`), and the local composite
+actions a workflow calls, each reported against its own file. Text inside a
+block scalar is not a step.
+
 ## `gate fix`
 
 Doctor stays read-only. `fix` applies findings that can prove a post-state
