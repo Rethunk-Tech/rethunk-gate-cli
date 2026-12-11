@@ -255,12 +255,15 @@ func reuseVerdict(reusable bool, why string) recordReuse {
 // tree, have exited 0, carry exactly those gates, all ok, and hash to the same
 // fingerprint a run of them computes now.
 func recordReuseFor(ctx context.Context, run *runState, dir string, roles []string, tree *stored.State, stderr io.Writer) (bool, string) {
-	st := &runState{
-		opts:       options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache, tree: tree},
-		timeout:    run.timeout,
-		timeoutSet: run.timeoutSet,
-		budget:     defaultBudget,
+	fresh := func() *runState {
+		return &runState{
+			opts:       options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache, tree: tree},
+			timeout:    run.timeout,
+			timeoutSet: run.timeoutSet,
+			budget:     defaultBudget,
+		}
 	}
+	st := fresh()
 	// A bare read asks detection quietly: this report is read by tools on
 	// projects gate may not gate at all, and "no gates detected" for every
 	// such checkout would be noise on a report that has its own answer.
@@ -302,12 +305,7 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 	// A stored pass may be a full bare run rather than one over exactly these
 	// names. Then the fingerprint to trust is the whole run's, and covering
 	// the asked-for gates is what makes that pass this set's answer.
-	full := &runState{
-		opts:       options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache, tree: tree},
-		timeout:    run.timeout,
-		timeoutSet: run.timeoutSet,
-		budget:     defaultBudget,
-	}
+	full := fresh()
 	// The same project and configuration, built for no names this time.
 	fullProj, _, ok := full.buildGates(ctx, st.detected, st.detectedCfg, nil, io.Discard)
 	if !ok {
