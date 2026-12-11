@@ -42,6 +42,9 @@ jobs:
       - uses: Rethunk-Tech/gh-actions/setup-go@137cc7a9323938b98c8e4883ce1229263b20dcd2 # v1.37
         with:
           go-version-file: go.mod
+          # The lint and windows jobs already run both.
+          run-govulncheck: "false"
+          run-windows-compile: "false"
       - name: ${{ matrix.name }}
         run: ${{ matrix.run }}
 
