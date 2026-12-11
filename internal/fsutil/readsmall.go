@@ -44,5 +44,15 @@ func readSmallFile(f fs.File) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > MaxFileBytes {
 		return nil, errNotSmallRegular
 	}
-	return io.ReadAll(io.LimitReader(f, MaxFileBytes))
+	// One byte over the stat distinguishes a complete read from a file that grew.
+	buf := make([]byte, info.Size()+1)
+	n, err := io.ReadFull(f, buf)
+	switch {
+	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+		return buf[:n], nil
+	case err != nil:
+		return nil, err
+	}
+	rest, err := io.ReadAll(io.LimitReader(f, max(MaxFileBytes-int64(n), 0)))
+	return append(buf[:n], rest...)[:min(int64(n+len(rest)), MaxFileBytes)], err
 }
