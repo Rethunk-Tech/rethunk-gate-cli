@@ -490,7 +490,11 @@ func TestPartialPassKeepsAFreshFullPassRecord(t *testing.T) {
 
 	_, _, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success))
-	_, _, code = runGateTest(t, "-C", root, "run", "build")
+	// A full pass that holds the named gate answers for it without running.
+	stdout, _, code := runGateTest(t, "-C", root, "run", "build")
+	qt.Assert(t, qt.Equals(code, Success))
+	qt.Check(t, qt.StringContains(stdout, "gate: ok (unchanged since "), qt.Commentf("stdout = %q", stdout))
+	_, _, code = runGateTest(t, "-C", root, "--force", "run", "build")
 	qt.Assert(t, qt.Equals(code, Success))
 	rec := readRecord(t, root)
 	qt.Check(t, qt.IsFalse(rec.Partial))
@@ -579,7 +583,7 @@ func TestNamedPassesMergeAndCarryToACommit(t *testing.T) {
 	qt.Check(t, qt.Equals(code, Success))
 	qt.Check(t, qt.Not(qt.Equals(readRecord(t, root).Head, gitIn(t, root, "rev-parse", "HEAD"))), qt.Commentf("gate record wrote"))
 	// A named run on the committed tree merges into the carried pass.
-	_, _, code = runGateTest(t, "-C", root, "run", "build")
+	_, _, code = runGateTest(t, "-C", root, "--force", "run", "build")
 	qt.Assert(t, qt.Equals(code, Success))
 	qt.Check(t, qt.IsFalse(readRecord(t, root).Partial))
 	_, _, code = runGateTest(t, "-C", root, "record")
@@ -1209,7 +1213,7 @@ func TestFailingPartialRunReplacesAFreshFullPass(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, Success))
 
 	qt.Assert(t, qt.IsNil(os.WriteFile(state, []byte("bad"), 0o600)))
-	_, _, code = runGateTest(t, "-C", root, "run", "check")
+	_, _, code = runGateTest(t, "-C", root, "--force", "run", "check")
 	qt.Assert(t, qt.Equals(code, Code(1)))
 	_, _, code = runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Not(qt.Equals(code, Success)))

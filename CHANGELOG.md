@@ -24,6 +24,7 @@ Notable changes to `gate`. The format follows
 
 ### Changed
 
+- `gate run NAME...` answers from a stored pass that covers it (a record of exactly those gates, or a full pass holding each of them) instead of running again, under the same rules as a bare `gate`: same tree, same fingerprint, younger than 10 minutes, and `--force` always runs. `gate --json record NAME...` reports `expired` for an older pass, as the bare verdict does.
 - `gate --failed` after an edit runs the gates the last run recorded as failed, saying so on stderr, instead of exiting 129 on the stale record. A stale record with no failed gate still exits 129.
 - `gate record`'s stderr line names the next step (``run `gate` ``, ``run `gate --failed` ``), and a partial record says which gates it holds or that a check or tool was skipped.
 - `gate record` no longer writes: carrying a record to a commit of the same tree happens only during a run.

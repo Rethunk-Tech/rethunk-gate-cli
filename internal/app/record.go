@@ -303,22 +303,59 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 	if len(opts.gates) == 0 {
 		return false, "gates"
 	}
-	if ok, why := requestedPass(ctx, project.Root, opts, roles); ok || why != "gates" {
-		return ok, why
-	}
-	// A stored pass may be a full bare run rather than one over exactly these
-	// names. Then the fingerprint to trust is the whole run's, and covering
-	// the asked-for gates is what makes that pass this set's answer.
 	full := fresh()
-	// The same project and configuration, built for no names this time.
-	fullProj, _, ok := full.buildGates(ctx, st.detected, st.detectedCfg, nil, io.Discard)
+	full.detected, full.detectedCfg, full.hasDetected = st.detected, st.detectedCfg, st.hasDetected
+	_, why := coveringPass(ctx, full, dir, project.Root, opts, roles)
+	return why == "", why
+}
+
+// coveringPass is the stored pass a run of the named roles answers from: one
+// over exactly opts.gates, else a full bare run holding each of them. Then the
+// fingerprint to trust is the whole run's, and covering the asked-for gates
+// is what makes that pass this set's answer. full is a run state to detect
+// the bare set with; why is empty exactly when a pass was found.
+func coveringPass(ctx context.Context, full *runState, dir, root string, opts options, roles []string) (record, string) {
+	rec, why := requestedPass(ctx, root, opts, roles)
+	if why != "gates" {
+		return rec, why
+	}
+	// The same project and configuration when full already detected it, built
+	// for no names this time.
+	var fullProj detect.Project
+	var ok bool
+	if full.hasDetected {
+		full.opts.gates, full.opts.optIn, full.opts.failed = nil, nil, false
+		fullProj, _, ok = full.buildGates(ctx, full.detected, full.detectedCfg, nil, io.Discard)
+	} else {
+		fullProj, _, _, ok = full.detectGates(ctx, dir, nil, io.Discard)
+	}
 	if !ok {
-		return false, "gates"
+		return record{}, "gates"
 	}
 	full.prepareGates(ctx, &fullProj, nil)
 	fullOpts := full.opts
 	fullOpts.gates = fullOpts.judged()
-	return requestedPass(ctx, project.Root, fullOpts, roles)
+	return requestedPass(ctx, root, fullOpts, roles)
+}
+
+// skipNamed answers a named run from a stored pass that covers it, as
+// skipUnchanged does for a bare one. false means the caller must run.
+func (st *runState) skipNamed(ctx context.Context, dir, root string, roles []string, stdout io.Writer) bool {
+	opts := st.opts.withEnv(ctx)
+	if root == "" || opts.force || opts.ndjson || opts.e2e || opts.forceCache || opts.failed || opts.quick {
+		return false
+	}
+	full := *st
+	full.opts.gates, full.opts.optIn = nil, nil
+	rec, why := coveringPass(ctx, &full, dir, root, opts, roles)
+	if why != "" {
+		return false
+	}
+	opts.outcome.markReused(passReuse{rec: rec, from: stored.Canonical(root)})
+	if !opts.quiet {
+		fmt.Fprintf(stdout, "gate: ok (unchanged since %s)\n", rec.Finished.Local().Format("15:04:05"))
+	}
+	return true
 }
 
 // readTree is root's tree state: the one the caller handed in, else git's.
@@ -334,36 +371,36 @@ func (o options) readTree(ctx context.Context, root string) stored.State {
 // the gates a run of those names would, and hashes to what those gates hash to
 // now. Each of those is the check findReuse takes, narrowed to the set named;
 // findReuse itself only answers for the whole set a bare run would judge.
-func requestedPass(ctx context.Context, root string, opts options, roles []string) (bool, string) {
+func requestedPass(ctx context.Context, root string, opts options, roles []string) (record, string) {
 	opts = opts.withEnv(ctx)
 	state := opts.readTree(ctx, root)
 	rec, err := loadCarried(ctx, opts.environ(), root, state)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return false, "missing"
+		return record{}, "missing"
 	case err != nil:
-		return false, "unreadable"
+		return record{}, "unreadable"
 	}
 	// A named set may sit whole in a partial record, so partial refuses nothing here.
 	if _, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, false, rec.Exit, state); reason != "" {
-		return false, reason
+		return record{}, reason
 	}
 	for _, role := range roles {
 		i := slices.IndexFunc(rec.Gates, func(g result) bool { return g.Name == role })
 		switch {
 		case i < 0:
-			return false, "gates"
+			return record{}, "gates"
 		case rec.Gates[i].Status != "ok":
-			return false, "failed"
+			return record{}, "failed"
 		}
 	}
-	if !sameRunGates(opts.gates, rec.Gates) {
-		return false, "gates"
+	if why := standsInWhy(rec, opts.gates); why != "" {
+		return record{}, why
 	}
 	if exact, _ := gateFingerprints(ctx, opts); rec.Fingerprint != exact {
-		return false, "fingerprint"
+		return record{}, "fingerprint"
 	}
-	return true, ""
+	return rec, ""
 }
 
 // runRecord prints the last result for the project at dir. The exit is 0 only

@@ -710,7 +710,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	// gate; it takes the lock only where .gate.toml sets [lock] scope,
 	// which is a project saying its runs share a resource.
 	lock := (detected || configured.LockScope != "") && !st.opts.noLock && !envOn(st.opts.environ().Getenv, noLockEnv)
-	release, code, done := st.lockAndSkip(ctx, dir, project, configured, lock, len(command) == 0 && len(roles) == 0, stdout, stderr)
+	release, code, done := st.lockAndSkip(ctx, dir, project, configured, lock, len(command) == 0 && len(roles) == 0, roles, stdout, stderr)
 	if done {
 		return code
 	}
@@ -762,7 +762,7 @@ func (st *runState) listReuse(ctx context.Context, project detect.Project, comma
 // lockAndSkip takes the workspace lock when lock is set, then answers from
 // the stored result when a bare run's tree is unchanged since the pass. done
 // means the run ends with code and the lock is already released.
-func (st *runState) lockAndSkip(ctx context.Context, dir string, project detect.Project, cfg config.Config, lock, bare bool, stdout, stderr io.Writer) (release func(), code Code, done bool) {
+func (st *runState) lockAndSkip(ctx context.Context, dir string, project detect.Project, cfg config.Config, lock, bare bool, roles []string, stdout, stderr io.Writer) (release func(), code Code, done bool) {
 	lockDir := project.Root
 	if lockDir == "" {
 		lockDir = dir
@@ -774,7 +774,8 @@ func (st *runState) lockAndSkip(ctx context.Context, dir string, project detect.
 	if !ok {
 		return nil, Interrupted, true
 	}
-	if bare && !st.opts.failed && skipUnchanged(ctx, project.Root, st.opts, stdout) {
+	if (bare && !st.opts.failed && skipUnchanged(ctx, project.Root, st.opts, stdout)) ||
+		(len(roles) > 0 && st.skipNamed(ctx, dir, project.Root, roles, stdout)) {
 		release()
 		return nil, Success, true
 	}
