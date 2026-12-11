@@ -44,6 +44,7 @@ Notable changes to `gate`. The format follows
 - A .NET project whose root holds only an `*.fsproj` is found from its subdirectories.
 - A `turbo.json` with comments or trailing commas still delegates to turbo, and `turbo.jsonc` is read where there is no `turbo.json`.
 - A workspace package named `build`, `dist`, `target` or `.next` counts toward the CI tools a turbo gate is credited with.
+- The shell gate keeps scripts git lists under `build/`, `dist/`, `target/`, `.next/` and `.turbo/`. Where git cannot answer, one walk per run serves the shell gate, nested discovery and `hashFiles` guards, and it stops after 5s with what it found.
 
 ## [0.11.0] - 2026-12-05
 

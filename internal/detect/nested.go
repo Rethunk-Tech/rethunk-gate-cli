@@ -2,7 +2,6 @@ package detect
 
 import (
 	"context"
-	"io/fs"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -112,32 +111,11 @@ func discoverNested(ctx context.Context, root string) []string {
 		}
 		dirs = append(dirs, dir)
 	}
-	if files, ok := gitFiles(ctx, root); ok {
-		for _, f := range files {
-			if slices.Contains(nestedManifests, filepath.Base(f)) {
-				add(f)
-			}
+	files, _ := projectFiles(ctx, root)
+	for _, f := range files {
+		if slices.Contains(nestedManifests, filepath.Base(f)) {
+			add(f)
 		}
-	} else {
-		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil //nolint:nilerr // one unreadable directory must not hide the rest
-			}
-			rel, relErr := filepath.Rel(root, path)
-			if relErr != nil {
-				return relErr
-			}
-			if d.IsDir() {
-				if rel != "." && (nestedSkipped[d.Name()] || strings.HasPrefix(d.Name(), ".") || strings.Count(filepath.ToSlash(rel), "/") >= nestedMaxDepth) {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if slices.Contains(nestedManifests, d.Name()) {
-				add(rel)
-			}
-			return nil
-		})
 	}
 	slices.Sort(dirs)
 	return dirs
@@ -146,7 +124,7 @@ func discoverNested(ctx context.Context, root string) []string {
 // nestedAllowed reports whether no component of rel is skipped or hidden.
 func nestedAllowed(rel string) bool {
 	for part := range strings.SplitSeq(rel, "/") {
-		if nestedSkipped[part] || strings.HasPrefix(part, ".") {
+		if skippedDir(part) {
 			return false
 		}
 	}

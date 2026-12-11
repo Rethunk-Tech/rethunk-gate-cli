@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -226,9 +227,27 @@ func TestGitFilesDropsFilesMissingFromTheWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	scripts, ok := gitScripts(t.Context(), root)
-	qt.Assert(t, qt.IsTrue(ok))
-	qt.Check(t, qt.DeepEquals(scripts, []string{"b.sh"}), qt.Commentf("scripts = %v", scripts))
+	// A tracked script under build/ is the project's own; vendored ones are not.
+	testutil.Write(t, root, "build/rel.sh", "true\n")
+	testutil.Write(t, root, "vendor/dep/install.sh", "true\n")
+	scripts := shellScripts(t.Context(), root)
+	qt.Check(t, qt.DeepEquals(scripts, []string{"b.sh", "build/rel.sh"}), qt.Commentf("scripts = %v", scripts))
+
+	// Without git the walk stands in: it skips generated trees, serves every
+	// caller from one listing, and returns at once under a spent deadline.
+	plain := t.TempDir()
+	testutil.Write(t, plain, "a.sh", "true\n")
+	testutil.Write(t, plain, "build/rel.sh", "true\n")
+	testutil.Write(t, plain, "svc/go.mod", "module svc\n")
+	ctx := context.WithValue(withPath(t, t.TempDir()), filesMemoKey{}, &filesMemo{m: map[string]filesResult{}})
+	qt.Check(t, qt.DeepEquals(shellScripts(ctx, plain), []string{"a.sh"}))
+	testutil.Write(t, plain, "late.sh", "true\n")
+	qt.Check(t, qt.DeepEquals(shellScripts(ctx, plain), []string{"a.sh"}))
+	qt.Check(t, qt.DeepEquals(discoverNested(ctx, plain), []string{"svc"}))
+	qt.Check(t, qt.IsTrue(matchesAnyFile(ctx, plain, []string{"svc/*.mod"})))
+	spent, cancel := context.WithCancel(withPath(t, t.TempDir()))
+	cancel()
+	qt.Check(t, qt.HasLen(shellScripts(spent, plain), 0))
 }
 
 // bun collects *.test.*, *.spec.*, *_test.* and *_spec.* -- not `.test.`

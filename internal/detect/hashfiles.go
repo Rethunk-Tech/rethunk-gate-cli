@@ -2,9 +2,7 @@ package detect
 
 import (
 	"context"
-	"io/fs"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -80,34 +78,12 @@ func hashFilesGuardFalse(ctx context.Context, root, cond string) bool {
 // what git tracks plus what it would track; where git cannot answer, a walk
 // that skips vendored and generated trees stands in.
 func matchesAnyFile(ctx context.Context, root string, globs []string) bool {
-	files, ok := gitFiles(ctx, root)
-	if !ok {
-		files = walkFiles(root)
-	}
+	files, _ := projectFiles(ctx, root)
 	return slices.ContainsFunc(files, func(rel string) bool {
 		return slices.ContainsFunc(globs, func(g string) bool {
 			return globMatch(strings.Split(strings.TrimPrefix(g, "./"), "/"), strings.Split(rel, "/"))
 		})
 	})
-}
-
-func walkFiles(root string) []string {
-	var found []string
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return fs.SkipDir
-		}
-		if d.IsDir() {
-			if p != root && scriptDirsSkipped[d.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, _ := filepath.Rel(root, p)
-		found = append(found, filepath.ToSlash(rel))
-		return nil
-	})
-	return found
 }
 
 func globMatch(pat, name []string) bool {

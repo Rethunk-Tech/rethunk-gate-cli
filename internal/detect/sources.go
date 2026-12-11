@@ -938,7 +938,7 @@ func hasDotnetTest(root string) bool {
 			return err
 		}
 		if d.IsDir() {
-			if path != "." && (d.Name() == "bin" || d.Name() == "obj" || d.Name() == ".git" || nestedSkipped[d.Name()]) {
+			if path != "." && (d.Name() == "bin" || d.Name() == "obj" || skippedDir(d.Name())) {
 				return fs.SkipDir
 			}
 			return nil
@@ -961,10 +961,10 @@ func hasDotnetTest(root string) bool {
 	return found
 }
 
-// scriptDirsSkipped are directories whose shell scripts are not the
-// project's. Vendored and generated trees hold thousands of them, and a gate
-// that failed on a dependency's installer would be reporting on code the
-// project cannot change.
+// scriptDirsSkipped are the directories the no-git walk stays out of: their
+// files are not the project's. Vendored and generated trees hold thousands of
+// scripts, and a gate that failed on a dependency's installer would be
+// reporting on code the project cannot change.
 var scriptDirsSkipped = map[string]bool{
 	".git": true, "node_modules": true, ".venv": true, "vendor": true,
 	"target": true, "dist": true, "build": true, ".next": true, ".turbo": true,
@@ -989,33 +989,38 @@ var scriptDirsSkipped = map[string]bool{
 // Paths are relative because the whole list is the gate's argv. The summary
 // on screen is a count; --list prints the command in full.
 func shellScripts(ctx context.Context, root string) []string {
-	if tracked, ok := gitScripts(ctx, root); ok {
-		return tracked
-	}
-	return walkScripts(root)
+	files, _ := projectFiles(ctx, root)
+	// git already left out what the project ignores, so a build/ it lists is
+	// the project's own; installed code can still be tracked.
+	return slices.DeleteFunc(slices.Clone(files), func(name string) bool {
+		return !strings.HasSuffix(name, ".sh") || slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return vendoredDirs[part] })
+	})
 }
 
-// gitScripts asks git which .sh files belong to the project. The bool reports
-// whether git answered at all, so an unusable answer is never mistaken for a
-// project with no scripts.
-func gitScripts(ctx context.Context, root string) ([]string, bool) {
-	all, ok := gitFiles(ctx, root)
-	if !ok {
-		return nil, false
-	}
-	return slices.DeleteFunc(slices.Clone(all), func(name string) bool {
-		return !strings.HasSuffix(name, ".sh") || slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return scriptDirsSkipped[part] })
-	}), true
+// vendoredDirs hold code the project installed and cannot change.
+var vendoredDirs = map[string]bool{".git": true, "node_modules": true, ".venv": true, "vendor": true}
+
+// skippedDir reports a directory no manifest or test file is looked for
+// under: nestedSkipped, or hidden.
+func skippedDir(name string) bool {
+	return nestedSkipped[name] || strings.HasPrefix(name, ".")
 }
 
-// gitFiles lists the files git tracks or would track under root,
-// slash-separated, sorted. Callers filter: the argv stays a constant, which is
-// what makes running git here safe.
-func gitFiles(ctx context.Context, root string) ([]string, bool) {
+// projectFiles lists the project's files under root, slash-separated and
+// sorted: what git tracks or would track, else a walk that skips
+// scriptDirsSkipped. The bool reports that git answered. Callers filter: the
+// argv stays a constant, which is what makes running git here safe.
+func projectFiles(ctx context.Context, root string) ([]string, bool) {
+	list := func() ([]string, bool) {
+		if files, ok := listGitFiles(ctx, root); ok {
+			return files, true
+		}
+		return walkProject(ctx, root), false
+	}
 	if m, _ := ctx.Value(filesMemoKey{}).(*filesMemo); m != nil {
-		return m.get(root, func() ([]string, bool) { return listGitFiles(ctx, root) })
+		return m.get(root, list)
 	}
-	return listGitFiles(ctx, root)
+	return list()
 }
 
 type (
@@ -1097,11 +1102,17 @@ func repoPath(name string) bool {
 // otherwise hang every run in that repository. A var so a test need not wait it out.
 var gitDeadline = 5 * time.Second
 
-// walkScripts is the fallback where git cannot answer: a directory that is not
-// a repository, or a machine without git.
-func walkScripts(root string) []string {
+// walkProject is the fallback where git cannot answer: a directory that is not
+// a repository, or a machine without git. It stops at gitDeadline with what
+// it has, so a tree that is no project (a home directory) cannot hang a run.
+func walkProject(ctx context.Context, root string) []string {
+	ctx, cancel := context.WithTimeout(ctx, gitDeadline)
+	defer cancel()
 	var found []string
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return fs.SkipAll
+		}
 		if err != nil {
 			return nil //nolint:nilerr // one unreadable directory must not hide the rest
 		}
@@ -1109,9 +1120,6 @@ func walkScripts(root string) []string {
 			if path != root && scriptDirsSkipped[d.Name()] {
 				return fs.SkipDir
 			}
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".sh") {
 			return nil
 		}
 		if rel, err := filepath.Rel(root, path); err == nil {
@@ -1788,7 +1796,7 @@ func hasBunTests(root string) bool {
 			return fs.SkipAll
 		}
 		if d.IsDir() {
-			if path != root && (nestedSkipped[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
+			if path != root && skippedDir(d.Name()) {
 				return fs.SkipDir
 			}
 			return nil

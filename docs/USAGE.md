@@ -435,9 +435,10 @@ Each action is a `note:`. `gate run` names are checked first.
 
 ### The shell gate
 
-Files from `git ls-files --cached --others --exclude-standard -- '*.sh'`. No
-repo / no git: walk, skip `node_modules`, `.venv`, `vendor`, `target`, `dist`,
-`build`, `.next`, `.turbo`. Relative, sorted. Detection internals:
+The `.sh` files `git ls-files --cached --others --exclude-standard` lists,
+outside `node_modules`, `.venv` and `vendor`. No repo / no git: walk, also
+skipping `target`, `dist`, `build`, `.next`, `.turbo`, and stopping after 5s
+with what it found. Relative, sorted. Detection internals:
 [AGENTS.md](../AGENTS.md#detection).
 
 Display is `shellcheck (N scripts)`; `--list` `runs` and `--json` `argv` hold

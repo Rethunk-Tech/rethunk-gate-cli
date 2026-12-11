@@ -54,7 +54,7 @@ func fuzzGates(root string) []Gate {
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if path != "." && (name == "vendor" || name == "node_modules" || name == "testdata" || strings.HasPrefix(name, ".") || Exists(filepath.Join(root, path, "go.mod"))) {
+			if path != "." && (skippedDir(name) || Exists(filepath.Join(root, path, "go.mod"))) {
 				return fs.SkipDir
 			}
 			return nil
