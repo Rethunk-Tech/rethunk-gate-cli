@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -64,6 +65,11 @@ func fuzzGates(root string) []Gate {
 		body, err := readSmallFS(fsys, path)
 		if err != nil {
 			return nil //nolint:nilerr // an unreadable file holds no targets
+		}
+		// Every match holds this literal, and scanning for it is far cheaper
+		// than the multiline regex over each test file.
+		if !bytes.Contains(body, []byte("*testing.F)")) {
+			return nil
 		}
 		for _, m := range fuzzTarget.FindAllSubmatch(body, -1) {
 			dir := "./" + filepath.Dir(path)
