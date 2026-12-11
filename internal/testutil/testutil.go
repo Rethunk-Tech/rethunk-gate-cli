@@ -152,7 +152,7 @@ func awaitForks() {
 // any other failure fails it, so a broken fixture is never a silent skip.
 func Git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	full := append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always"}, args...)
+	full := append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-c", "maintenance.auto=false"}, args...)
 	cmd := exec.CommandContext(t.Context(), "git", full...) //nolint:gosec // fixed git operations on a test repository
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")

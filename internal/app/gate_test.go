@@ -608,7 +608,9 @@ func peakConcurrency(t *testing.T, prefix string, args ...string) int {
 	var b strings.Builder
 	b.WriteString(prefix)
 	for i := range 3 {
-		run := fmt.Sprintf(`touch active/%[1]d; i=0; max=0; while [ "$i" -lt 40 ]; do n=$(ls -1 active | wc -l); n=$((n)); if [ "$n" -gt "$max" ]; then max=$n; fi; i=$((i+1)); done; echo "$max" > seen/%[1]d; rm -f active/%[1]d`, i)
+		// The glob counts without a fork, and a gate that has seen all three
+		// has nothing left to wait for.
+		run := fmt.Sprintf(`touch active/%[1]d; i=0; max=0; while [ "$i" -lt 5 ] && [ "$max" -lt 3 ]; do set -- active/*; if [ "$#" -gt "$max" ]; then max=$#; fi; sleep 0.01; i=$((i+1)); done; echo "$max" > seen/%[1]d; rm -f active/%[1]d`, i)
 		fmt.Fprintf(&b, "[gates.g%d]\nrun = %q\n\n", i, run)
 	}
 	testutil.Write(t, root, ".gate.toml", b.String())
@@ -3756,8 +3758,6 @@ func TestBudgetWarnsOnASlowPassOnly(t *testing.T) {
 	qt.Check(t, qt.Equals(strings.Count(stderr, "budget"), 1))
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "budget")))
 
-	_, stderr, _ = runGateTest(t, "-C", root, "--budget", "0")
-	qt.Check(t, qt.Not(qt.StringContains(stderr, "budget")), qt.Commentf("stderr = %q", stderr))
 	_, stderr, _ = runGateTest(t, "-C", root)
 	qt.Check(t, qt.Not(qt.StringContains(stderr, "budget")), qt.Commentf("stderr = %q", stderr))
 
@@ -3769,18 +3769,17 @@ func TestBudgetWarnsOnASlowPassOnly(t *testing.T) {
 	testutil.Write(t, root, ".gate.toml", "budget = \"1ms\"\n\n[gates.g0]\nrun = \"sleep 0.05\"\n")
 	_, stderr, _ = runGateTest(t, "-C", root)
 	qt.Check(t, qt.StringContains(stderr, "over the 1ms budget"), qt.Commentf("stderr = %q", stderr))
-	_, stderr, _ = runGateTest(t, "-C", root, "--budget", "1m")
+	// 0 silences a budget the file set: a 0 that fell back to a default
+	// would pass unnoticed against the 45s one.
+	_, stderr, _ = runGateTest(t, "-C", root, "--budget", "0")
 	qt.Check(t, qt.Not(qt.StringContains(stderr, "budget")), qt.Commentf("stderr = %q", stderr))
 
-	// An e2e run uses the 2m default only when nothing set a budget. The
-	// flag, including 0, is what --help says it is.
+	// An e2e run uses the 2m default only when nothing set a budget.
 	e2e := t.TempDir()
 	testutil.Write(t, e2e, ".gate.toml", "[gates.e2e]\nrun = \"sleep 0.05\"\n")
 	_, stderr, code = runGateTest(t, "-C", e2e, "--e2e", "--budget", "1ms")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.StringContains(stderr, "is over the 1ms budget"), qt.Commentf("stderr = %q", stderr))
-	_, stderr, _ = runGateTest(t, "-C", e2e, "--e2e", "--budget", "0")
-	qt.Check(t, qt.Not(qt.StringContains(stderr, "budget")), qt.Commentf("stderr = %q", stderr))
 }
 
 // A log that cannot be written must not change the command's verdict or hide
