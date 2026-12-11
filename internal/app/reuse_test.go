@@ -73,6 +73,14 @@ func TestPassFromAnotherWorktreeIsNotReused(t *testing.T) {
 			setenv(t, "GOFLAGS", "-tags=other")
 		}},
 		{name: "partial pass", first: []string{"run", "g0"}},
+		{name: "full-set pass with a hole", before: func(t *testing.T, other, _ string) {
+			path, ok := repoPassPath(testCtx(t), other)
+			qt.Assert(t, qt.IsTrue(ok))
+			rec, err := readRecordAt(path)
+			qt.Assert(t, qt.IsNil(err))
+			rec.Partial = true
+			qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
+		}},
 		{name: "failed pass", before: func(t *testing.T, other, _ string) {
 			path, ok := repoPassPath(testCtx(t), other)
 			qt.Assert(t, qt.IsTrue(ok))
