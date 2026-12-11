@@ -545,7 +545,7 @@ A program named like one of gate's own words (`doctor`, `run`, `fix`, `record`,
 `limits`, `quick`, `completion`, `man`, the hidden `actions-allowed` and the hidden `isolate-env`) is run as
 `gate -- <word>`, for example `gate -- quick`.
 
-`gate actions-allowed --json` takes no linter: it prints a JSON array with one
+`gate actions-allowed --help` prints its usage. `gate actions-allowed --json` takes no linter: it prints a JSON array with one
 object per `uses:` the repository's allowed-actions settings refuse or cannot
 judge (`ref`, `file`, `line`, `level` `fail` or `warn`, `reason`), and exits 1
 when any is `fail`. An unreadable setting prints `[]` and a note on stderr.

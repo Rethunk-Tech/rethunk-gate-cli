@@ -38,6 +38,14 @@ func reportPartial(e env.Env, why string) {
 	_ = f.Close()
 }
 
+const actionsAllowedHelp = `usage: gate actions-allowed LINTER
+       gate actions-allowed --json
+
+Runs LINTER (the workflow linter), then checks every uses: against the
+repository's allowed-actions settings. --json skips the linter and prints the
+findings as a JSON array.
+`
+
 // runActionsAllowed is the workflows gate's body: actionlint, then the
 // repository's `uses:` against its allowed-actions settings. It is a verb so
 // the gate stays one command whose exit status is the verdict. An unreadable
@@ -51,6 +59,10 @@ func runActionsAllowed(ctx context.Context, dir string, args []string, stdout, s
 // gh. `--json` skips the linter and prints the findings as a JSON array.
 func runActionsAllowedWith(ctx context.Context, dir string, args []string, fetch allowed.Fetcher, stdout, stderr io.Writer) Code {
 	today := time.Now().UTC().Format(time.DateOnly)
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		fmt.Fprint(stdout, actionsAllowedHelp)
+		return Success
+	}
 	if len(args) == 1 && args[0] == "--json" {
 		findings, code := allowedFindings(ctx, dir, fetch, today, stderr)
 		if code == Fatal {

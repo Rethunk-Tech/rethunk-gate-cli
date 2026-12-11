@@ -75,6 +75,10 @@ func TestActionsAllowedVerbArguments(t *testing.T) {
 	dir := t.TempDir()
 	linter := testutil.WriteScript(t, dir, "lint", "#!/bin/sh\nexit 3\n")
 	qt.Check(t, qt.Equals(runActionsAllowed(testCtx(t), dir, []string{linter}, &stdout, &stderr), Code(3)))
+
+	stdout.Reset()
+	qt.Check(t, qt.Equals(runActionsAllowed(testCtx(t), dir, []string{"--help"}, &stdout, &stderr), Success))
+	qt.Check(t, qt.StringContains(stdout.String(), "usage: gate actions-allowed"))
 }
 
 // gh is the only way the check reaches GitHub, so a stand-in on PATH pins the
