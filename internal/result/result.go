@@ -73,14 +73,15 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 		id, _ := git(nil, "rev-parse", "--verify", "HEAD^{tree}")
 		return id
 	}
-	index, ok := git(nil, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	paths3, ok := git(nil, "rev-parse", "--path-format=absolute", "--git-path", "index", "--git-path", "objects", "--show-toplevel")
 	if !ok {
 		return ""
 	}
-	objects, ok := git(nil, "rev-parse", "--path-format=absolute", "--git-path", "objects")
-	if !ok {
+	locs := strings.Split(paths3, "\n")
+	if len(locs) != 3 {
 		return ""
 	}
+	index, objects, top := locs[0], locs[1], locs[2]
 	dir, err := os.MkdirTemp(e.TempDir(), "gate-tree-*")
 	if err != nil {
 		return ""
@@ -121,10 +122,6 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 	}
 	// ls-files lists only what sits under its directory, and the id covers
 	// the whole work tree.
-	top, ok := git(nil, "rev-parse", "--show-toplevel")
-	if !ok {
-		return ""
-	}
 	root = top
 	list := e.Command(ctx, "git", slices.Concat([]string{"-C", root, "-c", "core.fsmonitor="}, add,
 		[]string{"ls-files", "-z", "--modified", "--deleted", "--others", "--exclude-standard"})...)
