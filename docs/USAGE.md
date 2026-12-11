@@ -934,7 +934,7 @@ gate: removed 2 dead run dir(s), 1 go-build dir(s), 0 isolated home(s), 3 log(s)
 
 `gr-*` goes once its pid is gone and it is over an hour old; a
 `go-build<digits>` left loose in that parent goes after a day; logs in gate's own
-directory go after **1 day**, and the oldest beyond 20000 (never one written within the hour). `--quiet` silences the line, not the sweep.
+directory go after **1 day**, and the oldest beyond 20000 (never one written within the hour). `--quiet` silences the line, not the sweep. The pass that kills a dead run's leftover processes reads every process's environment, so it runs at most once a minute (a stamp beside the log directory's `.pruned`); each gate still kills its own leftovers when its command ends.
 `--log` paths are never swept.
 
 ## Result record

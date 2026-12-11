@@ -311,3 +311,16 @@ func checkEmptyDir(t *testing.T, dir string) {
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.HasLen(entries, 0), qt.Commentf("left in %s: %v", dir, entries))
 }
+
+// The dead-run /proc pass runs once per orphanScanEvery, so a bare run's own
+// start does not pay it every time; an aged stamp makes it due again.
+func TestOrphanScanIsPacedByAStamp(t *testing.T) {
+	t.Parallel()
+	setenv(t, "TMPDIR", t.TempDir())
+	e := testEnv(t)
+
+	qt.Check(t, qt.IsTrue(orphanScanDue(e)))
+	qt.Check(t, qt.IsFalse(orphanScanDue(e)))
+	aged(t, filepath.Join(logDir(e), ".pruned-orphans"), 2*orphanScanEvery)
+	qt.Check(t, qt.IsTrue(orphanScanDue(e)))
+}

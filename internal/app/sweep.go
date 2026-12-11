@@ -136,9 +136,26 @@ func reportSweep(e env.Env, w io.Writer, quiet bool) {
 		runs, builds, homes, logs, int(pruneAge.Hours()/24), maxLogs, locks)
 }
 
+// orphanScanEvery paces the dead-run /proc pass.
+const orphanScanEvery = time.Minute
+
+// orphanScanDue renews the pass's stamp beside .pruned. A log directory that
+// cannot be trusted (a planted symlink, a foreign owner) cannot hold the stamp,
+// so the pass runs every time.
+func orphanScanDue(e env.Env) bool {
+	if prepareLogDir(logDir(e)) != nil {
+		return true
+	}
+	return due(filepath.Join(logDir(e), ".pruned-orphans"), orphanScanEvery)
+}
+
 // sweepDeadRuns kills what dead runs left running, then sweeps their files.
+//
+// The /proc pass reads every process's environment, so it is paced like the log
+// walk: a SIGKILLed run's orphans live up to orphanScanEvery longer. Each gate
+// still kills its own orphans when its command ends.
 func sweepDeadRuns(ctx context.Context, e env.Env, w io.Writer, quiet bool) {
-	if orphanScanOf(ctx) {
+	if orphanScanOf(ctx) && orphanScanDue(e) {
 		killDeadRunOrphans()
 	}
 	reportSweep(e, w, quiet)
