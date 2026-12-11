@@ -306,7 +306,7 @@ func (st *runState) defineFlags(flags *flag.FlagSet) {
 
 // parseFlags returns the arguments left after gate's own flags. ok is false
 // when the run is over, with code as its status.
-func (st *runState) parseFlags(args []string, stdout, stderr io.Writer) (rest []string, code Code, ok bool) {
+func (st *runState) parseFlags(ctx context.Context, args []string, stdout, stderr io.Writer) (rest []string, code Code, ok bool) {
 	flags := flag.NewFlagSet("gate", flag.ContinueOnError)
 	var flagOut bytes.Buffer
 	flags.SetOutput(&flagOut)
@@ -336,7 +336,7 @@ func (st *runState) parseFlags(args []string, stdout, stderr io.Writer) (rest []
 	})
 	// The hook is read only when neither flag spoke: a run that asked for a
 	// shape gets it, and every other run stays as warm as the caller's shell.
-	st.opts.isolate = resolveIsolate(st.isolate, st.noIsolate, inPrePushHook())
+	st.opts.isolate = resolveIsolate(st.isolate, st.noIsolate, inPrePushHook(ctx))
 	return flags.Args(), Success, true
 }
 
@@ -613,7 +613,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 		return Fatal
 	}
 
-	args, code, ok := st.parseFlags(args, stdout, stderr)
+	args, code, ok := st.parseFlags(ctx, args, stdout, stderr)
 	if !ok {
 		return code
 	}
@@ -1173,7 +1173,7 @@ func (st *runState) buildGates(ctx context.Context, proj detect.Project, cfg con
 	if len(roles) == 0 && slices.ContainsFunc(opts.gates, declaresCanonVerify) {
 		opts.gates = slices.DeleteFunc(opts.gates, isConventionCanonGate)
 	}
-	st.applyConfig(cfg, roles)
+	st.applyConfig(ctx, cfg, roles)
 
 	// Never fall through to a program of that name. The caller is least
 	// sure what this project has in exactly the case where the fallback
@@ -1213,7 +1213,7 @@ func (st *runState) buildGates(ctx context.Context, proj detect.Project, cfg con
 
 // applyConfig classifies the gates as e2e and takes the run-wide settings the
 // file states that no flag overrode.
-func (st *runState) applyConfig(cfg config.Config, roles []string) {
+func (st *runState) applyConfig(ctx context.Context, cfg config.Config, roles []string) {
 	opts := &st.opts
 	// Only gates the project has are classified: a command the caller
 	// named is run because it was asked for, whatever it is.
@@ -1229,7 +1229,7 @@ func (st *runState) applyConfig(cfg config.Config, roles []string) {
 	// same: the last run already chose those gates, including e2e.
 	opts.skipE2E = !opts.e2e && len(roles) == 0 && !opts.failed
 	// Fuzz is opt-in locally, but a pre-push hook and CI run it.
-	opts.skipFuzz = !opts.fuzz && len(roles) == 0 && !opts.failed && !ciEnv(opts.environ().Getenv) && !inPrePushHook()
+	opts.skipFuzz = !opts.fuzz && len(roles) == 0 && !opts.failed && !ciEnv(opts.environ().Getenv) && !inPrePushHook(ctx)
 	if cfg.HasBudget && !st.budgetSet {
 		st.budget = cfg.Budget
 	}
@@ -1573,10 +1573,10 @@ func runInstall(ctx context.Context, install detect.Install, root string, stderr
 	setProcessGroup(cmd)
 	var killBy time.Time
 	cmd.Cancel = func() error {
-		killBy = time.Now().Add(stopGrace)
+		killBy = time.Now().Add(stopGraceOf(ctx))
 		return interruptProcessGroup(cmd)
 	}
-	cmd.WaitDelay = stopGrace
+	cmd.WaitDelay = stopGraceOf(ctx)
 	cmd.Dir = install.Dir
 	cmd.Env = markRoot(env.From(ctx), root)
 	var out bytes.Buffer

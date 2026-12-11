@@ -120,13 +120,13 @@ run = 'echo "clean=$HOME"'
 // and the parenthesised comm in stat.
 func TestProcessWalkerReadsThisTestFromProc(t *testing.T) {
 	t.Parallel()
-	argv, ppid, ok := procArgv(os.Getpid())
+	argv, ppid, ok := procArgv(t.Context(), os.Getpid())
 	qt.Assert(t, qt.IsTrue(ok))
 	qt.Assert(t, qt.IsTrue(len(argv) > 0))
 	qt.Check(t, qt.IsTrue(ppid >= 1))
 	qt.Check(t, qt.IsFalse(matchPrePushHook(argv)))
-	_ = walkForPrePushHook()
-	_, _, ok = procArgv(-1)
+	_ = walkForPrePushHook(t.Context())
+	_, _, ok = procArgv(t.Context(), -1)
 	qt.Check(t, qt.IsFalse(ok))
 }
 
@@ -143,7 +143,7 @@ func TestProcArgvReadsTheParentOfAProcessNamedWithAParenthesis(t *testing.T) {
 	qt.Assert(t, qt.IsNil(cmd.Start()))
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
 
-	_, ppid, ok := procArgv(cmd.Process.Pid)
+	_, ppid, ok := procArgv(t.Context(), cmd.Process.Pid)
 	qt.Check(t, qt.IsTrue(ok))
 	qt.Check(t, qt.Equals(ppid, os.Getpid()))
 }

@@ -68,13 +68,11 @@ func TestFuzzGateFailsOnACrasherNamesItsFileAndRecordsCleanTargets(t *testing.T)
 }
 
 func TestFuzzGateIsOptInLocallyAndOnInAHookOrCI(t *testing.T) {
+	t.Parallel()
 	root := fuzzRepo(t, fuzzModule)
 	setenv(t, "CI", "")
 	setenv(t, "GITHUB_ACTIONS", "")
 	setenv(t, "GATE_FUZZ", "")
-	prev := inPrePushHook
-	t.Cleanup(func() { inPrePushHook = prev })
-	inPrePushHook = func() bool { return false }
 
 	listed := func(args ...string) string {
 		stdout, stderr, code := runGateTest(t, append([]string{"-C", root, "--list"}, args...)...)
@@ -86,9 +84,9 @@ func TestFuzzGateIsOptInLocallyAndOnInAHookOrCI(t *testing.T) {
 	setenv(t, "GATE_FUZZ", "1")
 	qt.Check(t, qt.Not(qt.StringContains(listed(), "skipped by default")))
 	setenv(t, "GATE_FUZZ", "")
-	inPrePushHook = func() bool { return true }
+	setPrePushHook(t, true)
 	qt.Check(t, qt.Not(qt.StringContains(listed(), "skipped by default")))
-	inPrePushHook = func() bool { return false }
+	setPrePushHook(t, false)
 	setenv(t, "CI", "true")
 	qt.Check(t, qt.Not(qt.StringContains(listed(), "skipped by default")))
 }

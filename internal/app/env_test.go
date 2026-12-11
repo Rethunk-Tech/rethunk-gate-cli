@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
@@ -73,8 +74,44 @@ func getenv(t testing.TB, key string) string {
 	return testEnv(t).Getenv(key)
 }
 
-// testCtx is t's context carrying its environment.
+// testGraces and testHooks hold what a test set for its own runs, by test name.
+var (
+	testGraces sync.Map // test name -> time.Duration
+	testHooks  sync.Map // test name -> func() bool
+)
+
+// testStopGrace is the grace a test's runs get unless it sets its own: short,
+// so a child that ignores SIGINT does not hold a test for the production wait.
+const testStopGrace = time.Second
+
+// setStopGrace sets the SIGINT-to-SIGKILL grace of t's runs.
+func setStopGrace(t *testing.T, d time.Duration) {
+	t.Helper()
+	testGraces.Store(t.Name(), d)
+	t.Cleanup(func() { testGraces.Delete(t.Name()) })
+}
+
+// setPrePushHook pins whether t's runs think they sit in a pre-push hook.
+// Unset it is false: this suite runs inside this repository's own hook, and an
+// ancestor walk would then isolate every gate a test starts.
+func setPrePushHook(t *testing.T, in bool) {
+	t.Helper()
+	testHooks.Store(t.Name(), func() bool { return in })
+	t.Cleanup(func() { testHooks.Delete(t.Name()) })
+}
+
+// testCtx is t's context carrying its environment, stop grace and hook probe.
 func testCtx(t *testing.T) context.Context {
 	t.Helper()
-	return env.With(t.Context(), testEnv(t))
+	ctx := env.With(t.Context(), testEnv(t))
+	grace := testStopGrace
+	if v, ok := testGraces.Load(t.Name()); ok {
+		grace, _ = v.(time.Duration)
+	}
+	ctx = withStopGrace(ctx, grace)
+	probe := func() bool { return false }
+	if v, ok := testHooks.Load(t.Name()); ok {
+		probe, _ = v.(func() bool)
+	}
+	return withPrePushHook(ctx, probe)
 }

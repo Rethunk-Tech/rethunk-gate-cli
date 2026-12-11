@@ -38,15 +38,13 @@ func TestResolveKnownGoodReadsTodaysCacheIntoDoctor(t *testing.T) {
 }
 
 func TestDefaultRunNamesUnreachedTestsAndSkippedFuzz(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n\ntests:\n\tfalse\n")
 	stdout, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.StringContains(stdout, "not run, no gate reaches them: tests"))
 
-	prev := inPrePushHook
-	t.Cleanup(func() { inPrePushHook = prev })
-	inPrePushHook = func() bool { return false }
 	setenv(t, "CI", "")
 	setenv(t, "GITHUB_ACTIONS", "")
 	setenv(t, "GATE_FUZZ", "")

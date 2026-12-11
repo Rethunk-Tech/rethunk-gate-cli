@@ -1324,8 +1324,8 @@ func doubled(limit time.Duration) string {
 }
 
 // stopGrace is how long a timed-out or interrupted gate has between SIGINT
-// and SIGKILL to its process group. A var so a test can shorten it.
-var stopGrace = 5 * time.Second
+// and SIGKILL to its process group; stopGraceOf lets a test shorten it.
+const defaultStopGrace = 5 * time.Second
 
 // isolatedHomeBase is where a throwaway HOME is made: on disk, as a runner's
 // /home/runner is, and outside the temp and runtime directories that tests of
@@ -1384,12 +1384,12 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	setProcessGroup(cmd)
 	var killBy time.Time
 	cmd.Cancel = func() error {
-		killBy = time.Now().Add(stopGrace)
+		killBy = time.Now().Add(stopGraceOf(ctx))
 		return interruptProcessGroup(cmd)
 	}
 	// A child that ignores SIGINT still gets reaped rather than hanging the
 	// run it was supposed to bound.
-	cmd.WaitDelay = stopGrace
+	cmd.WaitDelay = stopGraceOf(ctx)
 	cmd.Dir = spec.dir
 	cmd.Env = childPWD(quickRaceExit(opts.environ(), pinTempDir(opts.environ(), opts.tempDir, childEnviron(opts.environ()))), spec.dir)
 	// Appended after the process environment, so the gate wins over an
@@ -1471,7 +1471,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	// whatever the command's own status was.
 	select {
 	case <-copied:
-	case <-time.After(stopGrace):
+	case <-time.After(stopGraceOf(ctx)):
 		_ = pr.Close()
 		<-copied
 		res.logCut = true

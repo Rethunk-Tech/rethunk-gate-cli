@@ -37,11 +37,9 @@ func TestATimedOutGateRunsItsInterruptHandler(t *testing.T) {
 // SIGINT is a request. Anything in the group that ignores it is SIGKILLed
 // once the grace runs out, or the timeout bounds nothing.
 func TestAGateIgnoringSigintIsKilledAfterTheGrace(t *testing.T) {
-	// Not parallel: it rewrites stopGrace, and parallel tests only resume
-	// once every serial test, and this cleanup, has finished.
-	orig := stopGrace
-	stopGrace = 80 * time.Millisecond
-	t.Cleanup(func() { stopGrace = orig })
+	t.Parallel()
+	const stopGrace = 80 * time.Millisecond
+	setStopGrace(t, stopGrace)
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	// sh starts the background sleep with SIGINT ignored, so both the shell
 	// and a worker it started refuse it.
@@ -75,11 +73,9 @@ func TestAGateIgnoringSigintIsKilledAfterTheGrace(t *testing.T) {
 // stop that reaches only the package manager leaves the postinstall child
 // running, holding whatever port or lock it took.
 func TestAnInstallIsBoundedAndItsWholeGroupStopped(t *testing.T) {
-	// Not parallel: it shortens the SIGINT-to-SIGKILL grace, which the
-	// install runner shares with the gate runner.
-	orig := stopGrace
-	stopGrace = 50 * time.Millisecond
-	t.Cleanup(func() { stopGrace = orig })
+	t.Parallel()
+	const stopGrace = 50 * time.Millisecond
+	setStopGrace(t, stopGrace)
 
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	// The child ignores SIGINT, so only the SIGKILL at the end of the grace

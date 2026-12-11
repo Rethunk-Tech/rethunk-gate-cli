@@ -266,10 +266,8 @@ func TestRunFailPropagatesExactExitCode(t *testing.T) {
 // exec bounds the wait for the pipe with ErrWaitDelay, and reading that as a
 // status inverted exactly the one case that matters: success.
 func TestAPassingCommandThatLeavesAWriterBehindStillPasses(t *testing.T) {
-	// Not parallel: it shortens stopGrace, the pipe wait this case sits out.
-	orig := stopGrace
-	stopGrace = 50 * time.Millisecond
-	t.Cleanup(func() { stopGrace = orig })
+	t.Parallel()
+	setStopGrace(t, 50*time.Millisecond)
 	log := tempLog(t)
 
 	_, stderr, code := runGateTest(t, "--log", log, "sh", "-c", "sleep 30 & exit 0")
@@ -3972,9 +3970,8 @@ func TestChdirErrorForms(t *testing.T) {
 // A deadline that passes while gate waits out the log pipe of a command that
 // already exited stopped nothing, so the command's own status is the verdict.
 func TestDeadlineDuringThePipeWaitKeepsTheCommandsStatus(t *testing.T) {
-	orig := stopGrace
-	stopGrace = 2 * time.Second
-	t.Cleanup(func() { stopGrace = orig })
+	t.Parallel()
+	setStopGrace(t, 2*time.Second)
 
 	for _, want := range []Code{Success, 7} {
 		_, stderr, code := runGateTest(t, "--timeout", "1s", "--log", tempLog(t), "sh", "-c", "(sleep 20 &); sleep 0.2; exit "+strconv.Itoa(int(want)))
@@ -3986,9 +3983,8 @@ func TestDeadlineDuringThePipeWaitKeepsTheCommandsStatus(t *testing.T) {
 // A failing command whose background writer outlived it has a log that ends
 // early as much as a passing one does, and the note says so.
 func TestAFailingCommandThatLeavesAWriterBehindNotesTheCutLog(t *testing.T) {
-	orig := stopGrace
-	stopGrace = 50 * time.Millisecond
-	t.Cleanup(func() { stopGrace = orig })
+	t.Parallel()
+	setStopGrace(t, 50*time.Millisecond)
 
 	_, stderr, code := runGateTest(t, "--log", tempLog(t), "sh", "-c", "(sleep 30; echo late) & echo early; exit 3")
 	qt.Check(t, qt.Equals(code, Code(3)), qt.Commentf("stderr = %q", stderr))
@@ -3998,10 +3994,8 @@ func TestAFailingCommandThatLeavesAWriterBehindNotesTheCutLog(t *testing.T) {
 // A stopped command and a child that both ignore SIGINT get one grace between
 // them, not one for the command and another for the child holding the log.
 func TestStoppedGateWaitsOneGraceForACommandAndItsChild(t *testing.T) {
-	// Not parallel: it rewrites stopGrace.
-	orig := stopGrace
-	stopGrace = 2 * time.Second
-	t.Cleanup(func() { stopGrace = orig })
+	t.Parallel()
+	setStopGrace(t, 2*time.Second)
 
 	start := time.Now()
 	_, stderr, code := runGateTest(t, "--timeout", "300ms", "--log", tempLog(t), "sh", "-c", `trap "" INT; sleep 30 & sleep 30`)
@@ -4012,10 +4006,8 @@ func TestStoppedGateWaitsOneGraceForACommandAndItsChild(t *testing.T) {
 // The install half of the same rule: a deadline that passes while gate waits
 // out a finished install's pipe leaves the install's own failure standing.
 func TestInstallExitingZeroWithAChildHoldingItsOutputSucceeds(t *testing.T) {
-	// Not parallel: it rewrites stopGrace.
-	orig := stopGrace
-	stopGrace = time.Second
-	t.Cleanup(func() { stopGrace = orig })
+	t.Parallel()
+	setStopGrace(t, time.Second)
 
 	root := t.TempDir()
 	proj := detect.Project{Root: root, Installs: []detect.Install{{Dir: root, Argv: []string{"sh", "-c", "(sleep 4 &); echo installed; exit 0"}}}}
@@ -4025,10 +4017,8 @@ func TestInstallExitingZeroWithAChildHoldingItsOutputSucceeds(t *testing.T) {
 }
 
 func TestInstallDeadlineDuringThePipeWaitKeepsItsFailure(t *testing.T) {
-	// Not parallel: it rewrites stopGrace.
-	orig := stopGrace
-	stopGrace = 2 * time.Second
-	t.Cleanup(func() { stopGrace = orig })
+	t.Parallel()
+	setStopGrace(t, 2*time.Second)
 
 	root := t.TempDir()
 	proj := detect.Project{Root: root, Installs: []detect.Install{{Dir: root, Argv: []string{"sh", "-c", "(sleep 20 &); sleep 0.2; exit 7"}}}}

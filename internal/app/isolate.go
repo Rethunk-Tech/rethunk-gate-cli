@@ -51,22 +51,16 @@ const prePushProcs = 8
 // Detecting the hook must never hold a run up.
 const psDeadline = 2 * time.Second
 
-// inPrePushHook reports whether gate was started by a git pre-push hook.
+// walkForPrePushHook reports whether gate was started by a git pre-push hook.
 //
 // Neither git nor lefthook exports a hook name -- measured, not assumed: a
 // pre-push hook's environment holds the same GIT_* variables a pre-commit one
 // does, and lefthook sets no LEFTHOOK_HOOK. What both do is leave the
 // process that ran the hook above it, so the hook is read from there.
-//
-// A var so this repository's suite can pin it off: that suite runs inside
-// this repository's own pre-push hook, and results that change depending on
-// who started the test binary are a trap for whoever debugs them.
-var inPrePushHook = walkForPrePushHook
-
-func walkForPrePushHook() bool {
+func walkForPrePushHook(ctx context.Context) bool {
 	pid := os.Getpid()
 	for range prePushProcs {
-		argv, ppid, ok := procArgv(pid)
+		argv, ppid, ok := procArgv(ctx, pid)
 		if !ok {
 			return false
 		}
@@ -123,7 +117,7 @@ func gitSubcommand(args []string) string {
 // and from ps otherwise. ok is false where neither answers -- Windows has no
 // ps and no /proc -- which ends the walk: without the process tree there is no
 // hook to find, and --isolate covers the run.
-func procArgv(pid int) (argv []string, ppid int, ok bool) {
+func procArgv(ctx context.Context, pid int) (argv []string, ppid int, ok bool) {
 	if raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); err == nil {
 		for field := range strings.SplitSeq(string(raw), "\x00") {
 			if field != "" {
@@ -152,7 +146,7 @@ func procArgv(pid int) (argv []string, ppid int, ok bool) {
 
 	// BSDs and macOS have no /proc. One ps call answers both questions; its
 	// argv column may be truncated, which costs a recognisable "push" only.
-	psCtx, cancel := context.WithTimeout(context.Background(), psDeadline)
+	psCtx, cancel := context.WithTimeout(ctx, psDeadline)
 	defer cancel()
 	out, err := exec.CommandContext(psCtx, "ps", "-o", "ppid=", "-o", "args=", "-p", strconv.Itoa(pid)).Output() //nolint:gosec // fixed argv, pid is this process's ancestor
 	if err != nil {
