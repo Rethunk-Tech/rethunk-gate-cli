@@ -228,6 +228,11 @@ type runState struct {
 	noIsolate   bool
 	resultPath  string // --result FILE
 	dir         string // -C, for a relative --result
+	// What detectGates read, before any role narrowed it: fullSet builds the
+	// bare run's gates from it instead of detecting the project again.
+	detected    detect.Project
+	detectedCfg config.Config
+	hasDetected bool
 }
 
 // durationFlag adapts a duration setter to flag.Func.
@@ -723,7 +728,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 		return code
 	}
 	st.setBudget(project, configured, roles)
-	st.fullSet(ctx, dir, len(roles) > 0)
+	st.fullSet(ctx, len(roles) > 0)
 	return runGates(ctx, *opts, stdout, stderr)
 }
 
@@ -929,13 +934,14 @@ func writeRequestedListing(stdout, stderr io.Writer, project detect.Project, con
 
 // fullSet reads what a bare run here would run into opts.fullRoles, so a
 // named run's record can tell when it has become the whole pass.
-func (st *runState) fullSet(ctx context.Context, dir string, named bool) {
-	if !st.opts.partial || st.opts.root == "" || (!named && !st.opts.failed) || st.opts.quick {
+func (st *runState) fullSet(ctx context.Context, named bool) {
+	if !st.opts.partial || st.opts.root == "" || (!named && !st.opts.failed) || st.opts.quick || !st.hasDetected {
 		return
 	}
 	full := *st
 	full.opts.gates, full.opts.optIn, full.opts.failed = nil, nil, false
-	project, cfg, _, ok := full.detectGates(ctx, dir, nil, io.Discard)
+	cfg := st.detectedCfg
+	project, _, ok := full.buildGates(ctx, st.detected, cfg, nil, io.Discard)
 	if !ok {
 		return
 	}
@@ -1045,6 +1051,7 @@ func (st *runState) detectGates(ctx context.Context, dir string, roles []string,
 	if st.opts.quick {
 		roles = quickRoles(cfg)
 	}
+	st.detected, st.detectedCfg, st.hasDetected = proj, cfg, true
 	project, code, ok = st.buildGates(ctx, proj, cfg, roles, stderr)
 	if ok && st.opts.quick {
 		had := len(st.opts.gates)
