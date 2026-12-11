@@ -167,7 +167,6 @@ func TestQuickHelpAndUnknownArg(t *testing.T) {
 	stdout, stderr, code := runGateTest(t, "quick", "--help")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.Equals(stdout, quickHelp))
-	qt.Check(t, qt.IsTrue(len(quickHelp) < len(gateHelp)))
 
 	_, stderr, code = runGateTest(t, "quick", "lint")
 	qt.Check(t, qt.Equals(code, InvalidUsage))

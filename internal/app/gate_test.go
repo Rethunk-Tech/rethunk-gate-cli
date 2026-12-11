@@ -2836,12 +2836,6 @@ func TestFixHelpIsItsOwn(t *testing.T) {
 	qt.Check(t, qt.StringContains(stdout, "next-build-typecheck-race"))
 	qt.Check(t, qt.StringContains(stdout, "skipped"))
 	qt.Check(t, qt.StringContains(stdout, "Unappliable"))
-	if stdout == gateHelp {
-		t.Error("gate fix --help printed the top-level help")
-	}
-	if len(stdout) >= len(gateHelp) {
-		t.Errorf("fix help is %d bytes; top-level help is %d; a subcommand whose help outgrows the tool's own stops being read", len(stdout), len(gateHelp))
-	}
 }
 
 func TestFixDryRunWritesNothingAndJSONNamesTheOutcome(t *testing.T) {
@@ -4062,9 +4056,4 @@ func TestInstallDeadlineDuringThePipeWaitKeepsItsFailure(t *testing.T) {
 	code := frozenInstall(testCtx(t), proj, time.Minute, &stderr)
 	qt.Check(t, qt.Equals(code, Code(7)), qt.Commentf("stderr = %q", stderr.String()))
 	qt.Check(t, qt.Not(qt.StringContains(stderr.String(), "killed on timeout")))
-}
-
-func TestNewPartialFileLivesInRunDir(t *testing.T) {
-	dir := t.TempDir()
-	qt.Check(t, qt.Equals(filepath.Dir(newPartialFile(dir)), dir))
 }

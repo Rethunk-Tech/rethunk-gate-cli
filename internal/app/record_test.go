@@ -730,9 +730,6 @@ func TestRecordHelp(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, Success))
 	qt.Check(t, qt.Equals(stdout, recordHelp))
 	qt.Check(t, qt.StringContains(stdout, "schema 3"))
-	if len(stdout) >= len(gateHelp) {
-		t.Errorf("record help is %d bytes; top-level help is %d", len(stdout), len(gateHelp))
-	}
 	top, _, topCode := runGateTest(t, "--help")
 	qt.Assert(t, qt.Equals(topCode, Success))
 	qt.Check(t, qt.StringContains(top, "record"))

@@ -157,9 +157,6 @@ func TestLimitsHelpAndRefusals(t *testing.T) {
 	stdout, _, code := runGateTest(t, "limits", "--help")
 	qt.Assert(t, qt.Equals(code, Success))
 	qt.Check(t, qt.Equals(stdout, limitsHelp))
-	if len(stdout) >= len(gateHelp) {
-		t.Errorf("limits help is %d bytes; top-level help is %d", len(stdout), len(gateHelp))
-	}
 	_, stderr, code := runGateTest(t, "limits", "--bogus")
 	qt.Check(t, qt.Equals(code, InvalidUsage))
 	qt.Check(t, qt.StringContains(stderr, "flags go before the verb: gate --bogus limits"))

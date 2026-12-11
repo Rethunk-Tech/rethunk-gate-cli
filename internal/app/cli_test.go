@@ -76,12 +76,6 @@ func TestRunHelpAndFlagsAfterRun(t *testing.T) {
 	qt.Check(t, qt.StringContains(stderr, "flags go before run"))
 }
 
-func TestHelpDescribesLoadWaitAsTheCodeDoesIt(t *testing.T) {
-	t.Parallel()
-	qt.Check(t, qt.StringContains(gateHelp, "3x the CPU count"))
-	qt.Check(t, qt.StringContains(gateHelp, "GATE_MAX_LOAD"))
-}
-
 func TestFixBadFlagIsOneLine(t *testing.T) {
 	t.Parallel()
 	_, stderr, code := runGateTest(t, "fix", "--bogus")

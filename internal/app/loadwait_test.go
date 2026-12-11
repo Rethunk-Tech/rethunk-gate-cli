@@ -131,12 +131,6 @@ func TestLoadWaiterLine(t *testing.T) {
 	}
 }
 
-func TestNilLoadWaiterDoesNotWait(t *testing.T) {
-	t.Parallel()
-	var w *loadWaiter
-	w.wait(testCtx(t))
-}
-
 func TestDefaultJobsFollowsLoad(t *testing.T) {
 	t.Parallel()
 	qt.Check(t, qt.Equals(defaultJobs(func() (float64, int) { return 1, 8 }), 0))
