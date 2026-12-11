@@ -753,7 +753,7 @@ func (st *runState) listReuse(ctx context.Context, project detect.Project, comma
 	}
 	// The gates a run would judge, as dropE2E leaves them after the listing.
 	ropts := *opts
-	ropts.gates = slices.DeleteFunc(slices.Clone(opts.gates), func(g gateSpec) bool { return opts.leavesOut(g) })
+	ropts.gates = opts.judged()
 	if r, why := findReuse(ctx, project.Root, ropts, false); why == "" {
 		opts.reuse = &r
 	}

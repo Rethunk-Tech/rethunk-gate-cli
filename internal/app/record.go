@@ -245,6 +245,13 @@ func reuseVerdict(reusable bool, why string) recordReuse {
 	return recordReuse{Reason: why}
 }
 
+// onRequestOnly is whether a bare run leaves g out: e2e and fuzz gates run
+// only when asked for.
+// judged is the gates a bare run judges, as dropE2E leaves them.
+func (o options) judged() []gateSpec {
+	return slices.DeleteFunc(slices.Clone(o.gates), o.leavesOut)
+}
+
 // recordReuseFor answers the reuse question for dir by building the same gate
 // list a run would, then asking the same checks a run's skip does. It never
 // writes: a pass borrowed from another worktree is carried in memory only, as
@@ -286,10 +293,7 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 	st.prepareGates(ctx, &project, roles)
 	opts := st.opts
 	if len(roles) == 0 {
-		// The gates a bare run would judge, as dropE2E leaves them.
-		opts.gates = slices.DeleteFunc(slices.Clone(opts.gates), func(g gateSpec) bool {
-			return opts.leavesOut(g)
-		})
+		opts.gates = opts.judged()
 		if len(opts.gates) == 0 {
 			return false, "no gates"
 		}
@@ -313,9 +317,7 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 	}
 	full.prepareGates(ctx, &fullProj, nil)
 	fullOpts := full.opts
-	fullOpts.gates = slices.DeleteFunc(slices.Clone(fullOpts.gates), func(g gateSpec) bool {
-		return fullOpts.leavesOut(g)
-	})
+	fullOpts.gates = fullOpts.judged()
 	return requestedPass(ctx, project.Root, fullOpts, roles)
 }
 
