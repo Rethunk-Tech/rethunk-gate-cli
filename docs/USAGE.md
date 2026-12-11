@@ -354,7 +354,8 @@ exclude = ["python-app-broken", ".github/test-fixtures/*-unformatted"]
 
 `path.Match` against the gate's directory name and its last segment. User +
 project entries join. Directory-named gates, and the `canon` role; turn other
-roles off by configuring them. `--list` notes each; its frozen install is
+roles off by configuring them. `--list` notes each, naming the file the
+matching entry came from (`.gate.toml`, or the user file's path); its frozen install is
 skipped. Empty or unreadable patterns are refused. `exclude = ["canon"]`
 turns the `canon` gate off.
 
@@ -570,7 +571,8 @@ set and prints `gate: N gate(s) skipped in CI (ci = false in .gate.toml)`;
 `gate run <name>` still runs it there. `--list` marks it
 `ci = false, skipped in CI`, and `--json` `"local_only": true` (with
 `"skipped": true` in CI). A project whose every gate is `ci = false` refuses a
-bare run in CI.
+bare run in CI; one left with only opt-in e2e or fuzz gates and `ci = false`
+gates refuses it too, naming `ci = false` beside e2e and fuzz.
 
 `dir` is relative to the project root; missing directory refuses the run.
 `env` merges per variable, literal, no `$VAR` expansion, after the inherited

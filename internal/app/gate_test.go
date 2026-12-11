@@ -1998,14 +1998,9 @@ func helpRoles(help string) []string {
 // role the help invents is a promise `gate run <role>` refuses to keep, and a
 // name it lists that is not a role is a vocabulary that does not exist.
 //
-// The expected list is deliberate. It is one literal spelling of the roles,
-// and it is a test's expectation rather than a production copy that can drift
-// unnoticed -- comparing against it fails on a help text that drops, adds or
+// The help's list is generated from detect.Roles, so this compares the
+// extracted text with it: it fails on a help text that drops, adds or
 // reorders a role, and on an extractor that returns nothing.
-//
-// One direction stays out of reach from here: a role added to detect's
-// gateOrder and left out of the help passes, because gateOrder is unexported
-// and the help is the only list this package can see.
 func TestHelpNamesExactlyTheRolesRunAccepts(t *testing.T) {
 	t.Parallel()
 
@@ -2766,6 +2761,18 @@ func TestADeclaredCanonVerifyOutranksTheConvention(t *testing.T) {
 	qt.Check(t, qt.IsFalse(slices.Contains(names, "canon")),
 		qt.Commentf("the convention ran beside the project's own declaration: %v", names))
 	qt.Check(t, qt.Equals(stderr, ""), qt.Commentf("stderr = %q", stderr))
+}
+
+func TestDetectExcludeFromTheUserFileNamesThatFile(t *testing.T) {
+	t.Parallel()
+	root, _ := conventionProject(t, "canon")
+	home := t.TempDir()
+	setenv(t, "XDG_CONFIG_HOME", home)
+	testutil.Write(t, home, "gate/config.toml", "[detect]\nexclude = [\"canon\"]\n")
+
+	stdout, stderr, code := runGateTest(t, "-C", root, "--list")
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.StringContains(stdout, "canon, but detect.exclude in "+filepath.Join(home, "gate", "config.toml")+" leaves it out"))
 }
 
 func TestDetectExcludeTurnsTheCanonGateOff(t *testing.T) {

@@ -52,4 +52,9 @@ func TestLocalOnlyGateIsSkippedInCIWithAReason(t *testing.T) {
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Check(t, qt.Equals(code, InvalidUsage))
 	qt.Check(t, qt.StringContains(stderr, "is ci = false, which a run in CI skips"))
+
+	testutil.Write(t, root, ".gate.toml", "[detect]\nexclude = [\"canon\"]\n\n[gates.local]\nrun = \"true\"\nci = false\n\n[gates.\"test:e2e\"]\nrun = \"echo e2e\"\ne2e = true\n")
+	_, stderr, code = runGateTest(t, "-C", root)
+	qt.Check(t, qt.Equals(code, InvalidUsage))
+	qt.Check(t, qt.StringContains(stderr, "e2e, fuzz or ci = false"))
 }
