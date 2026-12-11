@@ -26,6 +26,11 @@ func TestWithoutToolsKeepsWhatTheEnteringGateNeverRuns(t *testing.T) {
 	qt.Check(t, qt.DeepEquals(kept.Argv, []string{"sh", "-c", "uv run pytest"}))
 	qt.Check(t, qt.Equals(kept.Source, "nested project host: test as detected there"))
 
+	// The keying itself: one multiplexer, told apart by what it runs.
+	qt.Check(t, qt.Equals(enteredKey([]string{"/x/uv", "audit"}), "uv audit"))
+	qt.Check(t, qt.Equals(enteredKey([]string{"uv", "run", "deptry", "."}), "deptry"))
+	qt.Check(t, qt.Equals(enteredKey([]string{"uv", "tool", "run", "x"}), "uv tool"))
+
 	none, roles := WithoutTools(g, "\nuv run ruff check . && uv run pytest && uv audit")
 	qt.Check(t, qt.HasLen(roles, 0))
 	qt.Check(t, qt.HasLen(none.Parts, 0))

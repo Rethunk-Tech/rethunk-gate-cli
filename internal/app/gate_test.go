@@ -2786,6 +2786,18 @@ func TestDetectExcludeTurnsTheCanonGateOff(t *testing.T) {
 	qt.Check(t, qt.StringContains(stdout, "canon, but detect.exclude in .gate.toml leaves it out"))
 }
 
+func TestDetectExcludeTurnsTheGitleaksGateOff(t *testing.T) {
+	t.Parallel()
+	root, _ := conventionProject(t, "gitleaks")
+	testutil.Write(t, root, ".gitleaks.toml", "title = \"x\"\n")
+	testutil.Write(t, root, ".gate.toml", "[detect]\nexclude = [\"gitleaks\"]\n")
+
+	stdout, stderr, code := runGateTest(t, "-C", root, "--list")
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.IsFalse(strings.Contains(stdout, "  gitleaks ")), qt.Commentf("listing = %q", stdout))
+	qt.Check(t, qt.StringContains(stdout, "gitleaks, but detect.exclude in .gate.toml leaves it out"))
+}
+
 func TestTheConventionCanonGateRunsWhenCanonIsPresent(t *testing.T) {
 	t.Parallel()
 	root, canon := conventionProject(t, "canon")
