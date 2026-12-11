@@ -136,16 +136,18 @@ func reportSweep(e env.Env, w io.Writer, quiet bool) {
 		runs, builds, homes, logs, int(pruneAge.Hours()/24), maxLogs, locks)
 }
 
-// prepareTempDirs sweeps what killed runs left, then makes this run's own
-// temp directory, and returns its path (empty when there is no base to make
-// one under). The two go together because they are the same rule seen from
-// both ends: this run clears the last one's leftovers and leaves none of its
-// own.
-func prepareTempDirs(ctx context.Context, e env.Env, w io.Writer, quiet bool) string {
+// sweepDeadRuns kills what dead runs left running, then sweeps their files.
+func sweepDeadRuns(ctx context.Context, e env.Env, w io.Writer, quiet bool) {
 	if orphanScanOf(ctx) {
 		killDeadRunOrphans()
 	}
 	reportSweep(e, w, quiet)
+}
+
+// newRunTemp makes this run's own temp directory and returns its path (empty
+// when there is no base to make one under). It is the other end of the sweep's
+// rule: this run clears the last one's leftovers and leaves none of its own.
+func newRunTemp(e env.Env) string {
 	base := childTempDir(e)
 	if base == "" {
 		return ""

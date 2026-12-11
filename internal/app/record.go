@@ -675,17 +675,42 @@ func fingerprintedFile(name string) bool {
 	return strings.HasPrefix(name, ".env") || name == "go.work" || name == "go.work.sum"
 }
 
+// ignoredListing is a run's one reading of the files git ignores beneath its
+// root: the run fingerprints itself at its start and again when a named pass
+// completes a full record, and both describe what the run started on. A nil
+// listing reads every time.
+type ignoredListing struct {
+	once sync.Once
+	out  string
+}
+
+func (l *ignoredListing) read(ctx context.Context, root string) string {
+	list := func() string {
+		// --directory keeps an ignored node_modules one entry instead of a walk.
+		e := env.From(ctx)
+		cmd := e.Command(ctx, "git", "-C", root, "-c", "core.fsmonitor=", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+		cmd.Env = e.Git("")
+		b, _ := cmd.Output()
+		return string(b)
+	}
+	if l == nil {
+		return list()
+	}
+	l.once.Do(func() { l.out = list() })
+	return l.out
+}
+
 // dotenvFiles hashes those files in the project root, in each directory a gate
 // runs in, and wherever git reports an ignored one beneath the root (a gate
 // that cd's into a package loads that package's .env). Only regular files are
 // read, so a FIFO cannot block the run.
-func dotenvFiles(ctx context.Context, gates []gateSpec, root string) map[string]string {
+func dotenvFiles(ctx context.Context, gates []gateSpec, root string, listing *ignoredListing) map[string]string {
 	paths := map[string]bool{}
-	dirs := []string{root}
+	dirs := map[string]bool{root: true}
 	for _, g := range gates {
-		dirs = append(dirs, g.dir)
+		dirs[g.dir] = true
 	}
-	for _, d := range dirs {
+	for d := range dirs {
 		if d == "" {
 			continue
 		}
@@ -697,15 +722,9 @@ func dotenvFiles(ctx context.Context, gates []gateSpec, root string) map[string]
 		}
 	}
 	if root != "" {
-		// --directory keeps an ignored node_modules one entry instead of a walk.
-		e := env.From(ctx)
-		cmd := e.Command(ctx, "git", "-C", root, "-c", "core.fsmonitor=", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
-		cmd.Env = e.Git("")
-		if b, err := cmd.Output(); err == nil {
-			for rel := range strings.SplitSeq(string(b), "\x00") {
-				if rel != "" && !strings.HasSuffix(rel, "/") && fingerprintedFile(filepath.Base(rel)) {
-					paths[filepath.Join(root, rel)] = true
-				}
+		for rel := range strings.SplitSeq(listing.read(ctx, root), "\x00") {
+			if rel != "" && !strings.HasSuffix(rel, "/") && fingerprintedFile(filepath.Base(rel)) {
+				paths[filepath.Join(root, rel)] = true
 			}
 		}
 	}
@@ -821,7 +840,7 @@ func gateFingerprints(ctx context.Context, opts options) (exact, portable string
 	}
 	_ = enc.Encode(toolchainVersions(ctx, append(slices.Clone(gates), manifestSpecs(opts.root)...)))
 	_ = enc.Encode(gateBinaries(opts.environ(), gates))
-	_ = enc.Encode(dotenvFiles(ctx, gates, opts.root))
+	_ = enc.Encode(dotenvFiles(ctx, gates, opts.root, opts.ignored))
 	_ = enc.Encode(buildEnv(opts.environ()))
 	_ = enc.Encode(opts.memory)
 	sum := sha256.Sum256(buf.Bytes())

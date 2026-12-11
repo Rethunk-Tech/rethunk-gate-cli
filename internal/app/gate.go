@@ -241,6 +241,10 @@ type options struct {
 	partialFile string
 	partialWhy  []string
 
+	// ignored is the run's one listing of git-ignored files, shared by each
+	// fingerprint it takes.
+	ignored *ignoredListing
+
 	// failed re-runs only the gates whose last record status was fail,
 	// timeout, or error. Detection still runs; this only narrows selection.
 	failed bool
@@ -583,7 +587,17 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	// directory its children were pointed at is the only place their
 	// leftovers land -- and this run knows where that is.
 	opts = opts.withEnv(ctx)
-	opts.tempDir = prepareTempDirs(ctx, opts.environ(), stderr, opts.quiet)
+	// The sweep of what killed runs left is independent of everything read
+	// before the first gate, so it runs beside those reads; its line is held
+	// and printed at the join, where it always was in the output.
+	var (
+		before    sync.WaitGroup
+		sweepLine bytes.Buffer
+	)
+	sweepEnv, quiet := opts.environ(), opts.quiet
+	before.Go(func() { sweepDeadRuns(ctx, sweepEnv, &sweepLine, quiet) })
+	defer before.Wait()
+	opts.tempDir = newRunTemp(opts.environ())
 	if opts.tempDir != "" {
 		defer func() { _ = removeAllWritable(opts.tempDir) }()
 	}
@@ -591,7 +605,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	if opts.partialFile = newPartialFile(opts.tempDir); opts.partialFile != "" {
 		defer func() { _ = os.Remove(opts.partialFile) }()
 	}
-	announceMemoryCap(stderr, opts)
+	opts.ignored = &ignoredListing{}
 	results := make([]gateResult, len(opts.gates))
 	if opts.stream {
 		opts.streamOut = &lockedWriter{w: stdout}
@@ -607,9 +621,13 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 		fingerprint, portable string
 	}
 	if opts.root != "" {
-		start.tree = readTreeWithID(ctx, opts.root)
-		start.fingerprint, start.portable = gateFingerprints(ctx, opts)
+		at := opts
+		before.Go(func() { start.tree = readTreeWithID(ctx, at.root) })
+		before.Go(func() { start.fingerprint, start.portable = gateFingerprints(ctx, at) })
 	}
+	before.Wait()
+	_, _ = stderr.Write(sweepLine.Bytes())
+	announceMemoryCap(stderr, opts)
 	sc := groupRun{userStopped: func() bool { return ctx.Err() != nil }, loads: newLoadWaiter(opts, stderr), opts: opts, results: results, stream: stream, needed: resolveNeeds(opts.gates), done: make([]chan struct{}, len(opts.gates))}
 	for i := range sc.done {
 		sc.done[i] = make(chan struct{})

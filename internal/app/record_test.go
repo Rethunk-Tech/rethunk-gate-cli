@@ -508,8 +508,24 @@ func TestDotenvFilesHashesALinkLeavingItsDirectory(t *testing.T) {
 	testutil.Write(t, root, "shared.env", "A=1\n")
 	testutil.Write(t, pkg, "keep", "x")
 	qt.Assert(t, qt.IsNil(os.Symlink("../shared.env", filepath.Join(pkg, ".env"))))
-	got := dotenvFiles(testCtx(t), []gateSpec{{dir: pkg}}, root)
+	got := dotenvFiles(testCtx(t), []gateSpec{{dir: pkg}, {dir: pkg}}, root, nil)
 	qt.Check(t, qt.HasLen(got, 1))
+}
+
+// A run lists git's ignored files once: a later fingerprint of the same run
+// hashes from the listing taken at its start.
+func TestDotenvFilesReusesTheRunsIgnoredListing(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, ".gitignore", "pkg/.env\n")
+	testutil.Write(t, root, "pkg/keep", "x")
+	committedRepo(t, root)
+
+	listing := &ignoredListing{}
+	qt.Assert(t, qt.HasLen(dotenvFiles(testCtx(t), nil, root, listing), 0))
+	testutil.Write(t, root, "pkg/.env", "A=1\n")
+	qt.Check(t, qt.HasLen(dotenvFiles(testCtx(t), nil, root, listing), 0))
+	qt.Check(t, qt.HasLen(dotenvFiles(testCtx(t), nil, root, nil), 1))
 }
 
 // A carry that read the record before a newer run saved must not overwrite it.
