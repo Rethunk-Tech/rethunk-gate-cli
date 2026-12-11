@@ -407,40 +407,6 @@ func conventionGates(ctx context.Context, root string, proj *Project) ([]Gate, [
 // module whose only package is main leaves a binary in the tree.
 var goConventionBuild = []string{"go", "build", "-o", "/dev/null", "./..."}
 
-// goTestsCompileEverything reports whether `go test ./...` compiles every
-// package of the module: each has test files or is a dependency of a test
-// binary. A package main nothing imports and without tests is not covered; a
-// package of only test files has nothing to build. It is false whenever the check cannot run, so the build gate stays.
-func goTestsCompileEverything(ctx context.Context, root string) bool {
-	ctx, cancel := context.WithTimeout(ctx, gitDeadline)
-	defer cancel()
-	e := env.From(ctx)
-	cmd := e.Command(ctx, "go", "list", "-mod=readonly", "-buildvcs=false", "-test", "-f", `{{.ImportPath}}{{"\t"}}{{join .Deps " "}}{{"\t"}}{{if or .GoFiles .CgoFiles}}1{{end}}`, "./...")
-	cmd.Dir = root
-	// Detection must not reach the network: a module that is not cached fails
-	// the listing, which keeps the build gate. -buildvcs=false keeps go from
-	// running git status in a project it has not been trusted with.
-	cmd.Env = append(e.Environ(), "GOPROXY=off")
-	out, err := cmd.Output()
-	if err != nil {
-		return false
-	}
-	var pkgs []string
-	covered := map[string]bool{}
-	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		importPath, rest, _ := strings.Cut(line, "\t")
-		deps, compiles, _ := strings.Cut(rest, "\t")
-		if strings.HasSuffix(importPath, ".test") {
-			for d := range strings.FieldsSeq(deps) {
-				covered[d] = true
-			}
-		} else if compiles != "" && !strings.Contains(importPath, " [") {
-			pkgs = append(pkgs, importPath)
-		}
-	}
-	return len(pkgs) > 0 && !slices.ContainsFunc(pkgs, func(p string) bool { return !covered[p] })
-}
-
 func goConventionGates(ctx context.Context, root string, proj *Project) (gates []Gate, skipped []Skip) {
 	if Exists(filepath.Join(root, "go.mod")) {
 		// A Makefile build target outranks this gate, so the listing that would

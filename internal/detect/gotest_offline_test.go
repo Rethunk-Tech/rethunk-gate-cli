@@ -12,8 +12,8 @@ import (
 	"github.com/go-quicktest/qt"
 )
 
-// An uncached dependency must fail the listing at once, never wait on a
-// proxy: the check runs in `gate --list` and `gate doctor`.
+// An uncached dependency must never make the check wait on a proxy: it runs
+// in `gate --list` and `gate doctor`.
 func TestGoTestsCompileEverythingStaysOffline(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module x\n\ngo 1.22\n\nrequire example.com/nope v1.0.0\n")
@@ -28,8 +28,8 @@ func TestGoTestsCompileEverythingStaysOffline(t *testing.T) {
 	qt.Check(t, qt.IsTrue(time.Since(start) < 3*time.Second))
 }
 
-// go list stamps VCS info by running git status, which would run the
-// project's core.fsmonitor hook: detection must tell go not to.
+// A git status here would run the project's core.fsmonitor hook: the check
+// must not start one.
 func TestGoTestsCompileEverythingSpawnsNoGit(t *testing.T) {
 	root := t.TempDir()
 	gitRepo(t, root)
@@ -44,12 +44,11 @@ func TestGoTestsCompileEverythingSpawnsNoGit(t *testing.T) {
 
 	qt.Check(t, qt.IsFalse(goTestsCompileEverything(ctx, root)))
 	logged, _ := os.ReadFile(filepath.Clean(calls))
-	qt.Check(t, qt.Equals(string(logged), ""), qt.Commentf("go list ran git"))
+	qt.Check(t, qt.Equals(string(logged), ""), qt.Commentf("the check ran git"))
 }
 
 // A Makefile build target outranks the convention build gate, so deciding
-// that gate (the slow go list) is skipped: with no go on PATH the listing
-// would fail and add the gate.
+// that gate is skipped: a module with nothing to cover would add it.
 func TestGoListIsSkippedWhenAMakefileOwnsBuild(t *testing.T) {
 	t.Parallel()
 	ctx := withPath(t, t.TempDir())
