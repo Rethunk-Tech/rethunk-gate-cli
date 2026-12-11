@@ -303,7 +303,7 @@ file a test opened) than it saves.
    a manifest names it or `tests/`, `test/`, `conftest.py`, or `pytest.ini`
    exists); `biome` / `tsc --noEmit` where `tsconfig.json` exists
    (`tsc -b --noEmit` when it names project references — without `-b` a
-   solution-style file exits 0 having checked nothing); `actionlint`, then every `uses:` against the repo's allowed-actions settings and
+   solution-style file exits 0 having checked nothing); `actionlint` (an executable `scripts/actionlint` before PATH's), then every `uses:` against the repo's allowed-actions settings and
    verified-creator rule (the `workflows` gate; needs `gh` auth, and warns and
    skips when offline; answers are cached per UTC day, also under `--isolate` and the pre-push
    hook, and `GATE_ACTIONS_REFRESH=1` discards this repository's; a repo that requires SHA pins fails any ref that is not a full
@@ -322,20 +322,22 @@ file a test opened) than it saves.
    `markdownlint-cli2` where a `.markdownlint-cli2.*` config exists and no
    package script already runs it (bare when the config sets `globs`, else over
    `**/*.md`); `shellcheck` over the project's `.sh` files; `canon verify .`
-   when `canon` is on PATH (absent: silent). Absent actionlint / shellcheck
+   when `canon` is on PATH (absent: silent); `gitleaks git --redact --no-banner
+   --log-level warn` where `.gitleaks.toml` exists and `gitleaks` is on PATH
+   (absent: silent). Absent actionlint / shellcheck
    / clippy / cargo-audit is a note naming the install, never a lesser gate.
 
 No Rust typecheck gate: `cargo build` already type-checks.
 
 Roles: `build`, `format`, `typecheck`, `lint`, `knip`, `workflows`, `markdown`, `shell`,
-`canon`, `test`, `fuzz`, `vuln`. Aggregates `ci`, `check`, `verify`, `validate` (that
+`canon`, `gitleaks`, `test`, `fuzz`, `vuln`. Aggregates `ci`, `check`, `verify`, `validate` (that
 precedence) are not roles. `all` is a build target, never an aggregate.
 
 - **Declined** if any aggregated role was claimed (`build`, `typecheck`,
   `lint`, `test`, `vuln`).
 - **Run**, appended, if none were.
 
-A note says which. `knip`, `workflows`, `markdown`, `shell`, `canon`, `fuzz` are not aggregated.
+A note says which. `knip`, `workflows`, `markdown`, `shell`, `canon`, `gitleaks`, `fuzz` are not aggregated.
 
 ### Leaving a directory out
 

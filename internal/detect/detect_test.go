@@ -440,6 +440,21 @@ func TestWorkflowsGateIsSkippedWithoutActionlint(t *testing.T) {
 	qt.Check(t, qt.IsFalse(hasGate(proj, "workflows")),
 		qt.Commentf("a workflows gate was claimed with no actionlint to run it"))
 	qt.Check(t, qt.IsTrue(hasNote(proj, "brew install actionlint")), qt.Commentf("notes = %v", proj.Notes))
+	qt.Check(t, qt.IsFalse(hasGate(proj, "gitleaks")))
+
+	// The project's pinned wrapper wins over PATH's actionlint, and a
+	// .gitleaks.toml with gitleaks on PATH is a gate.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	bin := t.TempDir()
+	testutil.WriteExecutable(t, bin, "actionlint")
+	gitleaks := testutil.WriteExecutable(t, bin, "gitleaks")
+	pinned := testutil.WriteExecutable(t, dir, "scripts/actionlint")
+	testutil.Write(t, dir, ".gitleaks.toml", "")
+	proj = detectCtx(withPath(t, bin), t, dir)
+	qt.Check(t, qt.Equals(gateNamed(t, proj, "workflows").Argv[2], pinned))
+	qt.Check(t, qt.DeepEquals(gateNamed(t, proj, "gitleaks").Argv, []string{gitleaks, "git", "--redact", "--no-banner", "--log-level", "warn"}))
 }
 
 // Supabase appears often in this fleet but has no unambiguous pass/fail check

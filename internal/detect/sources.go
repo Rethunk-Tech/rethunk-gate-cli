@@ -388,6 +388,7 @@ func conventionGates(ctx context.Context, root string, proj *Project) ([]Gate, [
 		func() ([]Gate, []Skip) { return markdownConventionGates(root, proj) },
 		func() ([]Gate, []Skip) { return shellConventionGates(ctx, root, proj) },
 		func() ([]Gate, []Skip) { return canonConventionGates(root, proj) },
+		func() ([]Gate, []Skip) { return gitleaksConventionGates(root, proj) },
 	} {
 		g, sk := ladder()
 		gates, skipped = append(gates, g...), append(skipped, sk...)
@@ -741,7 +742,13 @@ func workflowConventionGates(root string, proj *Project) (gates []Gate, skipped 
 	// actionlint runs on a different toolchain from everything above, so it
 	// overlaps cleanly with whatever else the project has.
 	if len(WorkflowFiles(root)) > 0 {
-		if bin := resolve(root, proj, "actionlint"); bin != "" {
+		bin := resolve(root, proj, "actionlint")
+		// The project's own wrapper pins the version CI runs; PATH's may differ.
+		pinned := filepath.Join(root, "scripts", "actionlint")
+		if info, err := os.Stat(pinned); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			bin = pinned
+		}
+		if bin != "" {
 			gates = append(gates, Gate{
 				// "workflows", not "ci": this lints the workflow files, which
 				// is not what a project means by a ci target.
@@ -828,6 +835,23 @@ func canonConventionGates(root string, proj *Project) ([]Gate, []Skip) {
 			Name:   "canon",
 			Argv:   []string{bin, "verify", "."},
 			Source: "convention: canon",
+		}}, nil
+	}
+	return nil, nil
+}
+
+// gitleaksConventionGates scans the repository's history for secrets where
+// the project carries a .gitleaks.toml and the binary is on PATH. Absent is
+// silence, as for canon: a CI runner without it scans the pushed range itself.
+func gitleaksConventionGates(root string, proj *Project) ([]Gate, []Skip) {
+	if !Exists(filepath.Join(root, ".gitleaks.toml")) {
+		return nil, nil
+	}
+	if bin := resolve(root, proj, "gitleaks"); bin != "" {
+		return []Gate{{
+			Name:   "gitleaks",
+			Argv:   []string{bin, "git", "--redact", "--no-banner", "--log-level", "warn"},
+			Source: "convention: .gitleaks.toml",
 		}}, nil
 	}
 	return nil, nil
