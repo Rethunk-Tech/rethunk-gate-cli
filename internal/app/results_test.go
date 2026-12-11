@@ -39,6 +39,8 @@ func TestGitHubActionsErrorAnnotation(t *testing.T) {
 		{"ok", ok, true, false, ""},
 		{"fail", fail, true, false, "::error title=gate lint::fail 1 log: /tmp/lint.log\n"},
 		{"timeout", timeout, true, false, "::error title=gate test::timeout 124 log: /tmp/test.log\n"},
+		{"not found", gateResult{spec: gateSpec{role: "x", argv: []string{"nope"}}, started: true, notFound: true, logPath: "/tmp/x.log"}, true, false, "::error title=gate x::not-found 127 log: /tmp/x.log\n"},
+		{"cancelled", gateResult{spec: gateSpec{role: "x"}, started: true, interrupted: true, cancelled: true}, true, false, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

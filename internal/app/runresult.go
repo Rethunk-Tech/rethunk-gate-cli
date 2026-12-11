@@ -61,10 +61,10 @@ type runResult struct {
 // runResultStatus maps a stream status word onto the four --result states a
 // reader needs; a reused pass is marked by the caller.
 func runResultStatus(status string) string {
-	switch status {
-	case "ok":
+	switch {
+	case status == "ok":
 		return "passed"
-	case "skipped", "cancelled":
+	case !failedStatus(status):
 		return status
 	}
 	return "failed"

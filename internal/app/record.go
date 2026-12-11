@@ -864,10 +864,10 @@ func gateFingerprints(ctx context.Context, opts options) (exact, portable string
 }
 
 func lastFailedName(g result) string {
-	switch g.Status {
-	case "fail", "timeout", "error", "cancelled", "interrupted", "not-found":
+	switch {
+	case failedStatus(g.Status), g.Status == "cancelled":
 		return g.Name
-	case "skipped":
+	case g.Status == "skipped":
 		// A gate parked behind a need that did not pass was never judged;
 		// re-running only the need would park it again.
 		// The same holds for one skipped behind a failure in its serial group

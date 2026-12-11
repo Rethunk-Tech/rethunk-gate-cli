@@ -176,8 +176,18 @@ func toResult(res gateResult) result {
 	return rec
 }
 
-// actionsError is the GitHub Actions workflow command for one failed or
-// timed-out gate. It is built only from the same metadata toResult already
+// failedStatus reports whether a status word means the gate was judged and did
+// not pass. cancelled is not one: fail-fast stopped that gate before a verdict.
+func failedStatus(status string) bool {
+	switch status {
+	case "fail", "timeout", "error", "not-found", "interrupted":
+		return true
+	}
+	return false
+}
+
+// actionsError is the GitHub Actions workflow command for one gate that did
+// not pass (failedStatus). It is built only from the same metadata toResult already
 // holds -- name, status, code, log path -- never from the child's output.
 // Off outside GitHub Actions and under the machine shapes, whose stdout is
 // a document a workflow command would corrupt.
@@ -186,7 +196,7 @@ func actionsError(res gateResult, github, machine bool) string {
 		return ""
 	}
 	rec := toResult(res)
-	if rec.Status != "fail" && rec.Status != "timeout" {
+	if !failedStatus(rec.Status) {
 		return ""
 	}
 	name := rec.Name

@@ -136,7 +136,7 @@ Flags:
   --version     print the version, the built-in defaults and any flags given, then exit
   -h, --help    show this help and exit
 
-On GitHub Actions (GITHUB_ACTIONS=true), a failed or timed-out gate also
+On GitHub Actions (GITHUB_ACTIONS=true), a gate that does not pass also
 prints one ::error workflow command from its name, status, code and log
 path. Off under --json and --ndjson.
 

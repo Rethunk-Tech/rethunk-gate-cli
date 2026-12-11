@@ -194,7 +194,7 @@ On by default when `CI` is set and not `false`/`0`, or `GITHUB_ACTIONS=true`.
 
 ### GitHub Actions annotations
 
-When `GITHUB_ACTIONS=true`, each gate that fails or times out prints one
+When `GITHUB_ACTIONS=true`, each gate that does not pass prints one
 workflow command, built only from that gate's metadata -- never by reading
 the child's output:
 
@@ -202,7 +202,8 @@ the child's output:
 ::error title=gate <name>::<status> <exit/timeout> log: <path>
 ```
 
-`<status>` is `fail` or `timeout`; the next field is the exit status, or
+`<status>` is `fail`, `timeout`, `error`, `not-found` or `interrupted` (a gate
+fail-fast cancelled prints none); the next field is the exit status, or
 `124` for a timeout. Off outside GitHub Actions and under `--json` /
 `--ndjson`.
 
