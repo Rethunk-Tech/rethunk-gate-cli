@@ -40,6 +40,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- The fuzz gate names nested packages as `./a/b` on every OS, and on Windows feeds its script to `sh` on stdin so an apostrophe in a package directory is not eaten as a quote.
 - SKIP, cancelled, TIMEOUT and FAIL lines keep the command when it is longer than 60 characters, instead of collapsing to the gate name alone.
 - Two gates running the same command are no longer merged when their `requires`, `needs` or a shared `env` value differ, so a bare run no longer passes without running a declared gate.
 - `gate doctor` reads `uses:` the way the workflows gate does: `actions-floating-ref` and `actions-stale-ref` now fire for a one-line flow mapping (`- {uses: …}`) and for a local composite action a workflow calls, and no longer for text inside a `run: |` script. `gate fix` pins both shapes, writing the version comment after a flow mapping's closing brace.

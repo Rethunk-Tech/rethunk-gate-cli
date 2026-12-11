@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -55,21 +56,21 @@ func fuzzGates(root string) []Gate {
 	}
 	defer func() { _ = tree.Close() }()
 	fsys := tree.FS()
-	_ = fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
+	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil //nolint:nilerr // an unreadable entry holds no targets
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if path != "." && (skippedDir(name) || Exists(filepath.Join(root, path, "go.mod"))) {
+			if p != "." && (skippedDir(name) || Exists(filepath.Join(root, p, "go.mod"))) {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, "_test.go") {
+		if !strings.HasSuffix(p, "_test.go") {
 			return nil
 		}
-		body, err := readSmallFS(fsys, path)
+		body, err := readSmallFS(fsys, p)
 		if err != nil {
 			return nil //nolint:nilerr // an unreadable file holds no targets
 		}
@@ -79,7 +80,7 @@ func fuzzGates(root string) []Gate {
 			return nil
 		}
 		for _, m := range fuzzTarget.FindAllSubmatch(body, -1) {
-			dir := "./" + filepath.Dir(path)
+			dir := "./" + path.Dir(p)
 			// The script splits "dir:Target" at the first colon and reads one
 			// directory per line.
 			if strings.ContainsAny(dir, ":\n") {

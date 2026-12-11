@@ -21,34 +21,37 @@ func TestFuzzGatesNamesEachTargetAndSkipsModulesWithout(t *testing.T) {
 
 	testutil.Write(t, root, "a/a_test.go", "package a\n\nfunc FuzzX(f *testing.F) {}\nfunc TestY(t *testing.T) {}\n")
 	testutil.Write(t, root, "a/b_test.go", "package a\n\nfunc FuzzZ(f *testing.F) {}\n")
+	testutil.Write(t, root, "a/b/n_test.go", "package b\n\nfunc FuzzN(f *testing.F) {}\n")
 	testutil.Write(t, root, "nested/go.mod", "module nested\n")
-	testutil.Write(t, root, "nested/n_test.go", "package n\n\nfunc FuzzN(f *testing.F) {}\n")
+	testutil.Write(t, root, "nested/n_test.go", "package n\n\nfunc FuzzNested(f *testing.F) {}\n")
 	gates := fuzzGates(root)
 	qt.Assert(t, qt.HasLen(gates, 1))
 	qt.Check(t, qt.StringContains(gates[0].Argv[2], "-parallel=${GATE_FUZZ_PARALLEL:-"+strconv.Itoa(FuzzParallel(0))))
 	qt.Check(t, qt.IsFalse(strings.Contains(gates[0].Argv[2], "@PAR@")))
-	qt.Check(t, qt.DeepEquals(gates[0].Argv[4:], []string{"./a:FuzzX", "./a:FuzzZ"}))
+	qt.Check(t, qt.DeepEquals(gates[0].Argv[4:], []string{"./a:FuzzX", "./a:FuzzZ", "./a/b:FuzzN"}))
 }
 
 // The script hands each "dir:Target" through awk, tr and xargs, none of which
-// may re-parse a quote or backslash in the directory name.
-func TestFuzzScriptReachesAPackageDirWithAQuoteAndBackslash(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a backslash is a path separator on windows, so no directory name can hold one")
-	}
+// may re-parse a quote in the directory name. On Windows the script is fed on
+// stdin: a lone apostrophe in argv is a quote to msys sh.
+func TestFuzzScriptReachesAPackageDirWithAQuote(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, "go.mod", "module m\n\ngo 1.22\n")
-	testutil.Write(t, root, `we'ird\dir/f_test.go`, "package weird\n\nimport \"testing\"\n\nfunc FuzzX(f *testing.F) { f.Fuzz(func(t *testing.T, b []byte) {}) }\n")
+	testutil.Write(t, root, "we'ird/f_test.go", "package weird\n\nimport \"testing\"\n\nfunc FuzzX(f *testing.F) { f.Fuzz(func(t *testing.T, b []byte) {}) }\n")
 	gates := fuzzGates(root)
 	qt.Assert(t, qt.HasLen(gates, 1))
 
-	// go refuses such a name as an import path, so the run fails; the failure
-	// naming the directory intact is the proof the script reached it.
-	cmd := exec.CommandContext(t.Context(), "sh", gates[0].Argv[1:]...) //nolint:gosec // the argv is the gate under test, run in a temp dir
+	argv := gates[0].Argv
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" && len(argv) >= 4 && argv[1] == "-c" {
+		cmd = exec.CommandContext(t.Context(), argv[0], append([]string{"-s", "--"}, argv[4:]...)...) //nolint:gosec // the argv is the gate under test, run in a temp dir
+		cmd.Stdin = strings.NewReader(argv[2])
+	} else {
+		cmd = exec.CommandContext(t.Context(), argv[0], argv[1:]...) //nolint:gosec // the argv is the gate under test, run in a temp dir
+	}
 	cmd.Dir = root
 	out, _ := cmd.CombinedOutput()
-	qt.Check(t, qt.StringContains(string(out), `m/we'ird\dir`))
-	qt.Check(t, qt.StringContains(string(out), `./we'ird\dir:FuzzX`))
+	qt.Check(t, qt.StringContains(string(out), `./we'ird:FuzzX`))
 }
 
 func rotationGate(n int) Gate {

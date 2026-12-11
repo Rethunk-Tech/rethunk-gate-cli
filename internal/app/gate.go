@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1524,6 +1525,15 @@ func probeRequires(ctx context.Context, spec gateSpec, opts options, home string
 	return fmt.Sprintf("requires `%s`: %v", spec.requires, err)
 }
 
+// fuzzShell is sh -c on Linux. On Windows the fuzz script goes on stdin:
+// CreateProcess quotes -c, and msys sh then treats a lone apostrophe as a quote.
+func fuzzShell(spec gateSpec) (name string, args []string, stdin io.Reader) {
+	if spec.fuzz && runtime.GOOS == "windows" && len(spec.argv) >= 4 && spec.argv[1] == "-c" {
+		return spec.argv[0], append([]string{"-s", "--"}, spec.argv[4:]...), strings.NewReader(spec.argv[2])
+	}
+	return spec.argv[0], spec.argv[1:], nil
+}
+
 // runOne runs a single gate, sending every byte it writes to a log file and
 // keeping only a bounded summary in memory.
 func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
@@ -1570,7 +1580,8 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		defer cancel()
 	}
 
-	cmd := opts.environ().Command(runCtx, spec.argv[0], spec.argv[1:]...)
+	argv0, argvRest, fuzzStdin := fuzzShell(spec)
+	cmd := opts.environ().Command(runCtx, argv0, argvRest...)
 	finishStop := armStop(ctx, cmd)
 	cmd.Dir = spec.dir
 	cmd.Env = childPWD(quickRaceExit(opts.environ(), pinTempDir(opts.environ(), opts.tempDir, childEnviron(opts.environ()))), spec.dir)
@@ -1592,7 +1603,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	if opts.partialFile != "" {
 		cmd.Env = append(cmd.Env, partialFileVar+"="+opts.partialFile)
 	}
-	cmd.Stdin = nil
+	cmd.Stdin = fuzzStdin
 	// One writer for both streams, so interleaving in the log matches what a
 	// terminal would have shown. Splitting them would reorder the very lines
 	// a failure is read from.
