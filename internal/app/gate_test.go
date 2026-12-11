@@ -3589,9 +3589,10 @@ func TestCIRunPackageGateRunsInItsDirectoryUnlessConfigured(t *testing.T) {
 	qt.Check(t, qt.IsTrue(exists(marker)), qt.Commentf("a configured run moved into the package directory"))
 }
 
-// A configured gate under another name that already builds the package's
-// directory covers it: the detected gate beside it would run the same build
-// there at the same time, and so would its install.
+// A configured gate under another name that already runs the package's tools in its
+// directory covers it: the detected gate beside it would run the same command
+// there at the same time, and so would its install. One that runs something else
+// there leaves the detected gate whole.
 func TestCIRunPackageCoveredByAConfiguredGateIsNotGated(t *testing.T) {
 	t.Parallel()
 	calls := fakeBun(t, 0)
@@ -3602,7 +3603,7 @@ func TestCIRunPackageCoveredByAConfiguredGateIsNotGated(t *testing.T) {
 	front := filepath.Join(root, "frontend")
 	testutil.Write(t, front, "package.json", `{"scripts":{"test":"bun test"}}`)
 	testutil.Write(t, front, "bun.lock", "")
-	testutil.Write(t, root, ".gate.toml", "[gates.web]\nrun = \"cd frontend && bun run build\"\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.web]\nrun = \"cd frontend && bun run test\"\n")
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--list")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
@@ -3612,7 +3613,13 @@ func TestCIRunPackageCoveredByAConfiguredGateIsNotGated(t *testing.T) {
 	_, stderr, code = runGateTest(t, "-C", root, "run", "web")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	got := readLog(t, calls)
-	qt.Check(t, qt.Equals(got, front+": run build\n"), qt.Commentf("the covered package's install still ran"))
+	qt.Check(t, qt.Equals(got, front+": run test\n"), qt.Commentf("the covered package's install still ran"))
+
+	testutil.Write(t, root, ".gate.toml", "[gates.web]\nrun = \"bun run build\"\ndir = \"frontend\"\n")
+	stdout, stderr, code = runGateTest(t, "-C", root, "--list")
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.StringContains(stdout, "CI working-directory frontend: test"))
+	qt.Check(t, qt.Not(qt.StringContains(stdout, "already enters it")))
 }
 
 // A CI step's env reaches its gate, and configuration layers over it per

@@ -30,6 +30,7 @@ Notable changes to `gate`. The format follows
 - Detecting a Go module no longer runs `go list -test ./...` to decide whether the convention build gate is needed: the module's import clauses are read in-process, which takes most of a second off every verb in a large module. Where that reading could differ from the toolchain's (a `go.work`, vendored dependencies, a local `replace`, `-tags` or `-mod` in `GOFLAGS`), the build gate stays.
 - A time limit or interrupt that lands just after the command exited, before gate has its status, no longer replaces that status with a timeout.
 - A process a frozen install detached with `setsid` no longer outlives the install: it is killed when the install ends, as a gate's is.
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - A CI step or script named `fuzz` in a repo with no Go fuzz targets no longer panics `gate`: only the convention fuzz gate is rotated.
 - `GATE_NO_LOCK`, `GATE_NO_LOAD_WAIT` and `GATE_ACTIONS_REFRESH` set to `0` or `false` no longer switch the feature off: every on/off switch reads empty, `0` and `false` as unset, as `GATE_NO_INSTALL` and `GATE_FUZZ` already did.
@@ -70,6 +71,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - A split aggregate's leftover steps wait for every gate that took an earlier step in the chain, so a post-build check does not race the build.
 - The CI-parity warning skips a step whose `if:` is a `hashFiles(...)` comparison with `''` that no file in the repository satisfies, so a guarded `dotnet test` no longer warns where no tests exist.
@@ -91,6 +93,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - A data race between the start-of-run fingerprint read and the end-of-run partial-pass note, which the race detector flagged in CI.
 
@@ -98,6 +101,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - When the `workflows` gate skips the allowed-actions lookup because `gh` is unauthenticated or offline, the run still exits 0 but is recorded as partial, and says why.
 - With no plain `test` script or Makefile target, the `test` role runs the test-like ones (`test:unit`, `tests`) instead of only listing them as not run.
@@ -107,6 +111,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - `gate --failed` also reruns gates whose last status was `interrupted` or `not-found`.
 - `--isolate` no longer passes `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` or `GIT_CONFIG_PARAMETERS` through, which carried the caller's git identity into the isolated run.
@@ -127,6 +132,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - A fresh pass is reused on an unchanged tree again for modules with a rotating fuzz subset. The record fingerprint hashed the subset's argv, which changed every run; it now takes the whole target list.
 - The fuzz budget no longer overshoots. It assumed perfect packing across the four lanes and a 5s guess for an unmeasured target; it now places each target on the least loaded lane and stops before the busiest lane would pass the budget (one target always runs).
@@ -137,6 +143,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - The `fuzz` gate no longer dies at the 1m default on a small CI runner. With no `--timeout` and no `timeout` in `.gate.toml`, it gets one wave per four targets of `GATE_FUZZTIME` plus 60s for the build, never under 1m. Locally the figure covers only the targets the fuzz budget lets run.
 
@@ -148,6 +155,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - The `fuzz` gate passes `-parallel` of a quarter of the CPUs to each target. `go test -fuzz` started one worker per CPU per target, 128 on a 32 core machine; peak memory on go-contentpatcher fell from 5.5 GiB to 2.8 GiB.
 - The Go build gate runs `go build -o /dev/null ./...`, so a module whose only package is `main` no longer gets a binary written into the tree.
@@ -164,6 +172,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - A run that leaves a role out for want of a tool (govulncheck, clippy, rustfmt, cargo-audit, dotnet) writes a partial record, so it is not mistaken for the whole gate passing, and prints one line naming the skipped roles. The exit stays 0.
 - A second isolated run on an unchanged tree reuses the first's pass. `rgit land` gates isolated in a repo with a pre-push hook, so the hook's gate on the push returns at once; a non-isolated pass still does not stand in for the hook's isolated run.
@@ -202,6 +211,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - `gate doctor`'s `result-not-fresh` is information, not a warning.
 
@@ -229,6 +239,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - The unchanged-tree status hash includes skip-worktree and assume-unchanged files `git diff-files` is silent about, so a local edit there is not a stale pass.
 - The workspace lock still keys on the worktree when git is older than 2.31 (no `--path-format=absolute`).
@@ -246,6 +257,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - `ci-python-audit-off`, `ci-bun-audit-off`, `ci-govulncheck-off` and `ci-clippy-off` are reported (and applied by `gate fix`) only when the setup step's working directory or the repository holds a project of that language; a setup action that only provides `uvx` or `bunx` no longer gains `run-audit`.
 - `ci-no-final-gate` is asked only of workflows that run on pull requests or the merge queue; a tag-triggered release matrix is not a branch-protection check.
@@ -259,6 +271,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - A `--log` path that is an existing symlink is refused instead of followed, and the log directory is opened without following a symlink.
 - The result record hashes only untracked paths inside the worktree, so a nested checkout no longer changes the hash.
@@ -309,6 +322,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - `--version` names the budget in force (`budget 15s`, `budget off`), next to timeout. Docs: docs/USAGE.md, Logs.
 
@@ -344,6 +358,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - `knip` is detected only where `package.json` declares it. A knip found on `PATH` alone, as on a CI runner with a global
   install, added a gate to projects that never configured the tool.
@@ -358,6 +373,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - Detection no longer misses nested or shadowed projects. A Go module, Python project or Rust crate one or two levels
   down, or a directory CI names, gets its own gate; a Go module beside a `package.json` that declared every role
@@ -369,6 +385,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - `gate doctor` advises pinning a shared action to a commit SHA with the tag in a
   trailing comment, the shape the fleet's workflows use.
@@ -418,6 +435,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - A Go module that is also a script-less workspace member (majordomo's
   `apps/cli`) runs its Go gates, `go test` included. Detected inside a
@@ -458,6 +476,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - The Python `test` convention gate is detected only where pytest is declared
   (a manifest names it, or a `tests/`, `test/`, `conftest.py`, or `pytest.ini`
@@ -665,6 +684,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - A role filled by a `.gate.toml` `run` no longer carries the note that its
   tool is missing. `[gates.vuln] run = "cargo deny --locked check advisories"`
@@ -741,6 +761,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - A gate that timed out while its log could not be written reports the timeout.
   That run exited 128 with no timeout line at all, while the trailer inside the
@@ -884,6 +905,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A configured gate whose `dir` or `run` enters a nested project no longer drops that project's whole detected gate: only the parts whose tool the configured command names are left out, and the note says `nested project` where no workflow names the directory.
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - `gate -- doctor` ran gate's own doctor instead of a program called `doctor`.
   The `--` was consumed while parsing flags and the word claimed anyway.

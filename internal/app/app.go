@@ -1151,8 +1151,9 @@ func (st *runState) buildGates(ctx context.Context, proj detect.Project, cfg con
 		include = expandNeeds(roles, cfg)
 	}
 	for _, g := range proj.Gates {
-		if note, left := leftOutNote(cfg, proj.Root, g); left {
-			project.Notes = appendNote(project.Notes, note)
+		g, note, left := leftOutNote(cfg, proj.Root, g)
+		project.Notes = appendNote(project.Notes, note)
+		if left {
 			project.Installs = slices.DeleteFunc(slices.Clone(project.Installs), func(in detect.Install) bool { return in.Dir == g.Dir })
 			continue
 		}
@@ -1291,25 +1292,39 @@ func appendNote(notes []string, note string) []string {
 	return append(notes, note)
 }
 
-// leftOutNote says why a detected gate is not run, and whether it is left out.
-// The note is empty when there is nothing true to say: "CI runs X/" is claimed
-// only for a directory a workflow names.
-func leftOutNote(cfg config.Config, root string, g detect.Gate) (string, bool) {
+// leftOutNote says why a detected gate is not run, or runs only in part, and
+// whether it is left out; the gate comes back without the parts a configured
+// gate entering its directory already runs. The note is empty when there is
+// nothing true to say: "CI runs X/" is claimed only for a directory a
+// workflow names.
+func leftOutNote(cfg config.Config, root string, g detect.Gate) (detect.Gate, string, bool) {
 	// Directory-named gates, and the canon role: everything else is a
 	// role, turned off by configuring it rather than by detect.exclude.
 	if cfg.Excluded(g.Name) && (g.Dir != "" || g.Name == "canon") {
 		switch {
 		case g.Dir == "":
-			return "canon, but detect.exclude in .gate.toml leaves it out", true
+			return g, "canon, but detect.exclude in .gate.toml leaves it out", true
 		case strings.HasPrefix(g.Source, "CI working-directory "):
-			return "CI runs " + strings.TrimSuffix(g.Name, "-vuln") + "/, but detect.exclude in .gate.toml leaves it out", true
+			return g, "CI runs " + strings.TrimSuffix(g.Name, "-vuln") + "/, but detect.exclude in .gate.toml leaves it out", true
 		}
-		return "", true
+		return g, "", true
 	}
-	if by := configEnters(cfg, root, g); by != "" {
-		return "CI runs " + g.Name + "/, and " + by + " already enters it; not gated twice", true
+	by, text := configEnters(cfg, root, g)
+	if by == "" {
+		return g, "", false
 	}
-	return "", false
+	kept, roles := detect.WithoutTools(g, text)
+	switch {
+	case len(kept.Parts) == len(g.Parts) && len(roles) > 0:
+		return g, "", false
+	case len(roles) > 0:
+		return kept, g.Name + "/ is entered by " + by + ", which never runs " + strings.Join(roles, ", ") + "; those run as the " + g.Name + " gate", false
+	}
+	what := "nested project "
+	if strings.HasPrefix(g.Source, "CI working-directory ") {
+		what = "CI runs "
+	}
+	return g, what + g.Name + "/, and " + by + " already enters it; not gated twice", true
 }
 
 // detectedSpec builds the gate detection found, with the configuration's
@@ -1615,14 +1630,15 @@ func runInstall(ctx context.Context, install detect.Install, root string, stderr
 	return resolveCode(err), stopped
 }
 
-// configEnters names the configured gate that already works in a detected
+// configEnters names the first configured gate that already works in a detected
 // CI package's directory, by a `run` that changes into it or a `dir` set to
-// it, or returns "". The package gate beside it would run the same build in
-// the same directory at the same time. A configured gate of the package's own
+// it, with the commands of every such gate, or returns "". The package gate
+// beside it would run the same build in the same directory at the same time.
+// A configured gate of the package's own
 // name overrides it instead, so it is not counted here.
-func configEnters(cfg config.Config, root string, g detect.Gate) string {
+func configEnters(cfg config.Config, root string, g detect.Gate) (by, text string) {
 	if g.Dir == "" || cfg.Gates[g.Name].Run != "" {
-		return ""
+		return "", ""
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Gates)) {
 		c := cfg.Gates[name]
@@ -1634,10 +1650,13 @@ func configEnters(cfg config.Config, root string, g detect.Gate) string {
 			dir = filepath.Join(root, dir)
 		}
 		if detect.Enters(c.Run, g.Name) || (c.HasDir && filepath.Clean(dir) == g.Dir) {
-			return c.Source + " gates." + name
+			if by == "" {
+				by = c.Source + " gates." + name
+			}
+			text += "\n" + c.Run
 		}
 	}
-	return ""
+	return by, text
 }
 
 // peelJSON lifts --json from after a reserved word so `gate doctor --json`

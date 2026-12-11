@@ -405,8 +405,10 @@ turbo-only package is `turbo run <roles...>`; else `sh -c`, stop on first
 failure). Its frozen install runs beside the workspace's.
 
 Not added: no own lockfile (workspace member); a package a root gate already
-enters (`cd` / `-C` / `--cwd` in a make recipe or script, or a configured
-`run`/`dir`). A note names the covering gate. `shell` and `workflows` stay on
+enters (`cd` / `-C` / `--cwd` in a make recipe or script). A configured gate
+that enters it by `run` or `dir` drops only the parts whose tool its command
+names, and the whole gate when none is left.
+A note names the covering gate. `shell` and `workflows` stay on
 the repository. A configured gate of that name overrides it and runs from the
 root.
 
