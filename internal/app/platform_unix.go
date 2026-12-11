@@ -49,7 +49,7 @@ func logBase(e env.Env) string {
 	if tmp != "" {
 		return absPath(tmp)
 	}
-	return "/var/tmp"
+	return e.TempDir()
 }
 
 // pinLogBase is what a run adds beside the TMPDIR it pins for its children so

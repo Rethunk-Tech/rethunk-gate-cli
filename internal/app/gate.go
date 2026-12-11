@@ -564,8 +564,11 @@ func writePartialWhy(w io.Writer, opts options) {
 }
 
 // newPartialFile creates the run's partial-pass file inside dir (the run's
-// temp dir, which the next run sweeps), or in os.TempDir() when dir is empty.
-func newPartialFile(dir string) string {
+// temp dir, which the next run sweeps), or in e's temp dir when dir is empty.
+func newPartialFile(e env.Env, dir string) string {
+	if dir == "" {
+		dir = e.TempDir()
+	}
 	f, err := os.CreateTemp(dir, "gate-partial-*")
 	if err != nil {
 		return ""
@@ -612,7 +615,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 		defer func() { _ = removeAllWritable(opts.tempDir) }()
 	}
 	opts.oomBase = cgroupOOMCount()
-	if opts.partialFile = newPartialFile(opts.tempDir); opts.partialFile != "" {
+	if opts.partialFile = newPartialFile(opts.environ(), opts.tempDir); opts.partialFile != "" {
 		defer func() { _ = os.Remove(opts.partialFile) }()
 	}
 	opts.ignored = &ignoredListing{}
