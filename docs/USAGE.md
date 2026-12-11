@@ -469,14 +469,19 @@ dependency order, and printed (`gate: also running tools`).
 ### `gate quick`
 
 The fast check after an edit: format (write mode where the formatter has
-one), then lint, then typecheck. Test, build, knip, vuln and e2e stay out.
-Same one-line verdict and log as a normal run. Format, lint and typecheck
-run in that order, format first.
+one), then lint, typecheck, shell, workflows and markdown. Test, build, knip,
+vuln and e2e stay out. Same one-line verdict and log as a normal run. They run
+in that order; a derived format gate sits directly before lint.
 
 Changed files vs HEAD (staged, unstaged, untracked) are passed to tools that
 take paths: biome, ruff, gofmt, and golangci-lint (`--new-from-rev=HEAD`).
-tsc and go vet stay whole-project. `gate quick --all` drops the scoping.
-No changed files matching a scoped tool skips that gate. When git cannot list
+Shellcheck gets the changed scripts, markdownlint the changed `.md` files, and
+`dotnet format` `--include` with the changed sources. tsc and go vet stay
+whole-project, and actionlint runs whole. `gate quick --all` drops the scoping.
+No changed files matching a tool skips that gate: tsc needs a TS, JS or JSON
+file, workflows a file under `.github/workflows`, dotnet format a .NET source,
+project or `.editorconfig` file. A gate that runs a tool through a package
+script, a turbo task, or a single-command Makefile target is scoped as that tool. When git cannot list
 the changes (not a repository, a `safe.directory` refusal), quick prints why on
 stderr and runs the gates over the whole project. Changes inside initialised
 submodules count too, named from the project root.

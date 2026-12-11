@@ -32,6 +32,61 @@ func TestQuickSelectsFormatLintTypecheckInOrder(t *testing.T) {
 	qt.Check(t, qt.DeepEquals(got[2].argv, []string{"tsc", "--noEmit"}))
 }
 
+func TestQuickPutsDerivedFormatAfterLintNeeds(t *testing.T) {
+	t.Parallel()
+	gates := []gateSpec{
+		{role: "tools", argv: []string{"true"}},
+		{role: "lint", argv: []string{"biome", "check", "."}, needs: []string{"tools"}},
+	}
+	got := ensureQuickFormat(testEnv(t), true, gates)
+	qt.Assert(t, qt.HasLen(got, 3))
+	qt.Check(t, qt.Equals(got[0].role, "tools"))
+	qt.Check(t, qt.Equals(got[1].role, "format"))
+	qt.Check(t, qt.Equals(got[2].role, "lint"))
+}
+
+func TestQuickScopesDotnetTscShellMarkdownWorkflowsAndResolvesTurboAndMake(t *testing.T) {
+	t.Parallel()
+	only := func(g gateSpec, files ...string) ([]string, bool) {
+		out, skip := scopeGate(g, files)
+		return out.argv, skip
+	}
+	dn := gateSpec{argv: []string{"dotnet", "format", "App.slnx"}}
+	_, skip := only(dn, "README.md")
+	qt.Check(t, qt.IsTrue(skip))
+	argv, _ := only(dn, "src/A.cs", "README.md")
+	qt.Check(t, qt.DeepEquals(argv, []string{"dotnet", "format", "App.slnx", "--include", "src/A.cs"}))
+
+	_, skip = only(gateSpec{argv: []string{"tsc", "--noEmit"}}, "README.md")
+	qt.Check(t, qt.IsTrue(skip))
+	_, skip = only(gateSpec{argv: []string{"tsc", "--noEmit"}}, "tsconfig.json")
+	qt.Check(t, qt.IsFalse(skip))
+
+	sh := gateSpec{argv: []string{"shellcheck", "-x", "--", "scripts/a.sh", "scripts/b.sh"}}
+	argv, _ = only(sh, "scripts/b.sh")
+	qt.Check(t, qt.DeepEquals(argv, []string{"shellcheck", "-x", "--", "scripts/b.sh"}))
+	_, skip = only(sh, "README.md")
+	qt.Check(t, qt.IsTrue(skip))
+
+	md := gateSpec{argv: []string{"markdownlint-cli2", "**/*.md", "#node_modules"}}
+	argv, _ = only(md, "docs/a.md", "a.go")
+	qt.Check(t, qt.DeepEquals(argv, []string{"markdownlint-cli2", "docs/a.md", "#node_modules"}))
+
+	wf := gateSpec{argv: []string{"/usr/bin/gate", "actions-allowed", "actionlint"}}
+	_, skip = only(wf, "a.go")
+	qt.Check(t, qt.IsTrue(skip))
+	_, skip = only(wf, ".github/workflows/ci.yml")
+	qt.Check(t, qt.IsFalse(skip))
+
+	root := t.TempDir()
+	testutil.Write(t, root, "package.json", `{"scripts":{"lint":"biome check ."}}`)
+	testutil.Write(t, root, "Makefile", "lint:\n\tgolangci-lint run ./...\n")
+	turbo := resolveQuickTool(gateSpec{argv: []string{"node_modules/.bin/turbo", "run", "lint"}, dir: root})
+	qt.Check(t, qt.DeepEquals(turbo.argv, []string{"node_modules/.bin/biome", "check", "."}))
+	mk := resolveQuickTool(gateSpec{argv: []string{"make", "lint"}, dir: root})
+	qt.Check(t, qt.DeepEquals(mk.argv, []string{"golangci-lint", "run", "./..."}))
+}
+
 func TestQuickKeepsADetectedFormatGateInWriteMode(t *testing.T) {
 	t.Parallel()
 	gates := []gateSpec{
@@ -45,7 +100,7 @@ func TestQuickKeepsADetectedFormatGateInWriteMode(t *testing.T) {
 
 func TestQuickRolesFromConfig(t *testing.T) {
 	t.Parallel()
-	qt.Check(t, qt.DeepEquals(quickRoles(config.Config{}), []string{"format", "fmt", "lint", "typecheck"}))
+	qt.Check(t, qt.DeepEquals(quickRoles(config.Config{}), []string{"format", "fmt", "lint", "typecheck", "shell", "workflows", "markdown"}))
 	qt.Check(t, qt.DeepEquals(quickRoles(config.Config{HasQuick: true, Quick: []string{"lint"}}), []string{"lint"}))
 	qt.Check(t, qt.DeepEquals(quickRoles(config.Config{HasQuick: true}), nil))
 }
@@ -85,8 +140,7 @@ func TestQuickPathScopingPerTool(t *testing.T) {
 	qt.Check(t, qt.DeepEquals(got[2].argv, []string{"tsc", "--noEmit"}))
 
 	got = scopeQuick(gates, []string{"README.md"}, false)
-	qt.Assert(t, qt.HasLen(got, 1))
-	qt.Check(t, qt.Equals(got[0].role, "typecheck"))
+	qt.Check(t, qt.HasLen(got, 0))
 }
 
 func TestQuickListOmitsTestBuildKnip(t *testing.T) {
@@ -242,7 +296,7 @@ func TestQuickWithNoQuickGateSaysSoAndSucceeds(t *testing.T) {
 	root := timeoutProject(t, "[gates.test]\nrun = \"echo test\"\n")
 	_, stderr, code := runGateTest(t, "-C", root, "quick")
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
-	qt.Check(t, qt.StringContains(stderr, "no format, lint or typecheck gate here"))
+	qt.Check(t, qt.StringContains(stderr, "no format, lint, typecheck, shell, workflows or markdown gate here"))
 }
 
 func TestFormatConventionsGetQuickWriteModesAndYieldToFmt(t *testing.T) {

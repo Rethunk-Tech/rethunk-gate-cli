@@ -17,13 +17,13 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
-var defaultQuickGates = []string{"format", "lint", "typecheck"}
+var defaultQuickGates = []string{"format", "lint", "typecheck", "shell", "workflows", "markdown"}
 
 const quickHelp = `usage: gate [-C <path>] [flags] quick [--all]
 
-Runs format (write mode where the formatter has one), lint and typecheck, in
-that order, scoped to files changed vs HEAD (staged, unstaged, untracked).
-Skips test, build, knip, vuln and e2e.
+Runs format (write mode where the formatter has one), lint, typecheck, shell,
+workflows and markdown, in that order, scoped to files changed vs HEAD (staged,
+unstaged, untracked). Skips test, build, knip, vuln and e2e.
 
 --all runs those gates over the whole project. .gate.toml [quick] gates names
 a different set. Same one-line verdict and log as a normal run.
@@ -64,7 +64,7 @@ func ensureQuickFormat(e env.Env, probe bool, gates []gateSpec) []gateSpec {
 			return gates
 		}
 	}
-	for _, g := range gates {
+	for i, g := range gates {
 		if g.role != "lint" {
 			continue
 		}
@@ -76,7 +76,8 @@ func ensureQuickFormat(e env.Env, probe bool, gates []gateSpec) []gateSpec {
 		format.role = "format"
 		format.argv = argv
 		format.display = strings.Join(argv, " ")
-		return append([]gateSpec{format}, gates...)
+		// Directly before lint, so lint's needs stay ahead of both.
+		return slices.Insert(gates, i, format)
 	}
 	return gates
 }
@@ -186,12 +187,72 @@ func scopeGate(g gateSpec, files []string) (gateSpec, bool) {
 			return g, true
 		}
 		return g, false
+	case "dotnet":
+		return scopeDotnet(g, files)
+	case "tsc":
+		// A type check has no input in a change that touches no TS, JS or JSON
+		// (tsconfig is JSON); anything else it reads stays whole-project.
+		return g, len(filterExt(files, []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json", ".jsonc"})) == 0
+	case "shellcheck":
+		return scopeShellcheck(g, files)
+	case "workflows":
+		return g, !slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, ".github/workflows/") })
+	case "markdown":
+		return scopeMarkdown(g, files)
 	default:
-		// tsc, go vet, and anything else the tool cannot take paths for
+		// go vet, and anything else the tool cannot take paths for
 		// stay whole-project.
 		return g, false
 	}
 	g.display = strings.Join(g.argv, " ")
+	return g, false
+}
+
+// scopeDotnet skips dotnet format unless a file it reads changed; --include
+// narrows what it touches to the changed sources.
+func scopeDotnet(g gateSpec, files []string) (gateSpec, bool) {
+	inputs := []string{".cs", ".fs", ".vb", ".csproj", ".fsproj", ".vbproj", ".editorconfig"}
+	if len(filterExt(files, inputs)) == 0 {
+		return g, true
+	}
+	if matched := filterExt(files, []string{".cs", ".fs", ".vb"}); len(matched) > 0 && !slices.Contains(g.argv, "--include") {
+		g.argv = append(slices.Clone(g.argv), append([]string{"--include"}, matched...)...)
+		g.display = strings.Join(g.argv, " ")
+	}
+	return g, false
+}
+
+// scopeShellcheck keeps the changed scripts among those named after `--`.
+func scopeShellcheck(g gateSpec, files []string) (gateSpec, bool) {
+	i := slices.Index(g.argv, "--")
+	if i < 0 {
+		return g, false
+	}
+	var matched []string
+	for _, f := range g.argv[i+1:] {
+		if slices.Contains(files, filepath.ToSlash(filepath.Clean(f))) {
+			matched = append(matched, f)
+		}
+	}
+	if len(matched) == 0 {
+		return g, true
+	}
+	g.argv = append(slices.Clone(g.argv[:i+1]), matched...)
+	g.display = strings.Join(g.argv, " ")
+	return g, false
+}
+
+// scopeMarkdown swaps the all-files glob for the changed .md files. A config
+// that sets globs runs bare and keeps its own selection.
+func scopeMarkdown(g gateSpec, files []string) (gateSpec, bool) {
+	matched := filterExt(files, []string{".md"})
+	if len(matched) == 0 {
+		return g, true
+	}
+	if i := slices.Index(g.argv, "**/*.md"); i >= 0 {
+		g.argv = slices.Concat(g.argv[:i:i], matched, g.argv[i+1:])
+		g.display = strings.Join(g.argv, " ")
+	}
 	return g, false
 }
 
@@ -214,6 +275,14 @@ func quickTool(argv []string) string {
 		return "cargofmt"
 	case argvHas(argv, "tsc"):
 		return "tsc"
+	case argvHas(argv, "dotnet") && slices.Contains(argv, "format"):
+		return "dotnet"
+	case argvHas(argv, "shellcheck"):
+		return "shellcheck"
+	case len(argv) > 1 && argv[1] == "actions-allowed":
+		return "workflows"
+	case argvHas(argv, "markdownlint-cli2"):
+		return "markdown"
 	case argvHas(argv, "vet"):
 		return "vet"
 	}
@@ -431,13 +500,17 @@ func resolveQuickTool(g gateSpec) gateSpec {
 		tokens = tokens[1:]
 	}
 	switch quickTool(tokens) {
-	case "biome", "ruff", "gofmt", "golangci", "cargofmt":
+	case "biome", "ruff", "gofmt", "golangci", "cargofmt", "tsc":
 	default:
 		return g
 	}
 	// A package script runs with node_modules/.bin on PATH; its runner keeps that.
-	if viaScript && tokens[0] == "biome" {
-		tokens = append(slices.Clone(scriptExec[g.argv[0]]), tokens...)
+	if viaScript && (tokens[0] == "biome" || tokens[0] == "tsc") {
+		if bin, ok := turboBin(g.argv[0], tokens[0]); ok {
+			tokens = append([]string{bin}, tokens[1:]...)
+		} else {
+			tokens = append(slices.Clone(scriptExec[g.argv[0]]), tokens...)
+		}
 	}
 	g.argv = tokens
 	g.display = strings.Join(tokens, " ")
@@ -453,6 +526,15 @@ var scriptExec = map[string][]string{
 	"bun": {"bun", "run"}, "npm": {"npm", "exec", "--"}, "pnpm": {"pnpm", "exec"}, "yarn": {"yarn"},
 }
 
+// turboBin is the tool's binary beside turbo's, where turbo runs the script
+// directly and no package runner is there to put node_modules/.bin on PATH.
+func turboBin(runner, tool string) (string, bool) {
+	if filepath.Base(runner) != "turbo" || filepath.Dir(runner) == "." {
+		return "", false
+	}
+	return filepath.Join(filepath.Dir(runner), tool), true
+}
+
 // quickTokens is the command a gate's `sh -c` string or package script body
 // spells, when that is one plain command.
 func quickTokens(g gateSpec) (tokens []string, viaScript bool) {
@@ -461,6 +543,14 @@ func quickTokens(g gateSpec) (tokens []string, viaScript bool) {
 	}
 	var script string
 	switch {
+	case len(g.argv) == 3 && g.argv[1] == "run" && filepath.Base(g.argv[0]) == "turbo":
+		script = g.argv[2]
+	case len(g.argv) == 2 && g.argv[0] == "make":
+		steps, ok := detect.MakeSteps(g.dir, g.argv[1])
+		if !ok || len(steps) != 1 {
+			return nil, false
+		}
+		return plainCommand(steps[0]), false
 	case len(g.argv) == 3 && g.argv[1] == "run" && slices.Contains([]string{"bun", "npm", "pnpm", "yarn"}, g.argv[0]):
 		script = g.argv[2]
 	case len(g.argv) == 2 && g.argv[0] == "yarn":

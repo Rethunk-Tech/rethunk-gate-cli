@@ -1590,6 +1590,9 @@ func makeSteps(root, target string) ([]string, bool) {
 	return out, len(out) > 0
 }
 
+// MakeSteps is makeSteps for callers outside the package.
+func MakeSteps(root, target string) ([]string, bool) { return makeSteps(root, target) }
+
 // packageGate folds a package's gates into one command. Turbo tasks become a
 // single `turbo run`, which keeps turbo's own concurrency and cache; anything
 // else runs in order under sh, stopping at the first failure.
