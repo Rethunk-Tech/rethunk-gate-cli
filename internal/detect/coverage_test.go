@@ -214,6 +214,45 @@ func TestCIGapsSkipsAStepWhoseHashFilesGuardMatchesNothing(t *testing.T) {
 	qt.Check(t, qt.StringContains(got[0], "no gate runs dotnet test"))
 }
 
+// The shared setup actions run their gates inside the action, so the inputs
+// are the only place the calling workflow shows them.
+func TestCIGapsReadsSharedSetupActionInputs(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, "go.mod", "module demo\n")
+	testutil.Write(t, root, ".github/workflows/ci.yml", `jobs:
+  go:
+    steps:
+      - name: go
+        uses: Rethunk-Tech/gh-actions/setup-go@v1
+        with:
+          run-test-race: "true"
+          run-lint: true # pinned
+          run-gorelease: ${{ github.event_name == 'pull_request' }}
+      - uses: Rethunk-Tech/gh-actions/setup-python@v1
+        with:
+          run-ruff: "false"
+          run-audit: "true"
+      - uses: Rethunk-Tech/gh-actions/setup-rust@v1
+`)
+	got := strings.Join(CIGaps(t.Context(), root, []string{"go test ./..."}), "\n")
+	for _, want := range []string{"go test -race", "golangci-lint", "gorelease", "govulncheck", "uv audit"} {
+		qt.Check(t, qt.StringContains(got, "no gate runs "+want), qt.Commentf("%s", want))
+	}
+	qt.Check(t, qt.IsFalse(strings.Contains(got, "ruff")))
+	qt.Check(t, qt.IsFalse(strings.Contains(got, "cargo")))
+	qt.Check(t, qt.IsTrue(ciRunsToolchain(t.Context(), root, "go")))
+
+	// Default-on gates skip a caller with no module, and an opt-out is honoured.
+	tools := t.TempDir()
+	testutil.Write(t, tools, ".github/workflows/ci.yml", "    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1\n")
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), tools, nil), 0))
+	testutil.Write(t, tools, "go.mod", "module demo\n")
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), tools, []string{"go test"}), 1))
+	testutil.Write(t, tools, ".github/workflows/ci.yml", "    steps:\n      - uses: Rethunk-Tech/gh-actions/setup-go@v1\n        with:\n          run-govulncheck: \"false\"\n")
+	qt.Check(t, qt.HasLen(CIGaps(t.Context(), tools, []string{"go test"}), 0))
+}
+
 func TestCIGapsHashFilesGuardOnALaterKeyAndOtherConditions(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

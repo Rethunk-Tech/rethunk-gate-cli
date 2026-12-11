@@ -14,6 +14,7 @@ Notable changes to `gate`. The format follows
 - `--result FILE` writes one JSON object about that invocation (exit code, root, head, tree, an error when no gate ran, each gate's status) on every exit path. A bare `--list` or `--json` says when a bare run would reuse a stored pass (`reuse`).
 - `gate --json` reports the memory cap a run would sit under and the headroom left under it (`memory`).
 - JSON listings identify fuzz gates, and NDJSON failure lines include the bounded current-run output tail.
+- CI coverage warnings and the check that CI runs a toolchain read the `run-*` inputs of the shared `Rethunk-Tech/gh-actions` `setup-go`, `setup-python`, `setup-rust` and `setup-bun` actions, including the ones that are on by default (govulncheck and the Windows compile), and know gorelease. A project whose CI runs Go only through `setup-go` keeps its Go gates beside a `package.json`.
 - A Go module whose go.mod has `tool` directives for golangci-lint or govulncheck gets `go tool golangci-lint run --allow-parallel-runners ./...` and `go tool govulncheck ./...` as its lint and vuln gates, behind a `tools` gate that builds them once. The pinned tool wins over a copy on PATH, and lint no longer falls back to `go vet` there.
 
 ### Changed

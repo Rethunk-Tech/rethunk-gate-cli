@@ -353,8 +353,11 @@ turns the `canon` gate off.
 ### CI coverage warnings
 
 `--list`, `--json`, and the start of a run warn, never fail, when a workflow
-`run:` step runs a known tool no gate runs: go test, vet, build, mod tidy and
-verify; golangci-lint; govulncheck; pytest; ruff; pyrefly; mypy; bun test;
+`run:` step, or a `run-*` input of the shared `Rethunk-Tech/gh-actions`
+`setup-go`, `setup-python`, `setup-rust` or `setup-bun` action (one set to
+anything but `"false"`, or left at a default that is on), runs a known tool no
+gate runs: go test, vet, build, mod tidy and
+verify; golangci-lint; govulncheck; gorelease; pytest; ruff; pyrefly; mypy; bun test;
 vitest; knip; biome; tsc; cargo test, clippy and audit; dotnet build and test;
 vsce; osv-scanner; actionlint; shellcheck; uv audit. Unknown commands, project
 scripts and expressions never raise one. A tool counts if it appears in any

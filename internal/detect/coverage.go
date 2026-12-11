@@ -40,6 +40,7 @@ var ciTools = []ciTool{
 	{name: "go mod verify", re: regexp.MustCompile(`\bgo mod verify\b`)},
 	{name: "golangci-lint", re: regexp.MustCompile(`\bgolangci-lint\b`), toolchain: "go"},
 	{name: "govulncheck", re: regexp.MustCompile(`\bgovulncheck\b`), toolchain: "go"},
+	{name: "gorelease", re: regexp.MustCompile(`\bgorelease\b`), toolchain: "go"},
 	{name: "pytest", re: regexp.MustCompile(`\bpytest\b`), toolchain: "python"},
 	{name: "ruff", re: regexp.MustCompile(`\bruff\b`), toolchain: "python"},
 	{name: "pyrefly", re: regexp.MustCompile(`\bpyrefly\b`), toolchain: "python"},
@@ -117,6 +118,9 @@ func eachCIRunLine(ctx context.Context, root string, visit func(file string, num
 		for i := 0; i < len(lines); i++ {
 			m := runKey.FindStringSubmatch(lines[i])
 			if m == nil {
+				for _, command := range sharedActionCommands(ctx, root, lines, i) {
+					visit(rel, i+1, command)
+				}
 				continue
 			}
 			keyIndent := len(m[1])
@@ -139,6 +143,94 @@ func eachCIRunLine(ctx context.Context, root string, visit func(file string, num
 			visit(rel, i+1, unquote(body))
 		}
 	}
+}
+
+// actionInput is one gate input of a shared setup action: the command its step
+// runs, and whether the step runs when the caller leaves the input unset.
+type actionInput struct {
+	name    string
+	command string
+	on      bool
+}
+
+// sharedActionInputs are the gates the fleet's shared setup actions run inside
+// themselves, which no `run:` line of the calling workflow shows.
+var sharedActionInputs = map[string][]actionInput{
+	"setup-go": {
+		{name: "run-test", command: "go test ./..."},
+		{name: "run-test-race", command: "go test -race ./..."},
+		{name: "run-windows-compile", command: "GOOS=windows go test -exec=true ./...", on: true},
+		{name: "run-lint", command: "golangci-lint run"},
+		{name: "run-fmt", command: "golangci-lint fmt --diff"},
+		{name: "run-govulncheck", command: "govulncheck ./...", on: true},
+		{name: "run-gorelease", command: "gorelease"},
+	},
+	"setup-python": {
+		{name: "run-ruff", command: "ruff check"},
+		{name: "run-ruff-format", command: "ruff format --check"},
+		{name: "run-audit", command: "uv audit --locked"},
+		{name: "run-test", command: "uv run pytest"},
+	},
+	"setup-rust": {
+		{name: "run-clippy", command: "cargo clippy --locked --all-targets -- -D warnings"},
+		{name: "run-fmt", command: "cargo fmt --all -- --check"},
+		{name: "run-test", command: "cargo test --locked --all-targets"},
+		{name: "run-audit", command: "cargo audit"},
+	},
+	"setup-bun": {
+		{name: "run-test", command: "bun test"},
+	},
+}
+
+var (
+	sharedActionUse = regexp.MustCompile(`^\s*(?:-\s+)?uses:\s*["']?(?i:Rethunk-Tech/gh-actions)/(setup-[a-z]+)@`)
+	actionInputKey  = regexp.MustCompile(`^\s*([a-z-]+):\s*(.*)$`)
+)
+
+// sharedActionCommands returns the commands the shared setup action lines[i]
+// uses runs for the inputs its step sets, or leaves at a default that is on.
+// An input set to anything but "false" counts: an expression runs somewhere.
+func sharedActionCommands(ctx context.Context, root string, lines []string, i int) []string {
+	m := sharedActionUse.FindStringSubmatch(lines[i])
+	if m == nil || stepNeverRuns(ctx, root, lines, i) {
+		return nil
+	}
+	isItem := func(j int) bool { return strings.HasPrefix(strings.TrimSpace(lines[j]), "- ") }
+	keys := Indent(lines[i])
+	if isItem(i) {
+		keys += 2
+	}
+	start := i
+	for start > 0 && !isItem(start) {
+		start--
+	}
+	set := map[string]string{}
+	for j := start + 1; j < len(lines); j++ {
+		if IsBlankOrComment(lines[j]) {
+			continue
+		}
+		if Indent(lines[j]) < keys {
+			break
+		}
+		if in := actionInputKey.FindStringSubmatch(lines[j]); in != nil && Indent(lines[j]) > keys {
+			set[in[1]] = unquote(stripComment(strings.TrimSpace(in[2])))
+		}
+	}
+	// The action's default-on gates skip a caller with no module where
+	// go-version-file points, such as a job that only installs Go tools.
+	versionFile := set["go-version-file"]
+	if versionFile == "" {
+		versionFile = "go.mod"
+	}
+	module := Exists(filepath.Join(root, filepath.FromSlash(path.Dir(versionFile)), "go.mod"))
+	var commands []string
+	for _, in := range sharedActionInputs[m[1]] {
+		value, given := set[in.name]
+		if (given && value != "false") || (!given && in.on && module) {
+			commands = append(commands, in.command)
+		}
+	}
+	return commands
 }
 
 // invocationsIn returns the known tools one line of shell invokes.
