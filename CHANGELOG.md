@@ -36,6 +36,7 @@ Notable changes to `gate`. The format follows
 - On GitHub Actions a gate whose command was not found, could not start or was interrupted prints its `::error` annotation too, as a failed or timed-out one does.
 - A CI step or script named `fuzz` in a repo with no Go fuzz targets no longer panics `gate`: only the convention fuzz gate is rotated.
 - `GATE_NO_LOCK`, `GATE_NO_LOAD_WAIT` and `GATE_ACTIONS_REFRESH` set to `0` or `false` no longer switch the feature off: every on/off switch reads empty, `0` and `false` as unset, as `GATE_NO_INSTALL` and `GATE_FUZZ` already did.
+- A named run (`gate run NAME...`) after committing the gated tree merges into the full pass on record instead of replacing it with a partial one, and a merged record lists its gates in a bare run's order, so the next bare `gate` still answers from it.
 - `gate --json record` judges `reuse` for the run its own `--timeout` and `--force-cache` describe, not for the default flags, so `gate --timeout 0 --json record` after a `--timeout 0` pass is reusable.
 - Workspace globs (`packages/**`, `!` exclusions) match nested packages and honour exclusions when a turbo gate is credited with the CI tools its packages run.
 - A bare `gate` after committing a tree whose named passes merged into a full record reuses that pass; the merged record is fingerprinted over the full gate set.

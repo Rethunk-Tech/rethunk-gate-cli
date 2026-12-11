@@ -762,7 +762,14 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 	for _, res := range results {
 		rec.Gates = append(rec.Gates, toResult(res))
 	}
-	if old, err := loadRecord(opts.environ(), rec.Root); err == nil && rec.Partial {
+	// Read as carried: after a commit of the gated tree the stored pass is still
+	// this tree's, and a named run merges into it instead of replacing it.
+	old, err := loadCarried(ctx, opts.environ(), rec.Root, state)
+	fullPass := false
+	if err == nil {
+		fullPass, _ = stored.Verdict(old.Schema, old.Head, old.Status, old.Partial, old.Exit, state)
+	}
+	if err == nil && rec.Partial {
 		var merged bool
 		if rec, merged = mergeRecord(old, rec, opts.fullRoles, opts.fullHoles); merged && !rec.Partial && opts.fullGates != nil {
 			full := opts
@@ -770,7 +777,10 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 			rec.Fingerprint, rec.PortableFingerprint = gateFingerprints(ctx, full)
 		}
 	}
-	if !rec.Partial || rec.Exit != 0 || !freshFullPass(opts.environ(), rec.Root, state) {
+	// A passing partial run (`gate quick`, `gate run x`) proves less than a
+	// whole-project pass of this very tree and must not replace it, or the
+	// next bare gate reruns everything.
+	if !rec.Partial || rec.Exit != 0 || !fullPass {
 		if err := writeRecord(opts.environ(), rec); err != nil {
 			fmt.Fprintf(stderr, "gate: cannot write the result record: %v\n", err)
 		}
@@ -793,18 +803,6 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 	if err := stored.AppendDurations(opts.environ(), opts.root, passed); err != nil {
 		fmt.Fprintf(stderr, "gate: cannot write the duration history: %v\n", err)
 	}
-}
-
-// freshFullPass is whether root's stored record is a whole-project pass of
-// this very tree. A passing partial run (`gate quick`, `gate run x`) proves
-// less and must not replace it, or the next bare gate reruns everything.
-func freshFullPass(e env.Env, root string, state stored.State) bool {
-	l, err := stored.Load(e, root)
-	if err != nil {
-		return false
-	}
-	fresh, _ := stored.Verdict(l.Schema, l.Head, l.Status, l.Partial, l.Exit, state)
-	return fresh
 }
 
 // groupRun is what running one schedule group needs from the run around it.

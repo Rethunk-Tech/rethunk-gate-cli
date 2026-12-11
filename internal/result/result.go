@@ -805,6 +805,16 @@ func Load(e env.Env, root string) (Loaded, error) {
 	}, nil
 }
 
+// Carries is whether a record made at another head still names state's tree:
+// state is a clean checkout of exactly the tree the run gated, as after
+// committing it.
+func Carries(ctx context.Context, root string, l Loaded, state State) bool {
+	if l.Tree == "" || l.Schema != Schema || !state.OK || state.Dirty || (l.Head == state.Head && l.Status == state.Status) {
+		return false
+	}
+	return TreeID(ctx, root, false) == l.Tree
+}
+
 // Verdict is why a loaded record is or is not fresh: a tree or schema
 // mismatch is stale even when the run failed, a failed run is failed even
 // when partial, and partial is only the remaining case. An empty reason

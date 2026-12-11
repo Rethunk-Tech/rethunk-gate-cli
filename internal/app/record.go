@@ -969,6 +969,15 @@ func mergeRecord(old, rec record, roles []string, holes bool) (record, bool) {
 		gates = append(gates, g)
 	}
 	rec.Gates = append(gates, rec.Gates...)
+	// In a bare run's order, or the completed record would not read as the
+	// gate list the next bare run compares it with.
+	at := func(g result) int {
+		if i := slices.Index(roles, g.Name); i >= 0 {
+			return i
+		}
+		return len(roles)
+	}
+	slices.SortStableFunc(rec.Gates, func(a, b result) int { return at(a) - at(b) })
 	rec.Exit, rec.Started, rec.Holes = exit, old.Started, rec.Holes || old.Holes || holes
 	have := map[string]bool{}
 	for _, g := range rec.Gates {
@@ -978,15 +987,22 @@ func mergeRecord(old, rec record, roles []string, holes bool) (record, bool) {
 	return rec, true
 }
 
+// loadCarried is root's stored record as it reads for state: carried in memory
+// to state's head when state is a clean checkout of the tree the run gated.
+func loadCarried(ctx context.Context, e env.Env, root string, state stored.State) (record, error) {
+	rec, err := loadRecord(e, root)
+	if err == nil {
+		carryRecord(ctx, e, &rec, state, false)
+	}
+	return rec, err
+}
+
 // carryRecord moves rec to state's head when state is a clean checkout of the
 // very tree the run gated, as after committing it. Only a run persists the
 // move (persist); a read such as `gate record` carries in memory and leaves the
 // file alone.
 func carryRecord(ctx context.Context, e env.Env, rec *record, state stored.State, persist bool) {
-	if rec.Tree == "" || rec.Schema != recordSchema || !state.OK || state.Dirty || (rec.Head == state.Head && rec.Status == state.Status) {
-		return
-	}
-	if stored.TreeID(ctx, rec.Root, false) != rec.Tree {
+	if !stored.Carries(ctx, rec.Root, stored.Loaded{Schema: rec.Schema, Head: rec.Head, Status: rec.Status, Tree: rec.Tree}, state) {
 		return
 	}
 	rec.Head, rec.Status, rec.Dirty = state.Head, state.Status, false

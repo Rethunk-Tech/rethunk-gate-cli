@@ -578,6 +578,12 @@ func TestNamedPassesMergeAndCarryToACommit(t *testing.T) {
 	_, _, code = runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Equals(code, Success))
 	qt.Check(t, qt.Not(qt.Equals(readRecord(t, root).Head, gitIn(t, root, "rev-parse", "HEAD"))), qt.Commentf("gate record wrote"))
+	// A named run on the committed tree merges into the carried pass.
+	_, _, code = runGateTest(t, "-C", root, "run", "build")
+	qt.Assert(t, qt.Equals(code, Success))
+	qt.Check(t, qt.IsFalse(readRecord(t, root).Partial))
+	_, _, code = runGateTest(t, "-C", root, "record")
+	qt.Check(t, qt.Equals(code, Success))
 	stdout, _, code := runGateTest(t, "-C", root)
 	qt.Check(t, qt.Equals(code, Success))
 	qt.Check(t, qt.StringContains(stdout, "unchanged since"), qt.Commentf("stdout = %q", stdout))
