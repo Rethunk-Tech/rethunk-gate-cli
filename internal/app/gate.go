@@ -1339,6 +1339,11 @@ func armStop(ctx context.Context, cmd *exec.Cmd) (finish func() bool) {
 	setProcessGroup(cmd)
 	var killBy time.Time
 	cmd.Cancel = func() error {
+		// A stop that arrives once the command is reaped stopped nothing, and
+		// exec would report the context's error over the command's status.
+		if cmd.Process != nil && errors.Is(cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
+			return os.ErrProcessDone
+		}
 		killBy = time.Now().Add(stopGraceOf(ctx))
 		return interruptProcessGroup(cmd)
 	}
