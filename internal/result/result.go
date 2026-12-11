@@ -550,15 +550,23 @@ func hashChanged(root string, paths []string, git gitRead) ([]byte, bool) {
 		if !worktreePath(p) {
 			return nil, false
 		}
-		if blocksHash(root, p) {
-			continue
-		}
-		if handled := hashlessEntry(root, p, &buf); handled {
-			continue
-		}
-		// An untracked file has no index mode to carry its executable bit.
-		if fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p))); err == nil && fi.Mode().Perm()&0o111 != 0 {
-			buf.WriteString("x " + p + "\n")
+		full := filepath.Join(root, filepath.FromSlash(p))
+		fi, lerr := os.Lstat(full)
+		if lerr == nil {
+			if fi.Mode()&os.ModeSymlink != 0 {
+				if blocksHash(root, p) {
+					continue
+				}
+			} else if isBlocking(fi) {
+				continue
+			}
+			if hashlessEntry(full, fi, &buf) {
+				continue
+			}
+			// An untracked file has no index mode to carry its executable bit.
+			if fi.Mode().Perm()&0o111 != 0 {
+				buf.WriteString("x " + p + "\n")
+			}
 		}
 		if needsArgv(p) {
 			argv = append(argv, p)
@@ -657,12 +665,8 @@ func dropStatOnly(root string, worktree []byte, git gitRead) ([]byte, bool) {
 // symlink, and failing the whole read for either would leave the run
 // unrecorded. A symlink's identity is its target text, as git stores it,
 // written to buf; a directory has no content of its own to add.
-func hashlessEntry(root, p string, buf *bytes.Buffer) bool {
-	full := filepath.Join(root, filepath.FromSlash(p))
-	fi, err := os.Lstat(full)
+func hashlessEntry(full string, fi os.FileInfo, buf *bytes.Buffer) bool {
 	switch {
-	case err != nil:
-		return false
 	case fi.Mode()&os.ModeSymlink != 0:
 		target, _ := os.Readlink(full)
 		sum := sha256.Sum256([]byte(target))
@@ -676,7 +680,11 @@ func hashlessEntry(root, p string, buf *bytes.Buffer) bool {
 // or device, including a symlink that resolves to one.
 func blocksHash(root, p string) bool {
 	fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(p)))
-	return err == nil && fi.Mode()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeCharDevice) != 0
+	return err == nil && isBlocking(fi)
+}
+
+func isBlocking(fi os.FileInfo) bool {
+	return fi.Mode()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeCharDevice) != 0
 }
 
 // skipNonRegular drops what hash-object cannot read: a path that would block,
