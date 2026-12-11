@@ -554,8 +554,10 @@ func findReuse(ctx context.Context, root string, opts options, persist bool) (pa
 	var state stored.State
 	var exact, portable string
 	read := sync.OnceFunc(func() {
-		state = opts.readTree(ctx, root)
+		var tw sync.WaitGroup
+		tw.Go(func() { state = opts.readTree(ctx, root) })
 		exact, portable = gateFingerprints(ctx, opts)
+		tw.Wait()
 		if opts.seen != nil {
 			*opts.seen = treeRead{state: state, exact: exact, portable: portable, read: true}
 		}
@@ -723,25 +725,38 @@ var (
 // toolchainVersions returns the version output of each toolchain the gates
 // invoke, probed once per process.
 func toolchainVersions(ctx context.Context, gates []gateSpec) map[string]string {
-	out := map[string]string{}
+	probes := map[string][]string{}
 	for _, g := range gates {
 		if len(g.argv) == 0 {
 			continue
 		}
-		argv, ok := toolVersionArgv[filepath.Base(g.argv[0])]
-		if !ok {
-			continue
+		if argv, ok := toolVersionArgv[filepath.Base(g.argv[0])]; ok {
+			probes[argv[0]] = argv
 		}
-		toolVersionMu.Lock()
-		v, seen := toolVersionCache[argv[0]]
-		if !seen {
-			b, _ := env.From(ctx).Command(ctx, argv[0], argv[1:]...).CombinedOutput()
-			v = strings.TrimSpace(string(b))
-			toolVersionCache[argv[0]] = v
-		}
-		toolVersionMu.Unlock()
-		out[argv[0]] = v
 	}
+	// Distinct toolchains answer side by side; the mutex guards only the cache,
+	// never a running probe.
+	out := map[string]string{}
+	var outMu sync.Mutex
+	var wg sync.WaitGroup
+	for name, argv := range probes {
+		wg.Go(func() {
+			toolVersionMu.Lock()
+			v, seen := toolVersionCache[name]
+			toolVersionMu.Unlock()
+			if !seen {
+				b, _ := env.From(ctx).Command(ctx, argv[0], argv[1:]...).CombinedOutput()
+				v = strings.TrimSpace(string(b))
+				toolVersionMu.Lock()
+				toolVersionCache[name] = v
+				toolVersionMu.Unlock()
+			}
+			outMu.Lock()
+			out[name] = v
+			outMu.Unlock()
+		})
+	}
+	wg.Wait()
 	return out
 }
 
@@ -941,9 +956,16 @@ func gateFingerprints(ctx context.Context, opts options) (exact, portable string
 			Requires     string            `json:"requires,omitempty"`
 		}{argv, g.dir, env, g.allowFailure, timeout, isolateAware(opts, g), g.requires})
 	}
-	_ = enc.Encode(toolchainVersions(ctx, append(slices.Clone(gates), manifestSpecs(opts.root)...)))
+	// The version probes and the ignored listing are the slow reads; they run
+	// side by side and are encoded in the fixed order below.
+	var versions, dotenvs map[string]string
+	var wg sync.WaitGroup
+	wg.Go(func() { versions = toolchainVersions(ctx, append(slices.Clone(gates), manifestSpecs(opts.root)...)) })
+	wg.Go(func() { dotenvs = dotenvFiles(ctx, gates, opts.root, opts.ignored) })
+	wg.Wait()
+	_ = enc.Encode(versions)
 	_ = enc.Encode(gateBinaries(opts.environ(), gates))
-	_ = enc.Encode(dotenvFiles(ctx, gates, opts.root, opts.ignored))
+	_ = enc.Encode(dotenvs)
 	_ = enc.Encode(buildEnv(opts.environ()))
 	_ = enc.Encode(opts.memory)
 	sum := sha256.Sum256(buf.Bytes())
