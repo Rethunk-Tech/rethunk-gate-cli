@@ -225,6 +225,11 @@ type options struct {
 	skipFuzz    bool
 	skippedFuzz int
 
+	// skipLocal is set in CI for a run that named no gate: it leaves out the
+	// gates configured ci = false, and skippedLocal counts them.
+	skipLocal    bool
+	skippedLocal int
+
 	// skippedTools names the roles left out for want of a tool; the record is
 	// partial while there are any.
 	skippedTools []string
@@ -381,6 +386,9 @@ type gateSpec struct {
 
 	// e2e marks a browser end-to-end suite, which a default run skips.
 	e2e bool
+
+	// localOnly marks a gate configured ci = false, which a run in CI skips.
+	localOnly bool
 
 	// fuzz marks the convention fuzz gate, which a local run skips.
 	fuzz bool
@@ -990,6 +998,12 @@ func schedule(gates []gateSpec, serial bool) [][]int {
 	return out
 }
 
+// leavesOut reports whether this run skips g for what it is: an e2e or fuzz
+// gate nobody asked for, or a ci = false gate in CI.
+func (o options) leavesOut(g gateSpec) bool {
+	return (g.e2e && o.skipE2E) || (g.fuzz && o.skipFuzz) || (g.localOnly && o.skipLocal)
+}
+
 // writeOptInNotes names the opt-in gates a run left out.
 func writeOptInNotes(w io.Writer, opts options) {
 	if opts.quiet {
@@ -1003,6 +1017,9 @@ func writeOptInNotes(w io.Writer, opts options) {
 	}
 	if opts.skippedFuzz > 0 {
 		fmt.Fprintln(w, "gate: fuzz gate skipped; `gate --fuzz` runs it (a pre-push hook and CI always do)")
+	}
+	if opts.skippedLocal > 0 {
+		fmt.Fprintf(w, "gate: %d gate(s) skipped in CI (ci = false in .gate.toml)\n", opts.skippedLocal)
 	}
 }
 

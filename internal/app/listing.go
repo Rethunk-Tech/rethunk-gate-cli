@@ -115,6 +115,9 @@ type listedGate struct {
 	Fuzz    bool `json:"fuzz,omitempty"`
 	Skipped bool `json:"skipped,omitempty"`
 
+	// LocalOnly marks a gate configured ci = false, which a run in CI skips.
+	LocalOnly bool `json:"local_only,omitempty"`
+
 	// Group is the scheduling group. Gates sharing a group run one after
 	// another; groups run concurrently.
 	Group int `json:"group"`
@@ -167,7 +170,8 @@ func writeListingJSON(w io.Writer, project detect.Project, files []string, opts 
 				Timeout:      spec.listTimeout(),
 				E2E:          spec.e2e,
 				Fuzz:         spec.fuzz,
-				Skipped:      (spec.e2e && opts.skipE2E) || (spec.fuzz && opts.skipFuzz),
+				LocalOnly:    spec.localOnly,
+				Skipped:      opts.leavesOut(spec),
 				Group:        group,
 				Serial:       spec.serial,
 				Needs:        spec.needs,
@@ -223,6 +227,9 @@ func writeListing(w io.Writer, project detect.Project, files []string, opts opti
 	}
 	if n := skippedFuzz(opts); n > 0 {
 		fmt.Fprint(w, "; fuzz skipped by default (gate --fuzz runs it)")
+	}
+	if n := countGates(opts.gates, func(g gateSpec) bool { return g.localOnly && opts.skipLocal }); n > 0 {
+		fmt.Fprintf(w, "; %d skipped in CI (ci = false)", n)
 	}
 	fmt.Fprintln(w)
 	if opts.reuse != nil {
@@ -294,6 +301,8 @@ func writeListedGate(w io.Writer, lead string, spec gateSpec, skipE2E, skipFuzz 
 		fmt.Fprintf(w, "        timeout %s\n", timeout)
 	}
 	switch {
+	case spec.localOnly:
+		fmt.Fprintf(w, "        ci = false, skipped in CI\n")
 	case spec.e2e && skipE2E:
 		fmt.Fprintf(w, "        e2e, skipped by default\n")
 	case spec.e2e:

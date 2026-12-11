@@ -552,7 +552,7 @@ allow-failure = true
 MDBOOK_VERSION = "0.4"
 ```
 
-Gate keys: `run`, `serial`, `needs`, `timeout`, `dir`, `env`, `allow-failure`, `e2e`, `isolate`.
+Gate keys: `run`, `serial`, `needs`, `timeout`, `dir`, `env`, `allow-failure`, `e2e`, `ci`, `isolate`.
 Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `trusted-orgs` ([`--trust`](#--trust)), `max-load`, `max-load-wait` ([Load wait](#load-wait)), `[detect] exclude`, `[lock] scope` ([`Concurrent runs`](#concurrent-runs)), `[limits] memory` ([Memory cap](#memory-cap)), `[quick] gates` ([`gate quick`](#gate-quick)).
 
 `run` is a shell string (`sh` / `cmd`). It runs under `sh -c` without `-e`, so in a multi-line `run` only the last command's status counts: guard earlier lines with `|| exit 1`, or start the string with `set -e`.
@@ -561,6 +561,14 @@ Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `trusted-orgs` ([`--trust
 exceeds nproc, then nproc/2). `fail-fast` is a bool
 (default off). Unknown keys, bad durations,
 and a bad `jobs` refuse the file.
+
+`ci = false` marks a gate that runs only outside CI. A bare run in CI (`CI`
+set and not `false`/`0`, or `GITHUB_ACTIONS=true`) leaves it out of the gate
+set and prints `gate: N gate(s) skipped in CI (ci = false in .gate.toml)`;
+`gate run <name>` still runs it there. `--list` marks it
+`ci = false, skipped in CI`, and `--json` `"local_only": true` (with
+`"skipped": true` in CI). A project whose every gate is `ci = false` refuses a
+bare run in CI.
 
 `dir` is relative to the project root; missing directory refuses the run.
 `env` merges per variable, literal, no `$VAR` expansion, after the inherited

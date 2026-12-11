@@ -753,7 +753,7 @@ func (st *runState) listReuse(ctx context.Context, project detect.Project, comma
 	}
 	// The gates a run would judge, as dropE2E leaves them after the listing.
 	ropts := *opts
-	ropts.gates = slices.DeleteFunc(slices.Clone(opts.gates), func(g gateSpec) bool { return (g.e2e && opts.skipE2E) || (g.fuzz && opts.skipFuzz) })
+	ropts.gates = slices.DeleteFunc(slices.Clone(opts.gates), func(g gateSpec) bool { return opts.leavesOut(g) })
 	if r, why := findReuse(ctx, project.Root, ropts, false); why == "" {
 		opts.reuse = &r
 	}
@@ -996,6 +996,14 @@ func (st *runState) dropE2E(project detect.Project, stderr io.Writer) (code Code
 			}
 		}
 		opts.gates = slices.DeleteFunc(opts.gates, func(g gateSpec) bool { return g.fuzz })
+	}
+	if opts.skipLocal {
+		opts.skippedLocal = countGates(opts.gates, func(g gateSpec) bool { return g.localOnly })
+		opts.gates = slices.DeleteFunc(opts.gates, func(g gateSpec) bool { return g.localOnly })
+		if len(opts.gates) == 0 && opts.skippedLocal > 0 && len(skipped) == 0 {
+			fmt.Fprintf(stderr, "gate: every gate in %s is ci = false, which a run in CI skips\n", project.Root)
+			return InvalidUsage, false
+		}
 	}
 	opts.optIn = skipped
 	if len(opts.gates) == 0 && len(skipped) > 0 {
@@ -1245,10 +1253,14 @@ func (st *runState) applyConfig(ctx context.Context, cfg config.Config, roles []
 		} else {
 			g.e2e = detect.IsE2E(g.dir, g.role, g.argv)
 		}
+		if c, ok := cfg.Gates[g.role]; ok && c.HasCI {
+			g.localOnly = !c.CI
+		}
 	}
 	// A name asked for outright is run whatever it is. --failed is the
 	// same: the last run already chose those gates, including e2e.
 	opts.skipE2E = !opts.e2e && len(roles) == 0 && !opts.failed
+	opts.skipLocal = len(roles) == 0 && !opts.failed && ciEnv(opts.environ().Getenv)
 	// Fuzz is opt-in locally, but a pre-push hook and CI run it.
 	opts.skipFuzz = !opts.fuzz && len(roles) == 0 && !opts.failed && !ciEnv(opts.environ().Getenv) && !inPrePushHook(ctx)
 	if cfg.HasBudget && !st.budgetSet {

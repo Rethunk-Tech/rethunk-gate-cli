@@ -89,6 +89,12 @@ type Gate struct {
 	E2E    bool
 	HasE2E bool
 
+	// CI false marks a gate that runs only outside CI: a run in CI leaves it
+	// out and says so, where a `[ -n "$CI" ] ||` guard would report a pass
+	// for a command that never ran. HasCI tells "not set" from a deliberate value.
+	CI    bool
+	HasCI bool
+
 	// Isolate settles whether this gate runs in the throwaway environment a
 	// pre-push hook asks for. HasIsolate distinguishes "not set", which
 	// takes the run's answer, from a gate that must read this machine:
@@ -220,6 +226,7 @@ type FileGate struct {
 	Dir          *string           `toml:"dir"`
 	AllowFailure *bool             `toml:"allow-failure"`
 	E2E          *bool             `toml:"e2e"`
+	CI           *bool             `toml:"ci"`
 	Isolate      *bool             `toml:"isolate"`
 }
 
@@ -564,6 +571,9 @@ func mergeGate(name string, merged Gate, g FileGate, path string) (Gate, []strin
 	}
 	if g.E2E != nil {
 		merged.E2E, merged.HasE2E = *g.E2E, true
+	}
+	if g.CI != nil {
+		merged.CI, merged.HasCI = *g.CI, true
 	}
 	if g.Isolate != nil {
 		merged.Isolate, merged.HasIsolate = *g.Isolate, true

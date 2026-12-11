@@ -285,7 +285,7 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 	if len(roles) == 0 {
 		// The gates a bare run would judge, as dropE2E leaves them.
 		opts.gates = slices.DeleteFunc(slices.Clone(opts.gates), func(g gateSpec) bool {
-			return (g.e2e && opts.skipE2E) || (g.fuzz && opts.skipFuzz)
+			return opts.leavesOut(g)
 		})
 		if len(opts.gates) == 0 {
 			return false, "no gates"
@@ -316,7 +316,7 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 	full.prepareGates(ctx, &fullProj, nil)
 	fullOpts := full.opts
 	fullOpts.gates = slices.DeleteFunc(slices.Clone(fullOpts.gates), func(g gateSpec) bool {
-		return (g.e2e && fullOpts.skipE2E) || (g.fuzz && fullOpts.skipFuzz)
+		return fullOpts.leavesOut(g)
 	})
 	return requestedPass(ctx, project.Root, fullOpts, roles)
 }
