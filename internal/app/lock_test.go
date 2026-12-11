@@ -22,10 +22,7 @@ import (
 func lockTestRepo(t *testing.T, run string) string {
 	t.Helper()
 	setenv(t, activeRootsVar, "")
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.g0]\nrun = "+strconvQuote(run)+"\n")
-	committedRepo(t, root)
+	root := project(t, "", "[gates.g0]\nrun = "+strconvQuote(run)+"\n", true)
 	return root
 }
 
@@ -92,10 +89,7 @@ func TestForceStillWaitsForTheLock(t *testing.T) {
 func TestWorktreeScopeKeepsWorktreesApart(t *testing.T) {
 	t.Parallel()
 	setenv(t, activeRootsVar, "")
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", "[lock]\nscope = \"worktree\"\n\n[gates.g0]\nrun = \"true\"\n")
-	committedRepo(t, root)
+	root := project(t, "", "[lock]\nscope = \"worktree\"\n\n[gates.g0]\nrun = \"true\"\n", true)
 	other := filepath.Join(t.TempDir(), "wt")
 	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
 	release, ok := acquireWorkspaceLock(testCtx(t), root, "worktree", &bytes.Buffer{})
@@ -167,10 +161,7 @@ func TestNoLockSkipsTheLock(t *testing.T) {
 func TestWrappedCommandTakesTheConfiguredRepoLock(t *testing.T) {
 	t.Parallel()
 	setenv(t, activeRootsVar, "")
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", "[lock]\nscope = \"repo\"\n")
-	committedRepo(t, root)
+	root := project(t, "", "[lock]\nscope = \"repo\"\n", true)
 	other := filepath.Join(t.TempDir(), "wt")
 	testutil.Git(t, root, "worktree", "add", "--quiet", "--detach", other)
 	release, ok := acquireWorkspaceLock(testCtx(t), root, "repo", &bytes.Buffer{})

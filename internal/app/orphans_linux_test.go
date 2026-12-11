@@ -24,8 +24,7 @@ func TestGateKillsASetsidChildItLeftBehind(t *testing.T) {
 	root := t.TempDir()
 	pidFile := filepath.Join(root, "pid")
 	script := "setsid sleep 300 >/dev/null 2>&1 & echo $! > " + pidFile
-	_, stderr, code := runGateTest(t, "-C", root, "--", "sh", "-c", script)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "--", "sh", "-c", script)
 
 	raw, err := os.ReadFile(filepath.Clean(pidFile))
 	qt.Assert(t, qt.IsNil(err))
@@ -54,8 +53,7 @@ func TestInstallKillsASetsidChildItLeftBehind(t *testing.T) {
 	root := t.TempDir()
 	testutil.Write(t, root, "bun.lock", "")
 	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 
 	gone := exited(pidFile)
 	for deadline := time.Now().Add(5 * time.Second); !gone() && time.Now().Before(deadline); {

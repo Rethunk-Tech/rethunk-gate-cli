@@ -170,9 +170,7 @@ func TestPackageScratchAvoidsTmpWhenTMPDIRUnset(t *testing.T) {
 func TestRunWritesARecordForTheHeadItTested(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\texit 3\n")
-	testutil.Write(t, root, ".gate.toml", "")
+	root := project(t, "build:\n\ttrue\n\ntest:\n\texit 3\n", "", false)
 	head := committedRepo(t, root)
 
 	stdout, _, code := runGateTest(t, "-C", root)
@@ -484,10 +482,7 @@ func TestRecordSaysPartialAfterANamedRun(t *testing.T) {
 // this tree, so it leaves that record alone.
 func TestPartialPassKeepsAFreshFullPassRecord(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
-	testutil.Write(t, root, ".gate.toml", "")
-	committedRepo(t, root)
+	root := project(t, "build:\n\ttrue\n\ntest:\n\ttest -d .\n", "", true)
 
 	_, _, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success))
@@ -537,10 +532,7 @@ func TestDotenvFilesReusesTheRunsIgnoredListing(t *testing.T) {
 func TestCarryRecordSkipsTheWriteWhenANewerRunSaved(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", "")
-	committedRepo(t, root)
+	root := project(t, "build:\n\ttrue\n", "", true)
 	_, _, code := runGateTest(t, "-C", root, "run", "build")
 	qt.Assert(t, qt.Equals(code, Success))
 
@@ -561,10 +553,7 @@ func TestCarryRecordSkipsTheWriteWhenANewerRunSaved(t *testing.T) {
 func TestNamedPassesMergeAndCarryToACommit(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
-	testutil.Write(t, root, ".gate.toml", "")
-	committedRepo(t, root)
+	root := project(t, "build:\n\ttrue\n\ntest:\n\ttest -d .\n", "", true)
 	testutil.Write(t, root, "new.txt", "x")
 
 	_, _, code := runGateTest(t, "-C", root, "run", "build")
@@ -883,10 +872,7 @@ func TestFailedRerunsOnlyLastFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			setenv(t, "XDG_STATE_HOME", t.TempDir())
-			root := t.TempDir()
-			testutil.Write(t, root, "Makefile", tc.makefile)
-			testutil.Write(t, root, ".gate.toml", "")
-			committedRepo(t, root)
+			root := project(t, tc.makefile, "", true)
 			if tc.setup != nil {
 				tc.setup(t, root)
 			}
@@ -941,10 +927,7 @@ func TestUnwritableRecordDoesNotMoveTheVerdict(t *testing.T) {
 	qt.Assert(t, qt.IsNil(os.WriteFile(blocker, nil, 0o600)))
 	setenv(t, "XDG_STATE_HOME", filepath.Join(blocker, "state"))
 
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.x]\nrun = \"exit 3\"\n")
-	committedRepo(t, root)
+	root := project(t, "", "[gates.x]\nrun = \"exit 3\"\n", true)
 
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Check(t, qt.Equals(code, Code(3)), qt.Commentf("stderr = %q", stderr))
@@ -968,12 +951,9 @@ func TestRecordTextWriteErrorIsFatal(t *testing.T) {
 func unchangedSkipRepo(t *testing.T) (root, marker string) {
 	t.Helper()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	root = t.TempDir()
 	marker = filepath.Join(t.TempDir(), "ran")
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml",
-		"[gates.g0]\nrun = "+strconvQuote("echo ran >> "+marker)+"\n\n[gates.e2e]\nrun = "+strconvQuote("echo e2e >> "+marker)+"\n")
-	committedRepo(t, root)
+	root = project(t, "",
+		"[gates.g0]\nrun = "+strconvQuote("echo ran >> "+marker)+"\n\n[gates.e2e]\nrun = "+strconvQuote("echo e2e >> "+marker)+"\n", true)
 	return root, marker
 }
 
@@ -993,12 +973,10 @@ func markerHits(t *testing.T, marker, word string) int {
 func TestUnchangedTreeSkip(t *testing.T) {
 	t.Parallel()
 	root, marker := unchangedSkipRepo(t)
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 	qt.Assert(t, qt.Equals(markerHits(t, marker, "ran"), 1))
 
-	stdout, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root)
 	qt.Check(t, qt.StringContains(stdout, "gate: ok (unchanged since "))
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 1), qt.Commentf("a fresh pass ran again"))
 }
@@ -1077,15 +1055,13 @@ func TestUnchangedTreePartialAndFailedRun(t *testing.T) {
 		"[gates.g0]\nrun = "+strconvQuote("echo ran >> "+marker)+"\n\n[gates.g1]\nrun = \"exit 3\"\n")
 	committedRepo(t, root)
 
-	_, stderr, code := runGateTest(t, "-C", root, "run", "g0")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "run", "g0")
 	qt.Assert(t, qt.Equals(markerHits(t, marker, "ran"), 1))
 
-	_, stderr, code = runGateTest(t, "-C", root, "run", "g0")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "run", "g0")
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("a partial record was skipped"))
 
-	_, stderr, code = runGateTest(t, "-C", root)
+	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Code(3)), qt.Commentf("stderr = %q", stderr))
 	failedHits := markerHits(t, marker, "ran")
 
@@ -1135,10 +1111,7 @@ func TestLastFailedNameRerunsInterruptedAndNotFound(t *testing.T) {
 func TestFailedNamesGatesTheSelectionDropped(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n\ntest:\n\ttest -d .\n")
-	testutil.Write(t, root, ".gate.toml", "")
-	committedRepo(t, root)
+	root := project(t, "build:\n\ttrue\n\ntest:\n\ttest -d .\n", "", true)
 	_, _, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success))
 	rec := readRecord(t, root)
@@ -1158,10 +1131,7 @@ func TestNamedWholeCIWithAConfigGateWritesAPartialRecord(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	bin := t.TempDir()
 	qt.Assert(t, qt.IsNil(os.Symlink(makeBin, filepath.Join(bin, "make"))))
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "check:\n\t@:\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.extra]\nrun = \"false\"\n")
-	committedRepo(t, root)
+	root := project(t, "check:\n\t@:\n", "[gates.extra]\nrun = \"false\"\n", true)
 	gitBin, err := testEnv(t).LookPath("git")
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(os.Symlink(gitBin, filepath.Join(bin, "git"))))
@@ -1192,8 +1162,7 @@ func TestFailedRerunsTheNeedsOfAFailedGate(t *testing.T) {
 	qt.Assert(t, qt.IsNil(os.Remove(dep)))
 	qt.Assert(t, qt.IsNil(os.WriteFile(state, []byte("ok"), 0o600)))
 
-	_, stderr, code = runGateTest(t, "-C", root, "--failed")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "--failed")
 }
 
 // A failing partial run on the tree a full pass covered replaces that pass:
@@ -1253,8 +1222,7 @@ func TestRecordIsStaleWhenAGateEditsTheTree(t *testing.T) {
 	testutil.Write(t, root, "Makefile", "test:\n\tgrep -q good src.txt && printf bad > src.txt\n")
 	committedRepo(t, root)
 
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 
 	js, _, code := runGateTest(t, "-C", root, "--json", "record")
 	qt.Check(t, qt.Not(qt.Equals(code, Success)))
@@ -1313,10 +1281,7 @@ func gatesFingerprint(ctx context.Context, opts options) string {
 func TestRecordCommandDoesNotRewriteTheRecord(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", "")
-	committedRepo(t, root)
+	root := project(t, "build:\n\ttrue\n", "", true)
 	_, _, code := runGateTest(t, "-C", root, "run", "build")
 	qt.Assert(t, qt.Equals(code, Success))
 	testutil.Git(t, root, "commit", "--quiet", "--allow-empty", "-m", "same tree")

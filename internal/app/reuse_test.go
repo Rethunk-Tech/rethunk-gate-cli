@@ -29,20 +29,18 @@ func TestCleanPassIsReusedAcrossWorktrees(t *testing.T) {
 	t.Parallel()
 	root, other, marker := reuseRepo(t)
 	head := testutil.Git(t, root, "rev-parse", "HEAD")
-	_, stderr, code := runGateTest(t, "-C", other)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, other)
 	from := stored.Canonical(other)
 	testutil.Git(t, root, "worktree", "remove", "--force", other)
 
-	stdout, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root)
 	qt.Check(t, qt.StringContains(stdout, "gate: reused the pass from "+from+" for "+head[:7]+"\n"))
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 1), qt.Commentf("the reused pass ran again"))
 
 	rec := readRecord(t, root)
 	qt.Check(t, qt.Equals(rec.Root, stored.Canonical(root)))
 	qt.Check(t, qt.Equals(rec.Head, head))
-	_, stderr, code = runGateTest(t, "-C", root, "record")
+	_, stderr, code := runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	stdout, _, _ = runGateTest(t, "-C", root)
 	qt.Check(t, qt.StringContains(stdout, "gate: ok (unchanged since "))
@@ -118,8 +116,7 @@ func TestWorktreePassIsReusedByMainAfterAFastForward(t *testing.T) {
 	testutil.Git(t, root, "add", ".gitignore")
 	testutil.Git(t, root, "commit", "--quiet", "-m", "ignore installs")
 	testutil.Write(t, root, "node_modules/pkg/index.js", "main\n")
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 	slow := map[string]int64{}
 	for _, g := range readRecord(t, root).Gates {
 		slow[cmp.Or(g.Name, g.Display)] = 10 * 60 * 1000
@@ -134,15 +131,13 @@ func TestWorktreePassIsReusedByMainAfterAFastForward(t *testing.T) {
 	testutil.Write(t, other, "feature.txt", "x\n")
 	testutil.Git(t, other, "add", "feature.txt")
 	testutil.Git(t, other, "commit", "--quiet", "-m", "feature")
-	_, stderr, code = runGateTest(t, "-C", other)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, other)
 	from := stored.Canonical(other)
 	testutil.Git(t, root, "worktree", "remove", "--force", other)
 	testutil.Git(t, root, "merge", "--quiet", "--ff-only", "feature")
 
 	before := markerHits(t, marker, "ran")
-	stdout, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root)
 	qt.Check(t, qt.StringContains(stdout, "gate: reused the pass from "+from), qt.Commentf("stdout = %q", stdout))
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), before), qt.Commentf("the worktree's pass ran again"))
 }
@@ -155,8 +150,7 @@ func TestDirtyPassIsNeitherWrittenNorReused(t *testing.T) {
 		t.Parallel()
 		root, other, _ := reuseRepo(t)
 		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(other, "new.txt"), []byte("x"), 0o600)))
-		_, stderr, code := runGateTest(t, "-C", other)
-		qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+		runPassed(t, other)
 		path, ok := repoPassPath(testCtx(t), root)
 		qt.Assert(t, qt.IsTrue(ok))
 		_, err := os.Stat(path)
@@ -165,8 +159,7 @@ func TestDirtyPassIsNeitherWrittenNorReused(t *testing.T) {
 	t.Run("not reused", func(t *testing.T) {
 		t.Parallel()
 		root, other, marker := reuseRepo(t)
-		_, stderr, code := runGateTest(t, "-C", other)
-		qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+		runPassed(t, other)
 		path, ok := repoPassPath(testCtx(t), other)
 		qt.Assert(t, qt.IsTrue(ok))
 		rec, err := readRecordAt(path)
@@ -188,8 +181,7 @@ func TestListingReportsAReusablePass(t *testing.T) {
 	stdout, _, _ := runGateTest(t, "-C", root, "--json")
 	qt.Check(t, qt.Not(qt.StringContains(stdout, `"reuse"`)))
 
-	_, stderr, code := runGateTest(t, "-C", other)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, other)
 	from := stored.Canonical(other)
 
 	stdout, _, _ = runGateTest(t, "-C", root, "--json")

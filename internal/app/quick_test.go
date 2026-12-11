@@ -152,8 +152,7 @@ func TestQuickListOmitsTestBuildKnip(t *testing.T) {
 		"[gates.test]\nrun = \"echo test\"\n\n"+
 		"[gates.build]\nrun = \"echo build\"\n\n"+
 		"[gates.knip]\nrun = \"echo knip\"\n")
-	stdout, stderr, code := runGateTest(t, "-C", root, "--list", "quick")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--list", "quick")
 	qt.Check(t, qt.StringContains(stdout, "format"))
 	qt.Check(t, qt.StringContains(stdout, "lint"))
 	qt.Check(t, qt.StringContains(stdout, "typecheck"))
@@ -360,8 +359,7 @@ func TestQuickSelectsRolePartsOfACIRunPackage(t *testing.T) {
 	testutil.Write(t, root, "web/package.json", `{"scripts":{"lint":"biome check .","test":"bun test"}}`)
 	testutil.Write(t, root, "web/bun.lock", "")
 	committedRepo(t, root)
-	stdout, stderr, code := runGateTest(t, "-C", root, "--list", "quick", "--all")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--list", "quick", "--all")
 	qt.Check(t, qt.StringContains(stdout, "biome check"), qt.Commentf("listing = %q", stdout))
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "bun test")), qt.Commentf("listing = %q", stdout))
 }

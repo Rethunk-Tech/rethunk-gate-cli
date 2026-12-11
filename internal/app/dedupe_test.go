@@ -25,8 +25,7 @@ func dedupeProject(t *testing.T, scripts, toml string) string {
 
 func listDedupe(t *testing.T, root string) string {
 	t.Helper()
-	stdout, stderr, code := runGateTest(t, "-C", root, "--list")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--list")
 	return stdout
 }
 
@@ -222,8 +221,7 @@ run = "./count.sh a && ./count.sh b"
 `)
 	testutil.WriteScript(t, root, "count.sh", "#!/bin/sh\necho \"$1\" >> ran\n")
 
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 	data, err := os.ReadFile(filepath.Clean(filepath.Join(root, "ran")))
 	qt.Assert(t, qt.IsNil(err))
 	lines := strings.Fields(string(data))
@@ -243,8 +241,7 @@ run = "bun run unit"
 [gates."unit:coverage"]
 run = "bun run unit:coverage"
 `)
-	stdout, stderr, code := runGateTest(t, "-C", root, "--list", "run", "unit")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--list", "run", "unit")
 	qt.Check(t, qt.StringContains(stdout, "unit       bun run unit"))
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "dropped")))
 }

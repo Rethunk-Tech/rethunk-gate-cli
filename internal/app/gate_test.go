@@ -302,9 +302,7 @@ func TestAnEmptyCommandNameKeepsItsOwnVerdict(t *testing.T) {
 func TestAMultiLineRunKeepsOneTrailerAndOneVerdict(t *testing.T) {
 	t.Parallel()
 	setenv(t, "TMPDIR", t.TempDir())
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@true\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.test]\nrun = \"\"\"\necho one\necho two\nexit 3\n\"\"\"\n")
+	root := project(t, "help:\n\t@true\n", "[gates.test]\nrun = \"\"\"\necho one\necho two\nexit 3\n\"\"\"\n", false)
 
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Code(3)), qt.Commentf("stderr = %q", stderr))
@@ -516,13 +514,27 @@ func TestRunQuietSuppressesOnlyThePassLine(t *testing.T) {
 // nothing: the gates a case gets are exactly the ones it named.
 func gateProject(t *testing.T, commands ...string) string {
 	t.Helper()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
 	var b strings.Builder
 	for i, command := range commands {
 		fmt.Fprintf(&b, "[gates.g%d]\nrun = %q\n\n", i, command)
 	}
-	testutil.Write(t, root, ".gate.toml", b.String())
+	return project(t, "", b.String(), false)
+}
+
+// project writes a fixture of a Makefile and a .gate.toml and returns its
+// root, committed to a new repository when commit is set. An empty makefile
+// is one with no recognised target.
+func project(t *testing.T, makefile, toml string, commit bool) string {
+	t.Helper()
+	root := t.TempDir()
+	if makefile == "" {
+		makefile = "help:\n\t@echo nothing to do\n"
+	}
+	testutil.Write(t, root, "Makefile", makefile)
+	testutil.Write(t, root, ".gate.toml", toml)
+	if commit {
+		committedRepo(t, root)
+	}
 	return root
 }
 
@@ -1067,8 +1079,7 @@ func TestActiveRootsIncludeTheProjectRootWhenTheGateRunsInASubdir(t *testing.T) 
 	testutil.Write(t, root, ".gate.toml", "[gates.loop]\nrun = \"printenv GATE_ACTIVE_ROOTS\"\ndir = \"empty-subdir\"\n")
 	log := tempLog(t)
 
-	_, stderr, code := runGateTest(t, "-C", root, "--log", log, "run", "loop")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "--log", log, "run", "loop")
 	output, _ := splitLog(t, log)
 	qt.Check(t, qt.IsTrue(slices.Contains(strings.Split(strings.TrimSuffix(output, "\n"), "\n"), root)),
 		qt.Commentf("child = %q", output))
@@ -1383,8 +1394,7 @@ func TestConfigCannotRemoveADetectedGate(t *testing.T) {
 	testutil.Write(t, root, "Makefile", "test:\n\ttouch "+filepath.Join(root, "test-ran")+"\n"+
 		"lint:\n\ttouch "+filepath.Join(root, "lint-ran")+"\n")
 
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 	qt.Check(t, qt.IsTrue(exists(filepath.Join(root, "test-ran"))))
 	qt.Check(t, qt.IsTrue(exists(filepath.Join(root, "lint-ran"))),
 		qt.Commentf("a config entry for one gate removed another"))
@@ -1397,8 +1407,7 @@ func TestConfigComesFromTheProjectNotTheCaller(t *testing.T) {
 	other := timeoutProject(t, "[gates.e2e]\nrun = \"true\"\n")
 	testutil.Write(t, other, "Makefile", "test:\n\ttrue\n")
 
-	stdout, stderr, code := runGateTest(t, "-C", other, "--list")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, other, "--list")
 	qt.Check(t, qt.StringContains(stdout, "e2e"),
 		qt.Commentf("the other project's config was not read: %q", stdout))
 	// --list exists to answer "why is this running", so a config-supplied
@@ -1764,9 +1773,7 @@ func TestTimeoutWantsADuration(t *testing.T) {
 // the body names until a caller writes a Makefile of its own over it.
 func timeoutProject(t *testing.T, body string) string {
 	t.Helper()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", ""+body)
+	root := project(t, "", ""+body, false)
 	return root
 }
 
@@ -2105,10 +2112,7 @@ func TestOnlyBareDoctorIsClaimed(t *testing.T) {
 // whether the name is a role.
 func TestConfigOverridesADetectedGateInsteadOfDuplicatingIt(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "ci:\n\t@echo running ci\n")
-	testutil.Write(t, root, ".gate.toml",
-		"[gates.ci]\nrun = \"echo config-ci\"\n\n[gates.e2e]\nrun = \"echo e2e\"\n")
+	root := project(t, "ci:\n\t@echo running ci\n", "[gates.ci]\nrun = \"echo config-ci\"\n\n[gates.e2e]\nrun = \"echo e2e\"\n", false)
 
 	got, stdout := listJSON(t, root)
 
@@ -2228,12 +2232,9 @@ func TestNDJSONReportsEveryGate(t *testing.T) {
 // parse error for the consumer that asked for the machine shape.
 func TestNDJSONKeepsStdoutMachineOnly(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", "")
+	root := project(t, "test:\n\ttrue\n", "", false)
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--ndjson")
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "gate: ok")),
 		qt.Commentf("stdout = %q", stdout))
 
@@ -2265,9 +2266,7 @@ func TestNDJSONNamesInterruptedCancelledNotFoundAndTimedOut(t *testing.T) {
 	}
 
 	// fail-fast stops the slow gate; the failing one reports its own status.
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.bad]\nrun = \"sleep 0.5; exit 1\"\n\n[gates.slow]\nrun = \"sleep 30\"\n")
+	root := project(t, "", "[gates.bad]\nrun = \"sleep 0.5; exit 1\"\n\n[gates.slow]\nrun = \"sleep 30\"\n", false)
 	stdout, stderr, _ := runGateTest(t, "-C", root, "--ndjson", "--fail-fast")
 	got := ndjson(stdout)
 	qt.Assert(t, qt.Equals(len(got), 2), qt.Commentf("stdout = %q stderr = %q", stdout, stderr))
@@ -2276,9 +2275,7 @@ func TestNDJSONNamesInterruptedCancelledNotFoundAndTimedOut(t *testing.T) {
 
 	// A user stop reads "interrupted", never "cancelled".
 	marker := filepath.Join(t.TempDir(), "started")
-	solo := t.TempDir()
-	testutil.Write(t, solo, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, solo, ".gate.toml", "[gates.g]\nrun = \"touch "+marker+"; sleep 30\"\n")
+	solo := project(t, "", "[gates.g]\nrun = \"touch "+marker+"; sleep 30\"\n", false)
 	ctx, cancel := context.WithCancel(testCtx(t))
 	var out, errBuf bytes.Buffer
 	done := make(chan Code, 1)
@@ -2475,9 +2472,7 @@ func TestLogFlagRefusesASymlink(t *testing.T) {
 // line is reached regularly.
 func TestTimeoutNamesItsRemedy(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "test:\n\tsleep 10\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.test]\ntimeout = \"50ms\"\n")
+	root := project(t, "test:\n\tsleep 10\n", "[gates.test]\ntimeout = \"50ms\"\n", false)
 
 	_, stderr, code := runGateTest(t, "-C", root, "run", "test")
 	qt.Assert(t, qt.Equals(code, TimedOut), qt.Commentf("stderr = %q", stderr))
@@ -2532,9 +2527,7 @@ func TestTimeoutRemedyIsPrintedOncePerRun(t *testing.T) {
 func TestAllowedTimeoutStillPrintsRemedyAndStaysGreen(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.a]\nrun = \"sleep 10\"\nallow-failure = true\n")
+	root := project(t, "", "[gates.a]\nrun = \"sleep 10\"\nallow-failure = true\n", false)
 
 	_, stderr, code := runGateTest(t, "-C", root, "--timeout", "50ms")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("an allowed timeout failed the run: %q", stderr))
@@ -2603,8 +2596,7 @@ func TestDoctorJSONIncludesAStaleResult(t *testing.T) {
 		Status: state.Status,
 		Exit:   0,
 	})))
-	stdout, stderr, code := runGateTest(t, "-C", root, "--json", "doctor")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--json", "doctor")
 	var got doctorReport
 	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)), qt.Commentf("stdout = %q", stdout))
 	var found *reportedFinding
@@ -2625,7 +2617,7 @@ func TestDoctorJSONIncludesAStaleResult(t *testing.T) {
 		Status: state.Status,
 		Exit:   0,
 	})))
-	stdout, _, code = runGateTest(t, "-C", root, "--json", "doctor")
+	stdout, _, code := runGateTest(t, "-C", root, "--json", "doctor")
 	qt.Assert(t, qt.Equals(code, Success))
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "result-not-fresh")), qt.Commentf("stdout = %q", stdout))
 }
@@ -2647,9 +2639,7 @@ func TestDoctorJSONReportsNoFindingsAsAnEmptyList(t *testing.T) {
 // --json doctor does not emit an empty warnings array as if the listing worked.
 func TestJSONDoctorRefusesAMalformedConfig(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", "nope = true\n")
+	root := project(t, "test:\n\ttrue\n", "nope = true\n", false)
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--json", "doctor")
 	qt.Assert(t, qt.Equals(code, InvalidUsage), qt.Commentf("stderr = %q stdout = %q", stderr, stdout))
@@ -2778,8 +2768,7 @@ func TestDetectExcludeTurnsTheCanonGateOff(t *testing.T) {
 	root, _ := conventionProject(t, "canon")
 	testutil.Write(t, root, ".gate.toml", "[detect]\nexclude = [\"canon\"]\n")
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "--list")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--list")
 	qt.Check(t, qt.IsFalse(strings.Contains(stdout, "  canon ")), qt.Commentf("listing = %q", stdout))
 	qt.Check(t, qt.StringContains(stdout, "canon, but detect.exclude in .gate.toml leaves it out"))
 }
@@ -2826,9 +2815,7 @@ func TestTheConventionShellGateSurvivesUnrelatedConfig(t *testing.T) {
 // gate -- and noise is how a listing stops being read.
 func TestListingDoesNotRestateAShellGatesArgv(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.docs]\nrun = \"echo docs\"\n")
+	root := project(t, "test:\n\ttrue\n", "[gates.docs]\nrun = \"echo docs\"\n", false)
 
 	stdout, _, _ := runGateTest(t, "-C", root, "--list")
 	qt.Check(t, qt.StringContains(stdout, "echo docs"), qt.Commentf("listing = %q", stdout))
@@ -2968,10 +2955,7 @@ func TestConfigEnvReachesTheGate(t *testing.T) {
 	setenv(t, "XDG_CONFIG_HOME", home)
 	testutil.Write(t, home, "gate/config.toml", "[gates.docs.env]\nBAZ = \"qux\"\n")
 
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml",
-		"[gates.docs]\nrun = \"test \\\"$FOO\\\" = bar && test \\\"$BAZ\\\" = qux\"\n\n[gates.docs.env]\nFOO = \"bar\"\n")
+	root := project(t, "", "[gates.docs]\nrun = \"test \\\"$FOO\\\" = bar && test \\\"$BAZ\\\" = qux\"\n\n[gates.docs.env]\nFOO = \"bar\"\n", false)
 
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("the gate did not see its configured env: %q", stderr))
@@ -2987,8 +2971,7 @@ func TestConfigDirRunsTheGateThere(t *testing.T) {
 	qt.Assert(t, qt.IsNil(os.MkdirAll(filepath.Join(root, "sub"), 0o750)))
 	testutil.Write(t, root, ".gate.toml", "[gates.docs]\nrun = \"touch marker\"\ndir = \"sub\"\n")
 
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 	qt.Check(t, qt.IsTrue(exists(filepath.Join(root, "sub", "marker"))),
 		qt.Commentf("the gate did not run in its configured directory"))
 	qt.Check(t, qt.IsFalse(exists(filepath.Join(root, "marker"))),
@@ -3005,10 +2988,7 @@ func TestConfigDirRunsTheGateThere(t *testing.T) {
 func TestConfigDirMissingRefusesBeforeAnythingRuns(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml",
-		"[gates.e2e]\nrun = \"true\"\ndir = \"nope\"\n\n[gates.aaa]\nrun = \"touch marker\"\n")
+	root := project(t, "", "[gates.e2e]\nrun = \"true\"\ndir = \"nope\"\n\n[gates.aaa]\nrun = \"touch marker\"\n", false)
 
 	_, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, InvalidUsage), qt.Commentf("stderr = %q", stderr))
@@ -3025,10 +3005,7 @@ func TestAllowFailureKeepsTheAggregateGreenAndTheGroupRunning(t *testing.T) {
 	t.Parallel()
 
 	marker := filepath.Join(t.TempDir(), "second-ran")
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml",
-		"[gates.a]\nrun = \"exit 3\"\nallow-failure = true\n\n[gates.b]\nrun = \"touch "+marker+"\"\n")
+	root := project(t, "", "[gates.a]\nrun = \"exit 3\"\nallow-failure = true\n\n[gates.b]\nrun = \"touch "+marker+"\"\n", false)
 
 	_, stderr, code := runGateTest(t, "-C", root, "--serial")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("an allowed failure failed the run: %q", stderr))
@@ -3042,10 +3019,7 @@ func TestAllowFailureFalseStillFailsAndStopsTheGroup(t *testing.T) {
 	t.Parallel()
 
 	marker := filepath.Join(t.TempDir(), "second-ran")
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml",
-		"[gates.a]\nrun = \"exit 3\"\nallow-failure = false\n\n[gates.b]\nrun = \"touch "+marker+"\"\n")
+	root := project(t, "", "[gates.a]\nrun = \"exit 3\"\nallow-failure = false\n\n[gates.b]\nrun = \"touch "+marker+"\"\n", false)
 
 	_, stderr, code := runGateTest(t, "-C", root, "--serial")
 	qt.Assert(t, qt.Equals(code, Code(3)), qt.Commentf("stderr = %q", stderr))
@@ -3058,9 +3032,7 @@ func TestAllowFailureFalseStillFailsAndStopsTheGroup(t *testing.T) {
 // same verdict gate's own exit status carries.
 func TestAllowedFailureNDJSONKeepsTheWordAndMarksIt(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.docs]\nrun = \"exit 3\"\nallow-failure = true\n")
+	root := project(t, "", "[gates.docs]\nrun = \"exit 3\"\nallow-failure = true\n", false)
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("an allowed failure failed the run: %q", stderr))
@@ -3102,9 +3074,7 @@ func TestListingShowsConfiguredEnvDirAndAllowFailure(t *testing.T) {
 // new to say.
 func TestListingOmitsUnsetConfigKeys(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.e2e]\nrun = \"true\"\n")
+	root := project(t, "", "[gates.e2e]\nrun = \"true\"\n", false)
 
 	stdout, _, _ := runGateTest(t, "-C", root, "--list")
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "dir ")), qt.Commentf("listing = %q", stdout))
@@ -3123,10 +3093,7 @@ func TestListingOmitsUnsetConfigKeys(t *testing.T) {
 // never set the key stays quiet even though every gate takes some limit.
 func TestListingShowsConfiguredTimeout(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml",
-		"[gates.slow]\nrun = \"true\"\ntimeout = \"5m\"\n\n[gates.unbounded]\nrun = \"echo unbounded\"\ntimeout = \"0\"\n")
+	root := project(t, "", "[gates.slow]\nrun = \"true\"\ntimeout = \"5m\"\n\n[gates.unbounded]\nrun = \"echo unbounded\"\ntimeout = \"0\"\n", false)
 
 	stdout, _, code := runGateTest(t, "-C", root, "--list")
 	qt.Assert(t, qt.Equals(code, Success))
@@ -3144,10 +3111,7 @@ func TestListingShowsConfiguredTimeout(t *testing.T) {
 // the key on gates the file left concurrent.
 func TestListingShowsConfiguredSerial(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml",
-		"[gates.a]\nrun = \"true\"\nserial = true\n\n[gates.b]\nrun = \"echo b\"\nserial = true\n\n[gates.c]\nrun = \"echo c\"\n")
+	root := project(t, "", "[gates.a]\nrun = \"true\"\nserial = true\n\n[gates.b]\nrun = \"echo b\"\nserial = true\n\n[gates.c]\nrun = \"echo c\"\n", false)
 
 	stdout, _, code := runGateTest(t, "-C", root, "--list")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("listing = %q", stdout))
@@ -3164,9 +3128,7 @@ func TestListingShowsConfiguredSerial(t *testing.T) {
 	qt.Check(t, qt.IsFalse(c.Serial))
 	qt.Check(t, qt.Not(qt.Equals(c.Group, a.Group)))
 
-	lone := t.TempDir()
-	testutil.Write(t, lone, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, lone, ".gate.toml", "[gates.only]\nrun = \"true\"\nserial = true\n")
+	lone := project(t, "", "[gates.only]\nrun = \"true\"\nserial = true\n", false)
 	loneOut, _, code := runGateTest(t, "-C", lone, "--list")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("listing = %q", loneOut))
 	qt.Check(t, qt.StringContains(loneOut, "all concurrent"), qt.Commentf("listing = %q", loneOut))
@@ -3174,9 +3136,7 @@ func TestListingShowsConfiguredSerial(t *testing.T) {
 	loneJSON, _, _ := runGateTest(t, "-C", lone, "--json")
 	qt.Check(t, qt.StringContains(loneJSON, `"serial": true`), qt.Commentf("json = %q", loneJSON))
 
-	flagRoot := t.TempDir()
-	testutil.Write(t, flagRoot, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, flagRoot, ".gate.toml", "[gates.a]\nrun = \"true\"\n\n[gates.b]\nrun = \"echo b\"\n")
+	flagRoot := project(t, "", "[gates.a]\nrun = \"true\"\n\n[gates.b]\nrun = \"echo b\"\n", false)
 	flagOut, _, code := runGateTest(t, "-C", flagRoot, "--serial", "--list")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("listing = %q", flagOut))
 	qt.Check(t, qt.Not(qt.StringContains(flagOut, "        serial")), qt.Commentf("listing = %q", flagOut))
@@ -3223,9 +3183,7 @@ func TestProfileIsSilentUnlessAsked(t *testing.T) {
 // per gate in arrival order -- the contract the stream exists to keep.
 func TestProfileLeavesTheNDJSONStreamAlone(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", "")
+	root := project(t, "test:\n\ttrue\n", "", false)
 
 	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson", "--profile")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
@@ -3297,12 +3255,9 @@ func TestOkLineStaysPlainWithNoCacheMarker(t *testing.T) {
 // reading stderr would.
 func TestNDJSONCarriesTheCacheLabel(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "test:\n\tprintf 'Cached:    3 cached, 3 total\\n'\n")
-	testutil.Write(t, root, ".gate.toml", "")
+	root := project(t, "test:\n\tprintf 'Cached:    3 cached, 3 total\\n'\n", "", false)
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--ndjson")
 
 	r := ndjsonResult(t, stdout)
 	qt.Check(t, qt.Equals(r.Cache, "cached"))
@@ -3321,8 +3276,7 @@ func TestNDJSONCarriesConfiguredDirAndTimeout(t *testing.T) {
 			"[gates.other]\nrun = \"echo other\"\n\n"+
 			"[gates.unbounded]\nrun = \"echo unbounded\"\ntimeout = \"0\"\n")
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "--ndjson")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--ndjson")
 
 	byName := map[string]result{}
 	raw := map[string]string{}
@@ -3405,8 +3359,7 @@ func TestForceCacheBustsMakeAndGoTestInsideARunString(t *testing.T) {
 	testutil.Write(t, root, "stamp", "")
 	testutil.Write(t, root, ".gate.toml", "[gates.mk]\nrun = \"make stamp\"\n\n[gates.gotest]\nrun = \"go test ./...\"\n")
 
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 	if _, err := os.Stat(filepath.Join(root, "stamp.ran")); !os.IsNotExist(err) {
 		t.Fatalf("make rebuilt an up-to-date target without --force-cache: %v", err)
 	}
@@ -3416,8 +3369,7 @@ func TestForceCacheBustsMakeAndGoTestInsideARunString(t *testing.T) {
 	}
 	qt.Assert(t, qt.Equals(strings.TrimSpace(string(without)), "-count=1"))
 
-	_, stderr, code = runGateTest(t, "-C", root, "--force-cache")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "--force-cache")
 	ran, err := os.ReadFile(filepath.Clean(filepath.Join(root, "stamp.ran")))
 	if err != nil {
 		t.Fatal(err)
@@ -3583,15 +3535,13 @@ func TestCIRunPackageGateRunsInItsDirectoryUnlessConfigured(t *testing.T) {
 	testutil.Write(t, front, "package.json", `{"scripts":{"test":"bun test"}}`)
 	testutil.Write(t, front, "bun.lock", "")
 
-	_, stderr, code := runGateTest(t, "-C", root, "run", "frontend")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "run", "frontend")
 	got := readLog(t, calls)
 	qt.Check(t, qt.Equals(got, front+": install --frozen-lockfile\n"+front+": run test\n"))
 
 	marker := filepath.Join(root, "ran-at-root")
 	testutil.Write(t, root, ".gate.toml", "[gates.frontend]\nrun = \"touch ran-at-root\"\n")
-	_, stderr, code = runGateTest(t, "-C", root, "run", "frontend")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "run", "frontend")
 	qt.Check(t, qt.IsTrue(exists(marker)), qt.Commentf("a configured run moved into the package directory"))
 }
 
@@ -3611,19 +3561,16 @@ func TestCIRunPackageCoveredByAConfiguredGateIsNotGated(t *testing.T) {
 	testutil.Write(t, front, "bun.lock", "")
 	testutil.Write(t, root, ".gate.toml", "[gates.web]\nrun = \"cd frontend && bun run test\"\n")
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "--list")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--list")
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "CI working-directory frontend")))
 	qt.Check(t, qt.StringContains(stdout, "CI runs frontend/, and "))
 
-	_, stderr, code = runGateTest(t, "-C", root, "run", "web")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "run", "web")
 	got := readLog(t, calls)
 	qt.Check(t, qt.Equals(got, front+": run test\n"), qt.Commentf("the covered package's install still ran"))
 
 	testutil.Write(t, root, ".gate.toml", "[gates.web]\nrun = \"bun run build\"\ndir = \"frontend\"\n")
-	stdout, stderr, code = runGateTest(t, "-C", root, "--list")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout = runPassed(t, root, "--list")
 	qt.Check(t, qt.StringContains(stdout, "CI working-directory frontend: test"))
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "already enters it")))
 }
@@ -3637,8 +3584,7 @@ func TestCIStepEnvLayersUnderConfiguredEnv(t *testing.T) {
 	testutil.Write(t, root, ".github/workflows/ci.yml", "on: push\njobs:\n  a:\n    steps:\n      - run: bun run e2e\n        env:\n          CONFIG: min.yaml\n          PORT: \"1\"\n")
 	testutil.Write(t, root, ".gate.toml", "[gates.e2e.env]\nPORT = \"2\"\n")
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "--list")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--list")
 	qt.Check(t, qt.StringContains(stdout, "env CI CONFIG PORT"))
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "min.yaml")), qt.Commentf("listing leaked env values: %q", stdout))
 }
@@ -3660,29 +3606,25 @@ func TestE2EGatesAreOptIn(t *testing.T) {
 		}
 	}
 
-	stdout, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root)
 	qt.Check(t, qt.IsTrue(exists(marker("unit"))))
 	qt.Check(t, qt.IsFalse(exists(marker("e2e"))), qt.Commentf("a default run ran the e2e gate"))
 	qt.Check(t, qt.StringContains(stdout, "gate: 1 e2e gate(s) skipped; `gate --e2e` runs them"), qt.Commentf("stdout = %q", stdout))
 
 	reset()
-	stdout, stderr, code = runGateTest(t, "-C", root, "--e2e")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout = runPassed(t, root, "--e2e")
 	qt.Check(t, qt.IsTrue(exists(marker("unit")) && exists(marker("e2e"))))
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "skipped")), qt.Commentf("stdout = %q", stdout))
 
 	reset()
-	_, stderr, code = runGateTest(t, "-C", root, "run", "test:e2e")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "run", "test:e2e")
 	qt.Check(t, qt.IsTrue(exists(marker("e2e"))), qt.Commentf("a gate named outright was skipped"))
 
 	// The override, both ways.
 	reset()
 	testutil.Write(t, root, ".gate.toml", "[gates.unit]\nrun = \"touch unit-ran\"\ne2e = true\n\n"+
 		"[gates.\"test:e2e\"]\nrun = \"touch e2e-ran\"\ne2e = false\n")
-	_, stderr, code = runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 	qt.Check(t, qt.IsFalse(exists(marker("unit"))), qt.Commentf("e2e = true did not skip the gate"))
 	qt.Check(t, qt.IsTrue(exists(marker("e2e"))), qt.Commentf("e2e = false did not run the gate"))
 }
@@ -3691,9 +3633,7 @@ func TestE2EGatesAreOptIn(t *testing.T) {
 // unless --e2e asks for it.
 func TestListingsMarkE2EGatesSkippedByDefault(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.e2e]\nrun = \"playwright test\"\n")
+	root := project(t, "test:\n\ttrue\n", "[gates.e2e]\nrun = \"playwright test\"\n", false)
 
 	stdout, _, code := runGateTest(t, "-C", root, "--list")
 	qt.Assert(t, qt.Equals(code, Success))
@@ -3810,9 +3750,7 @@ func TestQuickRaceExitKeepsACallersGORACE(t *testing.T) {
 
 func needsProject(t *testing.T, toml string) string {
 	t.Helper()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
-	testutil.Write(t, root, ".gate.toml", toml)
+	root := project(t, "", toml, false)
 	return root
 }
 
@@ -3832,8 +3770,7 @@ needs = ["a"]
 [gates.c]
 run = "echo c >> %[1]s"
 `, order))
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 	got := strings.Fields(readLog(t, order))
 	qt.Check(t, qt.IsTrue(slices.Index(got, "tools") < slices.Index(got, "b")), qt.Commentf("order = %v", got))
 	qt.Check(t, qt.IsTrue(slices.Index(got, "c") < slices.Index(got, "tools")), qt.Commentf("c waited though it needs nothing: %v", got))
@@ -3927,10 +3864,8 @@ func TestOkLineNamesALongShellGateByRole(t *testing.T) {
 // skipped gate, not the target as unreached.
 func TestOptInGateReachesItsTestTarget(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "test:\n\t@true\ntest-race:\n\t@test -d .\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.unit]\nrun = \"true\"\n\n"+
-		"[gates.race]\nrun = \"make test-race\"\ne2e = true\n")
+	root := project(t, "test:\n\t@true\ntest-race:\n\t@test -d .\n", "[gates.unit]\nrun = \"true\"\n\n"+
+		"[gates.race]\nrun = \"make test-race\"\ne2e = true\n", false)
 
 	stdout, stderr, code := runGateTest(t, "-C", root)
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))

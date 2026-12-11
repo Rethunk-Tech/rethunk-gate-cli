@@ -14,8 +14,7 @@ import (
 // limitsJSON runs `gate --json limits` in dir and decodes the report.
 func limitsJSON(t *testing.T, dir string) limitsReport {
 	t.Helper()
-	stdout, stderr, code := runGateTest(t, "-C", dir, "--json", "limits")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, dir, "--json", "limits")
 	var got limitsReport
 	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(stdout), &got)), qt.Commentf("stdout = %q", stdout))
 	return got
@@ -138,8 +137,7 @@ func TestLimitsTextMatchesTheJSON(t *testing.T) {
 	holdProbes(t, true, 4<<30, "200%", "1024", true)
 	root := limitsFixture(t, "")
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "limits")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "limits")
 	got := limitsJSON(t, root)
 	for _, want := range []string{
 		"memory   " + got.MemoryMax,

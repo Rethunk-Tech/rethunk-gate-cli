@@ -34,11 +34,10 @@ func TestUnchangedTreeRunsWhenAGateCommandOrEnvChanges(t *testing.T) {
 			testutil.Write(t, root, ".gitignore", ".gate.toml\n")
 			testutil.Write(t, root, ".gate.toml", strings.ReplaceAll(tc.first, "MARK", marker))
 			committedRepo(t, root)
-			_, stderr, code := runGateTest(t, "-C", root)
-			qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+			runPassed(t, root)
 
 			testutil.Write(t, root, ".gate.toml", strings.ReplaceAll(tc.second, "MARK", marker))
-			_, stderr, code = runGateTest(t, "-C", root)
+			_, stderr, code := runGateTest(t, "-C", root)
 			qt.Assert(t, qt.Equals(code, tc.want), qt.Commentf("stderr = %q", stderr))
 			qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("a changed gate was skipped"))
 		})
@@ -56,12 +55,10 @@ func TestUnchangedTreeRunsWhenBuildEnvChanges(t *testing.T) {
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
 	testutil.Write(t, root, ".gate.toml", "[gates.g0]\nrun = \"echo ran >> "+marker+"\"\n")
 	committedRepo(t, root)
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 
 	setenv(t, "GOFLAGS", "-tags=x")
-	_, stderr, code = runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("a changed build env was skipped"))
 }
 
@@ -101,11 +98,9 @@ func TestUnchangedTreeRunsWhenAnInputChangedDuringTheRun(t *testing.T) {
 	testutil.Write(t, root, ".env.local", "API=one\n")
 	testutil.Write(t, root, ".gate.toml", "[gates.g0]\nrun = \"echo ran >> "+marker+"; echo API=two > .env.local\"\n")
 	committedRepo(t, root)
-	_, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 
-	_, stderr, code = runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root)
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 2), qt.Commentf("an input changed mid-run was skipped"))
 }
 
@@ -137,8 +132,7 @@ func TestUnchangedTreeSkipsASecondIsolatedRun(t *testing.T) {
 	testutil.Write(t, root, ".gate.toml", "[gates.g0]\nrun = \"echo ran >> "+marker+"\"\n")
 	committedRepo(t, root)
 	for range 2 {
-		_, stderr, code := runGateTest(t, "-C", root, "--isolate")
-		qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+		runPassed(t, root, "--isolate")
 	}
 	qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), 1), qt.Commentf("the second isolated run was not skipped"))
 }
@@ -171,8 +165,7 @@ func TestQuickDoesNotReportMissingToolsForRolesItSkips(t *testing.T) {
 	testutil.Write(t, root, ".gate.toml", "[gates.lint]\nrun = \"true\"\n")
 	committedRepo(t, root)
 	testutil.Write(t, root, "main.go", "package main\n\nfunc main() { _ = 1 }\n")
-	stdout, stderr, code := runGateTest(t, "-C", root, "quick", "--all")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "quick", "--all")
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "partial pass")), qt.Commentf("stdout = %q", stdout))
 }
 

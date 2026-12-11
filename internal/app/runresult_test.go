@@ -39,10 +39,7 @@ func TestResultFileOnUsageError(t *testing.T) {
 func TestResultFileOnFailedAndPassingRuns(t *testing.T) {
 	t.Parallel()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "help:\n\t@true\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.good]\nrun = \"true\"\n\n[gates.bad]\nrun = \"exit 3\"\n")
-	committedRepo(t, root)
+	root := project(t, "help:\n\t@true\n", "[gates.good]\nrun = \"true\"\n\n[gates.bad]\nrun = \"exit 3\"\n", true)
 	head := testutil.Git(t, root, "rev-parse", "HEAD")
 
 	got, code := runWithResult(t, root, "--force")

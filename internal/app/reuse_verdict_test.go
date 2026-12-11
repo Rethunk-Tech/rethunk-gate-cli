@@ -45,10 +45,7 @@ func recordViewFlags(t *testing.T, dir string, flags []string, roles ...string) 
 func namedRepo(t *testing.T) string {
 	t.Helper()
 	setenv(t, "XDG_STATE_HOME", t.TempDir())
-	root := t.TempDir()
-	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
-	testutil.Write(t, root, ".gate.toml", "[gates.g0]\nrun = \"true\"\n\n[gates.g1]\nrun = \"true\"\n")
-	committedRepo(t, root)
+	root := project(t, "test:\n\ttrue\n", "[gates.g0]\nrun = \"true\"\n\n[gates.g1]\nrun = \"true\"\n", true)
 	return root
 }
 
@@ -69,8 +66,7 @@ func TestRecordReuseSaysYesForAFreshFullPass(t *testing.T) {
 func TestRecordReuseHonoursRunFlags(t *testing.T) {
 	t.Parallel()
 	root := namedRepo(t)
-	_, stderr, code := runGateTest(t, "-C", root, "--timeout", "0", "--force")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	runPassed(t, root, "--timeout", "0", "--force")
 
 	_, reusable, _ := recordViewFlags(t, root, []string{"--timeout", "0"})
 	qt.Check(t, qt.IsTrue(reusable))

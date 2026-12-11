@@ -24,8 +24,7 @@ func TestListingWarnsOfAToolCIRunsAndNoGateDoes(t *testing.T) {
 	t.Parallel()
 	root := ciCoverageProject(t)
 
-	stdout, stderr, code := runGateTest(t, "-C", root, "--list")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--list")
 	qt.Check(t, qt.StringContains(stdout, "warning: CI runs `osv-scanner --lockfile=bun.lock` (.github/workflows/ci.yml:4), but no gate runs osv-scanner"))
 
 	out, _, _ := runGateTest(t, "-C", root, "--json")
@@ -128,15 +127,13 @@ func TestExcludedNestedPackageSkipDoesNotMakeThePassPartial(t *testing.T) {
 	// Without the exclusion the module is gated, and govulncheck's absence
 	// leaves the vuln role unjudged: that pass is partial.
 	testutil.Write(t, root, ".gate.toml", "[gates.keep]\nrun = \"true\"\n")
-	stdout, stderr, code := runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root)
 	qt.Check(t, qt.StringContains(stdout, "partial pass, vuln skipped for a missing tool"))
 	qt.Check(t, qt.IsTrue(readRecord(t, root).Partial))
 
 	testutil.Write(t, root, ".gate.toml", "[detect]\nexclude = [\"canon\", \"nested\"]\n\n[gates.keep]\nrun = \"true\"\n")
 	committedRepo(t, root)
-	stdout, stderr, code = runGateTest(t, "-C", root)
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout = runPassed(t, root)
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "partial pass")), qt.Commentf("stdout = %q", stdout))
 	qt.Check(t, qt.IsFalse(readRecord(t, root).Partial))
 
@@ -150,8 +147,7 @@ func TestExcludedNestedPackageSkipDoesNotMakeThePassPartial(t *testing.T) {
 // in --json.
 func TestListShowsTheFirstLineOfAMultiLineRun(t *testing.T) {
 	root := timeoutProject(t, "[gates.lint]\nrun = \"\"\"\necho one\necho two\necho three\n\"\"\"\n")
-	stdout, stderr, code := runGateTest(t, "-C", root, "--list")
-	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	stdout := runPassed(t, root, "--list")
 	qt.Check(t, qt.StringContains(stdout, "lint       echo one (+2 lines)\n"), qt.Commentf("listing = %q", stdout))
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "echo two")))
 
