@@ -190,7 +190,7 @@ func TestMakeReadsItsDefaultNamesInMakeOrder(t *testing.T) {
 				}
 				testutil.Write(t, root, name, body)
 			}
-			qt.Check(t, qt.HasLen(makefileGates(root), 1), qt.Commentf("gates = %v", makefileGates(root)))
+			qt.Check(t, qt.HasLen(makefileGates(t.Context(), root), 1), qt.Commentf("gates = %v", makefileGates(t.Context(), root)))
 			qt.Check(t, qt.Equals(makeRecipes(root, "test"), "\tgo test ./..."))
 		})
 	}
@@ -365,7 +365,7 @@ func TestFallbackTestsFollowMakefilePrerequisites(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	testutil.Write(t, dir, "Makefile", "lint:\n\tgo vet ./...\n\ntest-all: test-pw\n\ntest-pw:\n\tnpx playwright test\n")
-	plain, browser := fallbackTests(dir, false, nil)
+	plain, browser := fallbackTests(t.Context(), dir, false, nil)
 	qt.Check(t, qt.DeepEquals(plain, []string(nil)))
 	qt.Check(t, qt.ContentEquals(browser, []string{"test-all", "test-pw"}))
 }

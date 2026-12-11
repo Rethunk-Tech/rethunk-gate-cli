@@ -156,6 +156,7 @@ func Roles() []string { return slices.Clone(gateOrder) }
 // repository cannot name a program for git to run.
 func Detect(ctx context.Context, dir string) (Project, error) {
 	ctx = context.WithValue(ctx, filesMemoKey{}, &filesMemo{m: map[string]filesResult{}})
+	ctx = context.WithValue(ctx, manifestMemoKey{}, &manifestMemo{pkgs: map[string]pkgResult{}, makes: map[string]map[string]bool{}})
 	proj, err := detectOne(ctx, dir)
 	if err != nil {
 		return proj, err
@@ -174,25 +175,25 @@ func detectOne(ctx context.Context, dir string) (Project, error) {
 
 	proj := locateProject(abs)
 	proj.env = env.From(ctx)
-	proj.Unreached = unreachedTests(proj.Root)
+	proj.Unreached = unreachedTests(ctx, proj.Root)
 	c := newClaims()
 
 	// Highest precedence first. A Makefile target is a deliberate wrapper --
 	// it usually adds flags the bare convention would miss -- so it outranks
 	// a package script, and both outrank anything merely inferred.
-	for _, g := range makefileGates(proj.Root) {
+	for _, g := range makefileGates(ctx, proj.Root) {
 		c.claim(g)
 	}
 	// Turbo outranks the package scripts it orchestrates: where a task graph is
 	// declared, `turbo run test` is the project's real entry point and already
 	// handles caching and cross-package ordering.
-	if gates := turboGates(proj.workspaceOrRoot(), &proj); len(gates) > 0 {
+	if gates := turboGates(ctx, proj.workspaceOrRoot(), &proj); len(gates) > 0 {
 		proj.Notes = append(proj.Notes, "turbo.json found; delegating to turbo rather than scheduling its tasks here")
 		for _, g := range gates {
 			c.claim(g)
 		}
 	}
-	for _, g := range packageJSONGates(proj.Root, proj.workspaceOrRoot()) {
+	for _, g := range packageJSONGates(ctx, proj.Root, proj.workspaceOrRoot()) {
 		c.claim(g)
 	}
 	convention, skipped := conventionGates(ctx, proj.Root, &proj)

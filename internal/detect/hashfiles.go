@@ -3,6 +3,7 @@ package detect
 import (
 	"context"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -82,7 +83,7 @@ func matchesAnyFile(ctx context.Context, root string, globs []string) bool {
 	return slices.ContainsFunc(files, func(rel string) bool {
 		return slices.ContainsFunc(globs, func(g string) bool {
 			return globMatch(strings.Split(strings.TrimPrefix(g, "./"), "/"), strings.Split(rel, "/"))
-		})
+		}) && Exists(filepath.Join(root, filepath.FromSlash(rel)))
 	})
 }
 

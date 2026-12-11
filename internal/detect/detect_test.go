@@ -1407,7 +1407,7 @@ func TestMakefileRuleHeadsAreReadOnce(t *testing.T) {
 	testutil.Write(t, root, "Makefile", "test:=bar\nvuln::=x\nbuild lint:\n\tgo build ./...\n")
 
 	var names []string
-	for _, g := range makefileGates(root) {
+	for _, g := range makefileGates(t.Context(), root) {
 		names = append(names, g.Name)
 	}
 	qt.Check(t, qt.DeepEquals(names, []string{"build", "lint"}))

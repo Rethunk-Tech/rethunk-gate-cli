@@ -113,7 +113,7 @@ func discoverNested(ctx context.Context, root string) []string {
 	}
 	files := projectFiles(ctx, root)
 	for _, f := range files {
-		if slices.Contains(nestedManifests, filepath.Base(f)) {
+		if slices.Contains(nestedManifests, filepath.Base(f)) && Exists(filepath.Join(root, filepath.FromSlash(f))) {
 			add(f)
 		}
 	}
@@ -225,7 +225,7 @@ func ciRunsToolchain(ctx context.Context, root, chain string) bool {
 	if len(files) == 0 || !slices.ContainsFunc(ciTools, func(t ciTool) bool { return t.toolchain == chain }) {
 		return true
 	}
-	pkg, _ := ReadPackageJSON(filepath.Join(root, "package.json"))
+	pkg, _ := readPackage(ctx, filepath.Join(root, "package.json"))
 	found := false
 	eachCIRunLine(ctx, root, func(_ string, _ int, line string) {
 		found = found || ciRunsChain(root, pkg, line, chain, 0)

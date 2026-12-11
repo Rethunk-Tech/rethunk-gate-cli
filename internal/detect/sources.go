@@ -93,8 +93,8 @@ func makefileName(root string) (string, bool) {
 // wrapper -- rgit's own `make test` adds coverage flags the bare `go test`
 // convention would miss -- so honouring it is the difference between running
 // the project's pipeline and running one that merely resembles it.
-func makefileGates(root string) []Gate {
-	declared := makefileTargets(root)
+func makefileGates(ctx context.Context, root string) []Gate {
+	declared := makefileTargets(ctx, root)
 	var gates []Gate
 	for _, name := range collectedNames {
 		if !declared[name] {
@@ -107,7 +107,7 @@ func makefileGates(root string) []Gate {
 			Declared: true,
 		})
 	}
-	plain, browser := fallbackTests(root, false, nil)
+	plain, browser := fallbackTests(ctx, root, false, nil)
 	return append(gates, fallbackTestGates("Makefile targets ", plain, browser, func(n string) string {
 		return "make " + shellJoin([]string{n})
 	})...)
@@ -117,13 +117,13 @@ func makefileGates(root string) []Gate {
 // that stand in for the test role when the project declares no plain `test`
 // anywhere, split into the ones a default run takes and the browser, watch or
 // update ones it must not. With a plain test they stay unreached and noted.
-func fallbackTests(root string, fromPackage bool, runner []string) (plain, browser []string) {
-	pkg, _ := ReadPackageJSON(filepath.Join(root, "package.json"))
-	targets := makefileTargets(root)
+func fallbackTests(ctx context.Context, root string, fromPackage bool, runner []string) (plain, browser []string) {
+	pkg, _ := readPackage(ctx, filepath.Join(root, "package.json"))
+	targets := makefileTargets(ctx, root)
 	if _, ok := pkg.Scripts["test"]; ok || targets["test"] {
 		return nil, nil
 	}
-	for _, n := range unreachedTests(root) {
+	for _, n := range unreachedTests(ctx, root) {
 		// A script wins over a same-named target, so a Makefile never repeats it.
 		if _, isScript := pkg.Scripts[n]; isScript != fromPackage {
 			continue
@@ -186,7 +186,22 @@ func fallbackTestGate(name, what string, names, cmds []string) Gate {
 }
 
 // makefileTargets are the targets the Makefile at root declares.
-func makefileTargets(root string) map[string]bool {
+func makefileTargets(ctx context.Context, root string) map[string]bool {
+	m, _ := ctx.Value(manifestMemoKey{}).(*manifestMemo)
+	if m == nil {
+		return readMakefileTargets(root)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t, hit := m.makes[root]; hit {
+		return t
+	}
+	t := readMakefileTargets(root)
+	m.makes[root] = t
+	return t
+}
+
+func readMakefileTargets(root string) map[string]bool {
 	declared := map[string]bool{}
 	name, ok := makefileName(root)
 	if !ok {
@@ -212,10 +227,10 @@ func makefileTargets(root string) map[string]bool {
 // named like tests but are not a role, so no gate runs them: a full pass
 // would otherwise say nothing about them. A script a role's own script
 // mentions is reached through it.
-func unreachedTests(root string) []string {
+func unreachedTests(ctx context.Context, root string) []string {
 	var names []string
 	var reached strings.Builder
-	pkg, _ := ReadPackageJSON(filepath.Join(root, "package.json"))
+	pkg, _ := readPackage(ctx, filepath.Join(root, "package.json"))
 	for name, body := range pkg.Scripts {
 		if slices.Contains(collectedNames, name) {
 			reached.WriteString(body + "\n")
@@ -224,7 +239,7 @@ func unreachedTests(root string) []string {
 	for name := range pkg.Scripts {
 		names = append(names, name)
 	}
-	for name := range makefileTargets(root) {
+	for name := range makefileTargets(ctx, root) {
 		names = append(names, name)
 		if slices.Contains(collectedNames, name) {
 			targets, recipes := makeClosure(root, name)
@@ -255,7 +270,42 @@ func (p PackageJSON) hasWorkspaces() bool {
 	return len(p.Workspaces) > 0 && string(p.Workspaces) != "null"
 }
 
-func ReadPackageJSON(path string) (PackageJSON, bool) {
+// ReadPackageJSON parses the package.json at path.
+func ReadPackageJSON(path string) (PackageJSON, bool) { return readPackageFile(path) }
+
+// readPackage is ReadPackageJSON through the per-Detect memo, so the many
+// readers of one manifest in a detection parse it once.
+func readPackage(ctx context.Context, path string) (PackageJSON, bool) {
+	m, _ := ctx.Value(manifestMemoKey{}).(*manifestMemo)
+	if m == nil {
+		return readPackageFile(path)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, hit := m.pkgs[path]; hit {
+		return r.pkg, r.ok
+	}
+	pkg, ok := readPackageFile(path)
+	m.pkgs[path] = pkgResult{pkg, ok}
+	return pkg, ok
+}
+
+type (
+	manifestMemoKey struct{}
+	// manifestMemo holds one Detect's parsed package.json files and Makefile
+	// targets. A caller must not modify what it gets back.
+	manifestMemo struct {
+		mu    sync.Mutex
+		pkgs  map[string]pkgResult
+		makes map[string]map[string]bool
+	}
+	pkgResult struct {
+		pkg PackageJSON
+		ok  bool
+	}
+)
+
+func readPackageFile(path string) (PackageJSON, bool) {
 	data, err := readSmall(path)
 	if err != nil {
 		return PackageJSON{}, false
@@ -268,8 +318,8 @@ func ReadPackageJSON(path string) (PackageJSON, bool) {
 }
 
 // packageJSONGates reads the scripts a project declares.
-func packageJSONGates(root, workspace string) []Gate {
-	pkg, ok := ReadPackageJSON(filepath.Join(root, "package.json"))
+func packageJSONGates(ctx context.Context, root, workspace string) []Gate {
+	pkg, ok := readPackage(ctx, filepath.Join(root, "package.json"))
 	if !ok {
 		return nil
 	}
@@ -291,7 +341,7 @@ func packageJSONGates(root, workspace string) []Gate {
 			Declared: true,
 		})
 	}
-	plain, browser := fallbackTests(root, true, runner)
+	plain, browser := fallbackTests(ctx, root, true, runner)
 	return append(gates, fallbackTestGates("package.json scripts ", plain, browser, func(n string) string {
 		return shellJoin(append(slices.Clone(runner), n))
 	})...)
@@ -382,11 +432,11 @@ func conventionGates(ctx context.Context, root string, proj *Project) ([]Gate, [
 		func() ([]Gate, []Skip) { return rustConventionGates(root, proj) },
 		func() ([]Gate, []Skip) { return dotnetConventionGates(root, proj) },
 		func() ([]Gate, []Skip) { return pythonConventionGates(root, proj) },
-		func() ([]Gate, []Skip) { return nodeConventionGates(root, proj) },
+		func() ([]Gate, []Skip) { return nodeConventionGates(ctx, root, proj) },
 		func() ([]Gate, []Skip) { return workflowConventionGates(root, proj) },
-		func() ([]Gate, []Skip) { return markdownConventionGates(root, proj) },
+		func() ([]Gate, []Skip) { return markdownConventionGates(ctx, root, proj) },
 		func() ([]Gate, []Skip) { return shellConventionGates(ctx, root, proj) },
-		func() ([]Gate, []Skip) { return canonConventionGates(root, proj) },
+		func() ([]Gate, []Skip) { return canonConventionGates(ctx, root, proj) },
 		func() ([]Gate, []Skip) { return gitleaksConventionGates(root, proj) },
 	} {
 		g, sk := ladder()
@@ -412,7 +462,7 @@ func goConventionGates(ctx context.Context, root string, proj *Project) (gates [
 	if Exists(filepath.Join(root, "go.mod")) {
 		// A Makefile build target outranks this gate, so the listing that would
 		// decide it is skipped.
-		if !makefileTargets(root)["build"] && !goTestsCompileEverything(ctx, root) {
+		if !makefileTargets(ctx, root)["build"] && !goTestsCompileEverything(ctx, root) {
 			gates = append(gates, Gate{Name: "build", Argv: slices.Clone(goConventionBuild), Source: "convention: go"})
 		}
 		gates = append(gates,
@@ -656,8 +706,8 @@ func pythonConventionGates(root string, proj *Project) (gates []Gate, skipped []
 	return gates, skipped
 }
 
-func nodeConventionGates(root string, proj *Project) (gates []Gate, skipped []Skip) {
-	if pkg, ok := ReadPackageJSON(filepath.Join(root, "package.json")); ok {
+func nodeConventionGates(ctx context.Context, root string, proj *Project) (gates []Gate, skipped []Skip) {
+	if pkg, ok := readPackage(ctx, filepath.Join(root, "package.json")); ok {
 		// The RESOLVED path, not the bare name: biome and tsc usually live in
 		// node_modules/.bin and are absent from PATH, so a bare name would be
 		// found by detection and then fail to execute.
@@ -772,12 +822,12 @@ func workflowConventionGates(root string, proj *Project) (gates []Gate, skipped 
 // what it narrows; one without them gets the `**/*.md` CI passes, because the
 // bare tool prints usage and exits 2. A package script that already runs the
 // tool is that project's own gate.
-func markdownConventionGates(root string, proj *Project) (gates []Gate, skipped []Skip) {
+func markdownConventionGates(ctx context.Context, root string, proj *Project) (gates []Gate, skipped []Skip) {
 	configs, _ := filepath.Glob(filepath.Join(root, ".markdownlint-cli2.*"))
 	if len(configs) == 0 {
 		return nil, nil
 	}
-	if pkg, ok := ReadPackageJSON(filepath.Join(root, "package.json")); ok {
+	if pkg, ok := readPackage(ctx, filepath.Join(root, "package.json")); ok {
 		for _, script := range pkg.Scripts {
 			if strings.Contains(script, "markdownlint-cli2") {
 				return nil, nil
@@ -833,8 +883,8 @@ func shellConventionGates(ctx context.Context, root string, proj *Project) (gate
 // A project that already runs `canon verify` under a name of its own
 // (Rethunk-Tech/canon does) must not get a second copy. Detection never
 // reads .gate.toml; that half is the merge in app.
-func canonConventionGates(root string, proj *Project) ([]Gate, []Skip) {
-	if projectDeclaresCanonVerify(root) {
+func canonConventionGates(ctx context.Context, root string, proj *Project) ([]Gate, []Skip) {
+	if projectDeclaresCanonVerify(ctx, root) {
 		return nil, nil
 	}
 	if bin := resolve(root, proj, "canon"); bin != "" {
@@ -864,14 +914,14 @@ func gitleaksConventionGates(root string, proj *Project) ([]Gate, []Skip) {
 	return nil, nil
 }
 
-func projectDeclaresCanonVerify(root string) bool {
+func projectDeclaresCanonVerify(ctx context.Context, root string) bool {
 	if name, ok := makefileName(root); ok {
 		data, err := readSmall(filepath.Join(root, name))
 		if err == nil && strings.Contains(string(data), "canon verify") {
 			return true
 		}
 	}
-	if pkg, ok := ReadPackageJSON(filepath.Join(root, "package.json")); ok {
+	if pkg, ok := readPackage(ctx, filepath.Join(root, "package.json")); ok {
 		for _, script := range pkg.Scripts {
 			if strings.Contains(script, "canon verify") {
 				return true
@@ -887,32 +937,37 @@ func projectDeclaresCanonVerify(root string) bool {
 // directory below it. Deeper trees are reached through the solution; a
 // second sibling project without one is not a guess this convention can make.
 func dotnetTarget(root string) (string, bool) {
-	var solutions []string
-	for _, pat := range []string{"*.sln", "*.slnx"} {
-		matches, _ := filepath.Glob(filepath.Join(root, pat))
-		solutions = append(solutions, matches...)
+	entries, _ := os.ReadDir(root)
+	var solutions, projs, dirs []string
+	for _, ent := range entries {
+		name := ent.Name()
+		switch filepath.Ext(name) {
+		case ".sln", ".slnx":
+			solutions = append(solutions, name)
+		case ".csproj", ".fsproj":
+			projs = append(projs, name)
+		}
+		// Glob's "*" matched a directory or symlink as readily as a file.
+		if ent.IsDir() || ent.Type()&os.ModeSymlink != 0 {
+			dirs = append(dirs, name)
+		}
 	}
 	if len(solutions) > 0 {
 		slices.Sort(solutions)
-		rel, err := filepath.Rel(root, solutions[0])
-		if err != nil {
-			return "", false
-		}
-		return rel, true
+		return solutions[0], true
 	}
-	var projs []string
-	for _, pat := range []string{"*.csproj", "*.fsproj", filepath.Join("*", "*.csproj"), filepath.Join("*", "*.fsproj")} {
-		matches, _ := filepath.Glob(filepath.Join(root, pat))
-		projs = append(projs, matches...)
+	for _, dir := range dirs {
+		sub, _ := os.ReadDir(filepath.Join(root, dir))
+		for _, ent := range sub {
+			if ext := filepath.Ext(ent.Name()); ext == ".csproj" || ext == ".fsproj" {
+				projs = append(projs, filepath.Join(dir, ent.Name()))
+			}
+		}
 	}
 	if len(projs) != 1 {
 		return "", false
 	}
-	rel, err := filepath.Rel(root, projs[0])
-	if err != nil {
-		return "", false
-	}
-	return rel, true
+	return projs[0], true
 }
 
 // dotnetTestArgv is the `dotnet test` command line. Under the Microsoft.Testing.Platform runner (global.json
@@ -1030,7 +1085,8 @@ func shellScriptList(ctx context.Context, root string) (scripts []string, cut bo
 	// git already left out what the project ignores, so a build/ it lists is
 	// the project's own; installed code can still be tracked.
 	return slices.DeleteFunc(slices.Clone(r.files), func(name string) bool {
-		return !strings.HasSuffix(name, ".sh") || slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return vendoredDirs[part] })
+		return !strings.HasSuffix(name, ".sh") || slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return vendoredDirs[part] }) ||
+			!Exists(filepath.Join(root, filepath.FromSlash(name)))
 	}), r.cut
 }
 
@@ -1046,7 +1102,9 @@ func skippedDir(name string) bool {
 // projectFiles lists the project's files under root, slash-separated and
 // sorted: what git tracks or would track, else a walk that skips
 // scriptDirsSkipped. Callers filter: the argv stays a constant, which is what
-// makes running git here safe.
+// makes running git here safe. A name git lists may be deleted from the
+// worktree but not yet staged, so each caller checks Exists on the files it
+// keeps; stat-ing every listed file first costs more than the filtering.
 func projectFiles(ctx context.Context, root string) []string {
 	return listProject(ctx, root).files
 }
@@ -1109,12 +1167,6 @@ func listGitFiles(ctx context.Context, root string) ([]string, bool) {
 	for name := range strings.SplitSeq(string(out), "\x00") {
 		slash := filepath.ToSlash(name)
 		if !repoPath(slash) {
-			continue
-		}
-		// --cached lists a tracked file deleted from the worktree but not yet
-		// staged, and a caller that hands it to a program fails on a path that
-		// is not there.
-		if !Exists(filepath.Join(root, filepath.FromSlash(slash))) {
 			continue
 		}
 		found = append(found, slash)
@@ -1309,7 +1361,7 @@ func readTurboTasks(dir string) (map[string]turboTask, bool) {
 // turboGates delegates to turbo where a project already declares a task graph.
 // Turbo does orchestration, caching and concurrency itself, so running a
 // second scheduler beside it would duplicate work it already avoids.
-func turboGates(workspace string, proj *Project) []Gate {
+func turboGates(ctx context.Context, workspace string, proj *Project) []Gate {
 	tasks, ok := readTurboTasks(workspace)
 	if !ok {
 		return nil
@@ -1322,7 +1374,7 @@ func turboGates(workspace string, proj *Project) []Gate {
 	var member map[string]string
 	scoped := proj.Root != workspace
 	if scoped {
-		pkg, _ := ReadPackageJSON(filepath.Join(proj.Root, "package.json"))
+		pkg, _ := readPackage(ctx, filepath.Join(proj.Root, "package.json"))
 		member = pkg.Scripts
 	}
 
@@ -1913,9 +1965,9 @@ func WholeCIRoot(ctx context.Context, dir string, argv []string) (string, bool) 
 	root := locateProject(abs).Root
 	var defined bool
 	if argv[0] == "make" {
-		defined = slices.ContainsFunc(makefileGates(root), func(g Gate) bool { return g.Name == name })
+		defined = slices.ContainsFunc(makefileGates(ctx, root), func(g Gate) bool { return g.Name == name })
 	} else {
-		pkg, ok := ReadPackageJSON(filepath.Join(root, "package.json"))
+		pkg, ok := readPackage(ctx, filepath.Join(root, "package.json"))
 		_, has := pkg.Scripts[name]
 		defined = ok && has
 	}

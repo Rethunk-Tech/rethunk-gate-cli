@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,22 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
+func TestManifestMemoReadsOncePerDetect(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "package.json")
+	qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte(`{"scripts":{"test":"x"}}`), 0o600)))
+	ctx := context.WithValue(t.Context(), manifestMemoKey{}, &manifestMemo{pkgs: map[string]pkgResult{}, makes: map[string]map[string]bool{}})
+	first, ok := readPackage(ctx, path)
+	qt.Assert(t, qt.IsTrue(ok))
+	qt.Assert(t, qt.IsNil(os.Remove(path)))
+	second, ok := readPackage(ctx, path)
+	qt.Check(t, qt.IsTrue(ok))
+	qt.Check(t, qt.DeepEquals(second, first))
+	_, ok = readPackage(t.Context(), path)
+	qt.Check(t, qt.IsFalse(ok))
+}
+
 func TestCanonGateStaysWhenTheMakefileDoesNotRunCanonVerify(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -23,7 +40,7 @@ func TestCanonGateStaysWhenTheMakefileDoesNotRunCanonVerify(t *testing.T) {
 	}
 	testutil.WriteExecutable(t, dir, "bin/"+name)
 	ctx := withPath(t, dir+"/bin")
-	qt.Check(t, qt.IsFalse(projectDeclaresCanonVerify(dir)))
+	qt.Check(t, qt.IsFalse(projectDeclaresCanonVerify(t.Context(), dir)))
 	proj := detectCtx(ctx, t, dir)
 	qt.Check(t, qt.IsTrue(hasGate(proj, "canon")), qt.Commentf("gates = %v", proj.Gates))
 }
