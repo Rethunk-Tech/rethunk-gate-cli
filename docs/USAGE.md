@@ -65,7 +65,7 @@ path in the worktree, so it outlives a removed worktree. This is what lets
 `rgit land --branch`, which gates the branch worktree and then fast-forwards
 main to that commit, skip gating main again.
 
-`--list` shows the decision and runs nothing. `--json` is the same listing for
+`--list` shows the decision (a gate's `requires` probe included) and runs nothing. `--json` is the same listing for
 a program: `"schema": 1`, then each gate's `name`, resolved `argv`, `display`,
 `source`, `shadows`, `group`; plus `root`, `config`, `notes`, `warnings`. Gates
 sharing a `group` run serially; groups run concurrently (`--jobs`,
@@ -123,7 +123,7 @@ command.
 `gate --skip vuln --skip workflows` runs the bare set minus those gates, so
 the list does not go stale when detection adds a gate. A name no gate has, or
 a kept gate that `needs` a skipped one, exits 129. The pass is `partial`, so
-it never stands in for a full one; `--list` and `--json` notes say what was
+it never stands in for a full one; `--list` and `--json` show each as a skipped row (`skipped_by` is `--skip`, `group` -1) and a note says what was
 skipped. Not combined with `gate run`, `quick`, `--failed` or a named command.
 
 ### Usage errors

@@ -3067,6 +3067,17 @@ func TestListingShowsConfiguredEnvDirAndAllowFailure(t *testing.T) {
 	qt.Check(t, qt.IsTrue(gate.AllowFailure))
 }
 
+// A gate's requires probe is listed, as text and in --json.
+func TestListingShowsTheRequiresProbe(t *testing.T) {
+	t.Parallel()
+	root := project(t, "", "[gates.probed]\nrun = \"true\"\nrequires = \"false\"\n", false)
+
+	stdout := runPassed(t, root, "--list")
+	qt.Check(t, qt.StringContains(stdout, "        requires false\n"), qt.Commentf("listing = %q", stdout))
+	got, _ := listJSON(t, root)
+	qt.Check(t, qt.Equals(listedNamed(t, got.Gates, "probed").Requires, "false"))
+}
+
 // A gate with nothing configured keeps the old shape: no dir, no env, no
 // allow_failure -- additive fields must not rewrite lines that have nothing
 // new to say.

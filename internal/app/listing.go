@@ -115,6 +115,12 @@ type listedGate struct {
 	E2E     bool `json:"e2e,omitempty"`
 	Fuzz    bool `json:"fuzz,omitempty"`
 	Skipped bool `json:"skipped,omitempty"`
+	// SkippedBy names the flag when --skip is why, absent for e2e and fuzz.
+	SkippedBy string `json:"skipped_by,omitempty"`
+
+	// Requires is the probe that must exit 0 for the gate to run; a gate
+	// whose probe fails is skipped and leaves the pass partial.
+	Requires string `json:"requires,omitempty"`
 
 	// LocalOnly marks a gate configured ci = false, which a run in CI skips.
 	LocalOnly bool `json:"local_only,omitempty"`
@@ -171,6 +177,7 @@ func writeListingJSON(ctx context.Context, w io.Writer, project detect.Project, 
 				Timeout:      spec.listTimeout(),
 				E2E:          spec.e2e,
 				Fuzz:         spec.fuzz,
+				Requires:     spec.requires,
 				LocalOnly:    spec.localOnly,
 				Skipped:      opts.leavesOut(spec),
 				Group:        group,
@@ -178,6 +185,13 @@ func writeListingJSON(ctx context.Context, w io.Writer, project detect.Project, 
 				Needs:        spec.needs,
 			})
 		}
+	}
+	// A gate --skip left out has no group: it is in no schedule.
+	for _, spec := range opts.skipped {
+		out.Gates = append(out.Gates, listedGate{
+			Name: spec.role, Argv: array(spec.argv), Display: spec.display, Source: spec.source,
+			Shadows: array(spec.shadowed), Skipped: true, SkippedBy: "--skip", Group: -1,
+		})
 	}
 	return writeJSON(w, out)
 }
@@ -252,6 +266,10 @@ func writeListing(w io.Writer, project detect.Project, files []string, opts opti
 		}
 	}
 
+	for _, spec := range opts.skipped {
+		fmt.Fprintf(w, "  %-10s %s\n        skipped by --skip\n", spec.role, firstLine(spec.display))
+	}
+
 	for _, f := range files {
 		fmt.Fprintf(w, "config %s\n", f)
 	}
@@ -305,6 +323,9 @@ func writeListedGate(w io.Writer, lead string, spec gateSpec, skipE2E, skipFuzz 
 	}
 	if timeout := spec.listTimeout(); timeout != "" {
 		fmt.Fprintf(w, "        timeout %s\n", timeout)
+	}
+	if spec.requires != "" {
+		fmt.Fprintf(w, "        requires %s\n", firstLine(spec.requires))
 	}
 	switch {
 	case spec.localOnly:

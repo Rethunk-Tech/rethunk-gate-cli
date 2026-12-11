@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 	"github.com/go-quicktest/qt"
 )
 
@@ -135,13 +136,39 @@ func TestRunNameHintAndSkip(t *testing.T) {
 
 	stdout := runPassed(t, root, "--list", "--skip", "beta")
 	qt.Check(t, qt.StringContains(stdout, "skipped by --skip: beta"))
-	qt.Check(t, qt.Not(qt.StringContains(stdout, "\n  beta ")))
+	qt.Check(t, qt.StringContains(stdout, "        skipped by --skip\n"), qt.Commentf("the skipped gate has its own row: %q", stdout))
+	var listed listing
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(runPassed(t, root, "--json", "--skip", "beta")), &listed)))
+	beta := listedNamed(t, listed.Gates, "beta")
+	qt.Check(t, qt.IsTrue(beta.Skipped))
+	qt.Check(t, qt.Equals(beta.SkippedBy, "--skip"))
 	_, stderr, code = runGateTest(t, "-C", root, "--skip", "nope", "--list")
 	qt.Check(t, qt.Equals(code, InvalidUsage))
 	qt.Check(t, qt.StringContains(stderr, "no nope gate here"))
 	_, stderr, code = runGateTest(t, "-C", root, "--skip", "alpha", "--list")
 	qt.Check(t, qt.Equals(code, InvalidUsage))
 	qt.Check(t, qt.StringContains(stderr, "beta needs alpha"))
+}
+
+// A --skip run judged fewer gates than a bare run, so its record is partial and
+// neither `gate record` nor the next bare run treats it as a full pass.
+func TestSkipRunWritesAPartialRecordNeverReusedAsFull(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.alpha]\nrun = \"true\"\n[gates.beta]\nrun = \"true\"\n")
+	committedRepo(t, root)
+
+	runPassed(t, root, "--skip", "beta")
+	var rec record
+	recJSON, _, code := runGateTest(t, "-C", root, "--json", "record")
+	qt.Check(t, qt.Not(qt.Equals(code, Success)))
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(recJSON), &rec)))
+	qt.Check(t, qt.IsTrue(rec.Partial))
+
+	stdout := runPassed(t, root)
+	qt.Check(t, qt.Not(qt.StringContains(stdout, "unchanged since")), qt.Commentf("a partial pass answered a bare run: %q", stdout))
 }
 
 func TestVersionJSON(t *testing.T) {

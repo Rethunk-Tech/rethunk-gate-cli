@@ -245,6 +245,9 @@ type options struct {
 	partialFile string
 	partialWhy  []string
 
+	// skipped is the gates --skip left out, for a listing to name.
+	skipped []gateSpec
+
 	// ignored is the run's one listing of git-ignored files, shared by each
 	// fingerprint it takes.
 	ignored *ignoredListing

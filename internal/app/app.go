@@ -1552,6 +1552,7 @@ func (st *runState) applySkip(project *detect.Project, stderr io.Writer) bool {
 			}
 		}
 	}
+	opts.skipped = slices.DeleteFunc(slices.Clone(opts.gates), func(g gateSpec) bool { return !slices.Contains(st.skip, g.role) })
 	opts.gates = slices.DeleteFunc(opts.gates, func(g gateSpec) bool { return slices.Contains(st.skip, g.role) })
 	project.Notes = append(project.Notes, "skipped by --skip: "+strings.Join(slices.Compact(slices.Sorted(slices.Values(st.skip))), ", ")+" (a partial pass)")
 	return true
