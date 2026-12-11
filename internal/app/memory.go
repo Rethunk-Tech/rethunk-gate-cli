@@ -122,7 +122,7 @@ func memoryUnusedNote(size string, available bool) string {
 // bare signalled exit, not this label -- a kill from elsewhere must not claim
 // the cap did it.
 func memoryKillLabel(exit int, oomKilled bool, size string) string {
-	if !memoryOn(size) || exit != 137 || !oomKilled {
+	if !memoryOn(size) || Code(exit) != Signaled(9) || !oomKilled {
 		return ""
 	}
 	return "killed: memory cap " + size

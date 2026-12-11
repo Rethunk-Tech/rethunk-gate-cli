@@ -140,7 +140,7 @@ func allowedFindings(ctx context.Context, dir string, fetch allowed.Fetcher, tod
 	code := Success
 	for _, f := range findings {
 		if f.Fail {
-			code = Code(1)
+			code = Findings
 		}
 	}
 	return findings, code

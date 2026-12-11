@@ -16,6 +16,9 @@ const (
 	// Success is the wrapped command's own success.
 	Success Code = 0
 
+	// Findings is a verb that ran and reported problems (actions-allowed).
+	Findings Code = 1
+
 	// TimedOut is a gate killed for exceeding its timeout. 124 is timeout(1)'s
 	// value: a gate that was killed must never read as one that failed.
 	TimedOut Code = 124
