@@ -16,6 +16,11 @@ import (
 // the test's own argv, found through PATH; exec makes the sleep the killed
 // process, so no child keeps the output pipe open past the deadline.
 func TestHungGitAndGoAreCutOffAtTheDeadline(t *testing.T) {
+	// Not parallel: it rewrites gitDeadline, which parallel tests read.
+	orig := gitDeadline
+	gitDeadline = 500 * time.Millisecond
+	t.Cleanup(func() { gitDeadline = orig })
+
 	root := t.TempDir()
 	gitRepo(t, root)
 	testutil.Write(t, root, "go.mod", "module x\n\ngo 1.22\n")
