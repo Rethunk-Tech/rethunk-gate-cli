@@ -1,6 +1,9 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/go-quicktest/qt"
@@ -120,6 +123,19 @@ func TestSkipGoTestCacheAddsCountOneAndKeepsAnExplicitCount(t *testing.T) {
 	testutil.WriteScript(t, bin, "go", "#!/bin/sh\necho -tags=integration\n")
 	got = skipGoTestCache(testCtx(t), []string{"PATH=" + bin})
 	qt.Assert(t, qt.Equals(got[len(got)-1], "GOFLAGS=-tags=integration -count=1"))
+
+	// Gates that start together share one spawn.
+	bin = t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	testutil.WriteScript(t, bin, "go", "#!/bin/sh\necho x >> "+calls+"\necho -tags=once\n")
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() { skipGoTestCache(testCtx(t), []string{"PATH=" + bin}) })
+	}
+	wg.Wait()
+	spawned, err := os.ReadFile(filepath.Clean(calls))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.Equals(string(spawned), "x\n"))
 }
 
 func TestApplyForceCacheSetsTurboForceUnconditionally(t *testing.T) {

@@ -231,7 +231,9 @@ func skipGoTestCache(ctx context.Context, childEnv []string) []string {
 	return append(childEnv, "GOFLAGS="+strings.TrimSpace(flags+" -count=1"))
 }
 
-// goEnvFlagsCache memoises goEnvFlags per PATH and Go config location.
+// goEnvFlagsCache memoises goEnvFlags per PATH and Go config location. Each
+// entry is a func() string that spawns once, so gates starting together share
+// one `go env` instead of each missing an empty cache.
 var goEnvFlagsCache sync.Map
 
 // goEnvFlags is what `go env GOFLAGS` reports under childEnv. The environment
@@ -241,19 +243,20 @@ var goEnvFlagsCache sync.Map
 func goEnvFlags(ctx context.Context, childEnv []string) string {
 	e := env.Env(childEnv)
 	key := strings.Join([]string{e.Getenv("PATH"), e.Getenv("GOENV"), e.Getenv("HOME"), e.Getenv("XDG_CONFIG_HOME")}, "\x00")
-	if v, ok := goEnvFlagsCache.Load(key); ok {
-		return v.(string) //nolint:forcetypeassert // only strings are stored
-	}
-	flags := ""
-	if _, err := e.LookPath("go"); err == nil {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		if out, err := e.Command(ctx, "go", "env", "GOFLAGS").Output(); err == nil {
-			flags = strings.TrimSpace(string(out))
+	read, _ := goEnvFlagsCache.LoadOrStore(key, sync.OnceValue(func() string {
+		if _, err := e.LookPath("go"); err != nil {
+			return ""
 		}
-	}
-	goEnvFlagsCache.Store(key, flags)
-	return flags
+		// The first caller's cancellation must not become every gate's answer.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		out, err := e.Command(ctx, "go", "env", "GOFLAGS").Output()
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	}))
+	return read.(func() string)() //nolint:forcetypeassert // only OnceValue funcs are stored
 }
 
 // applyForceCache rewrites spec so the fleet's three cache-bearing tools
