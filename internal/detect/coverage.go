@@ -70,7 +70,7 @@ var ciTools = []ciTool{
 
 // raceFlag marks a CI `go test` that runs under the race detector, which a gate
 // running a plain `go test` does not cover.
-var raceFlag = regexp.MustCompile(`(^|\s)-race(\s|$)`)
+var raceFlag = regexp.MustCompile(`(^|\s)-race(=true)?(\s|$)`)
 
 // HasRaceFlag reports whether text carries `-race` as its own word.
 func HasRaceFlag(text string) bool { return raceFlag.MatchString(text) }

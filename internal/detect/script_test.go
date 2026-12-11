@@ -6,6 +6,19 @@ import (
 	"github.com/go-quicktest/qt"
 )
 
+func TestHasRaceFlag(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]bool{
+		"go test -race ./...":       true,
+		"go test -race=true ./...":  true,
+		"go test -race=false ./...": false,
+		"go test -racer ./...":      false,
+		"go test ./...":             false,
+	} {
+		qt.Check(t, qt.Equals(HasRaceFlag(text), want), qt.Commentf("%q", text))
+	}
+}
+
 func TestPackageScript(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
