@@ -1,6 +1,6 @@
 module github.com/Rethunk-Tech/rethunk-gate-cli
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/go-quicktest/qt v1.102.0
