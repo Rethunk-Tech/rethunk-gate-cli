@@ -250,7 +250,22 @@ func TestGitFilesDropsFilesMissingFromTheWorktree(t *testing.T) {
 	qt.Check(t, qt.HasLen(shellScripts(spent, plain), 0))
 }
 
-// bun collects *.test.*, *.spec.*, *_test.* and *_spec.* -- not `.test.`
+// Where no git answers and the walk is cut short, the shell gate is dropped
+// and a note says why, rather than gating a partial list.
+func TestShellGateNotesAWalkCutShort(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for _, name := range []string{"a.sh", "b.sh", "c.sh"} {
+		testutil.Write(t, root, name, "true\n")
+	}
+	ctx := context.WithValue(withPath(t, t.TempDir()), walkLimitKey{}, 1)
+	gates, skipped := shellConventionGates(ctx, root, &Project{Root: root})
+	qt.Check(t, qt.HasLen(gates, 0))
+	qt.Assert(t, qt.HasLen(skipped, 1))
+	qt.Check(t, qt.StringContains(skipped[0].Note, "cut short"))
+}
+
+// bun collects *.test.*,*.spec.*, *_test.* and *_spec.* -- not `.test.`
 // alone, which left a project whose tests are all .spec.ts with no test gate.
 func TestBunTestsAreFoundInEveryShapeBunCollects(t *testing.T) {
 	t.Parallel()

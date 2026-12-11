@@ -111,7 +111,7 @@ func discoverNested(ctx context.Context, root string) []string {
 		}
 		dirs = append(dirs, dir)
 	}
-	files, _ := projectFiles(ctx, root)
+	files := projectFiles(ctx, root)
 	for _, f := range files {
 		if slices.Contains(nestedManifests, filepath.Base(f)) {
 			add(f)

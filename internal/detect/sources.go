@@ -807,7 +807,11 @@ func shellConventionGates(ctx context.Context, root string, proj *Project) (gate
 	// them: 23 of 55 repositories in this fleet carry scripts outside their
 	// vendored directories, and two had to declare a shellcheck gate by hand
 	// to get them read at all.
-	if scripts := shellScripts(ctx, root); len(scripts) > 0 {
+	scripts, cut := shellScriptList(ctx, root)
+	if cut {
+		skipped = append(skipped, Skip{Role: "shell", Note: "the file walk was cut short (no git; too many files or too slow); skipping the shell gate"})
+	}
+	if len(scripts) > 0 {
 		if bin := resolve(root, proj, "shellcheck"); bin != "" {
 			gates = append(gates, Gate{
 				// -x: without it every `source "$dir/lib.sh"` is an SC1091 info
@@ -1018,12 +1022,18 @@ var scriptDirsSkipped = map[string]bool{
 // Paths are relative because the whole list is the gate's argv. The summary
 // on screen is a count; --list prints the command in full.
 func shellScripts(ctx context.Context, root string) []string {
-	files, _ := projectFiles(ctx, root)
+	scripts, _ := shellScriptList(ctx, root)
+	return scripts
+}
+
+// shellScriptList is shellScripts that also reports a listing cut short.
+func shellScriptList(ctx context.Context, root string) (scripts []string, cut bool) {
+	r := listProject(ctx, root)
 	// git already left out what the project ignores, so a build/ it lists is
 	// the project's own; installed code can still be tracked.
-	return slices.DeleteFunc(slices.Clone(files), func(name string) bool {
+	return slices.DeleteFunc(slices.Clone(r.files), func(name string) bool {
 		return !strings.HasSuffix(name, ".sh") || slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return vendoredDirs[part] })
-	})
+	}), r.cut
 }
 
 // vendoredDirs hold code the project installed and cannot change.
@@ -1037,14 +1047,21 @@ func skippedDir(name string) bool {
 
 // projectFiles lists the project's files under root, slash-separated and
 // sorted: what git tracks or would track, else a walk that skips
-// scriptDirsSkipped. The bool reports that git answered. Callers filter: the
-// argv stays a constant, which is what makes running git here safe.
-func projectFiles(ctx context.Context, root string) ([]string, bool) {
-	list := func() ([]string, bool) {
+// scriptDirsSkipped. Callers filter: the argv stays a constant, which is what
+// makes running git here safe.
+func projectFiles(ctx context.Context, root string) []string {
+	return listProject(ctx, root).files
+}
+
+// listProject is projectFiles that also reports a walk cut short, whose list
+// is empty.
+func listProject(ctx context.Context, root string) filesResult {
+	list := func() filesResult {
 		if files, ok := listGitFiles(ctx, root); ok {
-			return files, true
+			return filesResult{files: files, ok: true}
 		}
-		return walkProject(ctx, root), false
+		files, cut := walkProject(ctx, root)
+		return filesResult{files: files, cut: cut}
 	}
 	if m, _ := ctx.Value(filesMemoKey{}).(*filesMemo); m != nil {
 		return m.get(root, list)
@@ -1067,17 +1084,18 @@ type filesMemo struct {
 type filesResult struct {
 	files []string
 	ok    bool
+	cut   bool
 }
 
-func (m *filesMemo) get(root string, list func() ([]string, bool)) ([]string, bool) {
+func (m *filesMemo) get(root string, list func() filesResult) filesResult {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r, hit := m.m[root]; hit {
-		return r.files, r.ok
+		return r
 	}
-	files, ok := list()
-	m.m[root] = filesResult{files, ok}
-	return files, ok
+	r := list()
+	m.m[root] = r
+	return r
 }
 
 func listGitFiles(ctx context.Context, root string) ([]string, bool) {
@@ -1128,14 +1146,17 @@ var gitDeadline = 5 * time.Second
 // a repository, or a machine without git. It gives up at gitDeadline or
 // walkMaxFiles entries, so a tree that is no project (a home directory)
 // cannot hang a run. A cut-short walk returns nothing: a partial list would
-// make a gate's argv depend on machine load.
-func walkProject(ctx context.Context, root string) []string {
+// make a gate's argv depend on machine load; the bool reports the cut.
+func walkProject(ctx context.Context, root string) (files []string, cut bool) {
 	ctx, cancel := context.WithTimeout(ctx, gitDeadline)
 	defer cancel()
 	var found []string
-	cut := false
+	limit := walkMaxFiles
+	if n, ok := ctx.Value(walkLimitKey{}).(int); ok {
+		limit = n
+	}
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil || len(found) > walkMaxFiles {
+		if ctx.Err() != nil || len(found) > limit {
 			cut = true
 			return fs.SkipAll
 		}
@@ -1156,14 +1177,17 @@ func walkProject(ctx context.Context, root string) []string {
 		return nil
 	})
 	if cut {
-		return nil
+		return nil, true
 	}
 	slices.Sort(found)
-	return found
+	return found, false
 }
 
-// walkMaxFiles caps the entries a fallback walk collects.
+// walkMaxFiles caps the entries a fallback walk collects; a context value of
+// walkLimitKey lowers it for one run.
 const walkMaxFiles = 200_000
+
+type walkLimitKey struct{}
 
 // plural is the suffix for a count, so a gate reading "1 scripts" does not
 // have to be explained away.

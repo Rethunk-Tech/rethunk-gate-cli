@@ -78,7 +78,7 @@ func hashFilesGuardFalse(ctx context.Context, root, cond string) bool {
 // what git tracks plus what it would track; where git cannot answer, a walk
 // that skips vendored and generated trees stands in.
 func matchesAnyFile(ctx context.Context, root string, globs []string) bool {
-	files, _ := projectFiles(ctx, root)
+	files := projectFiles(ctx, root)
 	return slices.ContainsFunc(files, func(rel string) bool {
 		return slices.ContainsFunc(globs, func(g string) bool {
 			return globMatch(strings.Split(strings.TrimPrefix(g, "./"), "/"), strings.Split(rel, "/"))
