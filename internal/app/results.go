@@ -1,11 +1,18 @@
 package app
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
 
 // result is one gate's outcome, written as a single JSON line the moment that
@@ -209,6 +216,45 @@ func actionsError(res gateResult, github, machine bool) string {
 	}
 	return fmt.Sprintf("::error title=%s::%s %d log: %s\n",
 		actionsProperty("gate "+name), rec.Status, code, actionsData(rec.Log))
+}
+
+// stepSummary is the markdown GitHub Actions shows on the run page: one row
+// per gate, then the slowest gates. It holds only metadata toResult already
+// has, never the child's output.
+func stepSummary(results []gateResult) string {
+	var b strings.Builder
+	b.WriteString("| gate | status | time | cache |\n| --- | --- | --- | --- |\n")
+	cell := strings.NewReplacer("|", `\|`, "\n", " ").Replace
+	for _, res := range results {
+		rec := toResult(res)
+		name := cmp.Or(rec.Name, rec.Display)
+		elapsed := "-"
+		if rec.Ms != nil {
+			elapsed = (time.Duration(*rec.Ms) * time.Millisecond).String()
+		}
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", cell(name), rec.Status, elapsed, cell(rec.Cache))
+	}
+	if _, ran, slowest := profile(results); ran > 0 {
+		fmt.Fprintf(&b, "\nSlowest: %s\n", slowest)
+	}
+	return b.String()
+}
+
+// writeStepSummary appends stepSummary to the file GITHUB_STEP_SUMMARY names.
+// A write that fails is said on stderr and is never a verdict.
+func writeStepSummary(e env.Env, results []gateResult, stderr io.Writer) {
+	path := e.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" || len(results) == 0 {
+		return
+	}
+	f, err := os.OpenFile(filepath.Clean(path), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = io.WriteString(f, "\n"+stepSummary(results))
+		err = errors.Join(err, f.Close())
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "gate: cannot write the step summary: %v\n", err)
+	}
 }
 
 // actionsData escapes a workflow command's message the way GitHub reads it.

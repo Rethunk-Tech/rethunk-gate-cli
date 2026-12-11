@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -58,6 +59,23 @@ func TestGitHubActionsErrorAnnotation(t *testing.T) {
 				qt.Commentf("stderr = %q", errBuf.String()))
 		})
 	}
+}
+
+// GITHUB_STEP_SUMMARY gets a table of every gate and the slowest line; the
+// verdict and stdout are untouched.
+func TestStepSummaryTableIsAppended(t *testing.T) {
+	t.Parallel()
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	setenv(t, "GITHUB_STEP_SUMMARY", summary)
+	root := project(t, "", "[gates.a]\nrun = \"true\"\n[gates.b]\nrun = \"exit 3\"\nallow-failure = true\n", false)
+
+	_, stderr, code := runGateTest(t, "-C", root)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	body := readLog(t, summary)
+	qt.Check(t, qt.StringContains(body, "| gate | status | time | cache |"))
+	qt.Check(t, qt.StringContains(body, "| a | ok | "))
+	qt.Check(t, qt.StringContains(body, "| b | fail | "))
+	qt.Check(t, qt.StringContains(body, "\nSlowest: "))
 }
 
 // A name is data inside a workflow command: a comma, a colon pair or a newline

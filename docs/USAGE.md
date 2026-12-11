@@ -228,6 +228,11 @@ fail-fast cancelled prints none); the next field is the exit status, or
 `124` for a timeout. Off outside GitHub Actions and under `--json` /
 `--ndjson`.
 
+When `GITHUB_STEP_SUMMARY` names a file (any shape of run, `--ndjson`
+included), gate appends a markdown table of every gate (name, status, time,
+cache label) and a `Slowest:` line, built from the same metadata. A write
+that fails is noted on stderr and never changes the exit status.
+
 ### Load wait
 
 Before the first gate, while the 1-minute loadavg exceeds 3 x the CPU count,
