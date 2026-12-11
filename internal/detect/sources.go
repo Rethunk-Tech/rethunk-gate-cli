@@ -1125,14 +1125,18 @@ func repoPath(name string) bool {
 var gitDeadline = 5 * time.Second
 
 // walkProject is the fallback where git cannot answer: a directory that is not
-// a repository, or a machine without git. It stops at gitDeadline with what
-// it has, so a tree that is no project (a home directory) cannot hang a run.
+// a repository, or a machine without git. It gives up at gitDeadline or
+// walkMaxFiles entries, so a tree that is no project (a home directory)
+// cannot hang a run. A cut-short walk returns nothing: a partial list would
+// make a gate's argv depend on machine load.
 func walkProject(ctx context.Context, root string) []string {
 	ctx, cancel := context.WithTimeout(ctx, gitDeadline)
 	defer cancel()
 	var found []string
+	cut := false
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || len(found) > walkMaxFiles {
+			cut = true
 			return fs.SkipAll
 		}
 		if err != nil {
@@ -1151,9 +1155,15 @@ func walkProject(ctx context.Context, root string) []string {
 		}
 		return nil
 	})
+	if cut {
+		return nil
+	}
 	slices.Sort(found)
 	return found
 }
+
+// walkMaxFiles caps the entries a fallback walk collects.
+const walkMaxFiles = 200_000
 
 // plural is the suffix for a count, so a gate reading "1 scripts" does not
 // have to be explained away.
