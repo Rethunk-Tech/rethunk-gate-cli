@@ -23,13 +23,14 @@ import (
 // for unknown) is skipped: it cannot be a descendant.
 func killOrphans(entry string, since uint64) {
 	want := []byte(entry)
-	dirs, _ := filepath.Glob("/proc/[0-9]*")
+	self := os.Getpid()
+	var buf []byte
 	var pending []string
-	for _, dir := range dirs {
-		if pid, err := strconv.Atoi(filepath.Base(dir)); err != nil || pid == os.Getpid() {
+	for _, dir := range procDirs() {
+		if pid, err := strconv.Atoi(filepath.Base(dir)); err != nil || pid == self {
 			continue
 		}
-		if judge(dir, want, since) {
+		if judge(dir, want, since, &buf) {
 			pending = append(pending, dir)
 		}
 	}
@@ -40,7 +41,7 @@ func killOrphans(entry string, since uint64) {
 		time.Sleep(5 * time.Millisecond)
 		still := pending[:0]
 		for _, dir := range pending {
-			if judge(dir, want, since) {
+			if judge(dir, want, since, &buf) {
 				still = append(still, dir)
 			}
 		}
@@ -82,8 +83,8 @@ func statStart(dir string) uint64 {
 // from a live process. One that started before since is neither: stat is read
 // only once the environment has made the process a candidate, since nearly
 // every process on the host is ruled out by its environment alone.
-func judge(dir string, want []byte, since uint64) bool {
-	env, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "environ")))
+func judge(dir string, want []byte, since uint64, buf *[]byte) bool {
+	env, err := readEnviron(dir, buf)
 	if err != nil {
 		return false
 	}
@@ -91,6 +92,9 @@ func judge(dir string, want []byte, since uint64) bool {
 		// Kernel threads and zombies have no readable exe link.
 		_, err := os.Readlink(filepath.Join(dir, "exe"))
 		return err == nil && !startedBefore(dir, since)
+	}
+	if !bytes.Contains(env, want) {
+		return false
 	}
 	pid, _ := strconv.Atoi(filepath.Base(dir))
 	for kv := range bytes.SplitSeq(env, []byte{0}) {
@@ -102,6 +106,55 @@ func judge(dir string, want []byte, since uint64) bool {
 		}
 	}
 	return false
+}
+
+// procDirs lists /proc/<pid> for every numeric entry.
+func procDirs() []string {
+	f, err := os.Open("/proc")
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	names, _ := f.Readdirnames(-1)
+	dirs := make([]string, 0, len(names))
+	for _, n := range names {
+		if n != "" && n[0] >= '0' && n[0] <= '9' {
+			dirs = append(dirs, "/proc/"+n)
+		}
+	}
+	return dirs
+}
+
+// readEnviron reads dir/environ into *buf, which is reused across processes so
+// a sweep of every process on the host allocates once. The result is valid
+// until the next call with the same buf.
+func readEnviron(dir string, buf *[]byte) ([]byte, error) {
+	fd, err := syscall.Open(filepath.Clean(filepath.Join(dir, "environ")), syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = syscall.Close(fd) }()
+	if cap(*buf) == 0 {
+		*buf = make([]byte, 0, 16<<10)
+	}
+	b := (*buf)[:0]
+	for {
+		if len(b) == cap(b) {
+			b = append(b, 0)[:len(b)]
+		}
+		n, err := syscall.Read(fd, b[len(b):cap(b)])
+		if err != nil {
+			if err == syscall.EINTR {
+				continue
+			}
+			return nil, err
+		}
+		if n == 0 {
+			*buf = b
+			return b, nil
+		}
+		b = b[:len(b)+n]
+	}
 }
 
 // startedBefore reports whether the process at dir is known to have started
@@ -133,8 +186,7 @@ func inOurPIDNamespace(dir string) bool {
 
 // killDeadRunOrphans sweeps every process on the host.
 func killDeadRunOrphans() {
-	dirs, _ := filepath.Glob("/proc/[0-9]*")
-	killDeadRunOrphansIn(dirs)
+	killDeadRunOrphansIn(procDirs())
 }
 
 // killDeadRunOrphansIn SIGKILLs each process among the /proc dirs whose
@@ -149,13 +201,15 @@ func killDeadRunOrphansIn(dirs []string) {
 	prefix := []byte(activeRunVar + "=")
 	nsPrefix := []byte(activeRunNSVar + "=")
 	ours := pidNamespace()
+	self := os.Getpid()
+	var buf []byte
 	for _, dir := range dirs {
 		pid, err := strconv.Atoi(filepath.Base(dir))
-		if err != nil || pid == os.Getpid() {
+		if err != nil || pid == self {
 			continue
 		}
-		env, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "environ")))
-		if err != nil {
+		env, err := readEnviron(dir, &buf)
+		if err != nil || !bytes.Contains(env, prefix) {
 			continue
 		}
 		var entry, ownerNS []byte
