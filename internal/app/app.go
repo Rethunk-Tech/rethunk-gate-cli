@@ -720,7 +720,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 		return code
 	}
 
-	if code := frozenInstall(ctx, project, st.timeout, stderr); code != Success {
+	if code := st.install(ctx, project, stderr); code != Success {
 		return code
 	}
 	st.setBudget(project, configured, roles)
@@ -773,6 +773,9 @@ func (st *runState) lockAndSkip(ctx context.Context, dir string, project detect.
 	}
 	if !ok {
 		return nil, Interrupted, true
+	}
+	if bare {
+		st.opts.seen = &treeRead{}
 	}
 	if (bare && !st.opts.failed && skipUnchanged(ctx, project.Root, st.opts, stdout)) ||
 		(len(roles) > 0 && st.skipNamed(ctx, dir, project.Root, roles, stdout)) {
@@ -1571,6 +1574,19 @@ func configOnlyGates(cfg config.Config, detected []gateSpec, roles []string, roo
 // later pass paying for the same sync. gate never sets it for its own children.
 const noInstallEnv = "GATE_NO_INSTALL"
 
+// install is frozenInstall for this run. An install may write to the tree, so
+// one that ran drops what the skip check read of it.
+func (st *runState) install(ctx context.Context, project detect.Project, stderr io.Writer) Code {
+	if len(project.Installs) > 0 && !installsOff(ctx) {
+		st.opts.seen = nil
+	}
+	return frozenInstall(ctx, project, st.timeout, stderr)
+}
+
+func installsOff(ctx context.Context) bool {
+	return envOn(env.From(ctx).Getenv, noInstallEnv)
+}
+
 // frozenInstall runs the project's installs once each, before any gate,
 // and fails the run when one fails: a lockfile out of step with its
 // manifest is a failure CI reports too, and gates run over a stale
@@ -1588,7 +1604,7 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 	if len(project.Installs) == 0 {
 		return Success
 	}
-	if envOn(env.From(ctx).Getenv, noInstallEnv) {
+	if installsOff(ctx) {
 		fmt.Fprintf(stderr, "gate: installs skipped (%s)\n", noInstallEnv)
 		return Success
 	}

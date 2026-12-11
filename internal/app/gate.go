@@ -205,6 +205,9 @@ type options struct {
 	// reuse is the stored pass a bare run would answer from, set only for a
 	// listing so it can say so; see findReuse.
 	reuse *passReuse
+	// seen is what a bare run's skip check read of the tree, while nothing
+	// that could change it has run since; nil otherwise.
+	seen *treeRead
 
 	// outcome collects what this invocation did for --result.
 	outcome *runOutcome
@@ -636,9 +639,8 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	loads := newLoadWaiter(opts, stderr)
 	loads.wait(ctx)
 	if opts.root != "" {
-		at := opts
-		before.Go(func() { start.tree = readTreeWithID(ctx, at.root) })
-		before.Go(func() { start.fingerprint, start.portable = gateFingerprints(ctx, at) })
+		at, waited := opts, loads.slept()
+		before.Go(func() { start.tree, start.fingerprint, start.portable = readStart(ctx, at, waited) })
 	}
 	before.Wait()
 	_, _ = stderr.Write(sweepLine.Bytes())
@@ -733,6 +735,23 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 		}
 	}
 	return code
+}
+
+// readStart is the tree and fingerprints a run starts on. What the skip check
+// read moments ago stands unless the run waited for load since.
+func readStart(ctx context.Context, opts options, waited bool) (tree stored.State, exact, portable string) {
+	if seen := opts.seen; seen != nil && seen.read && !waited {
+		tree = seen.state
+		if tree.OK {
+			tree.Tree = stored.TreeID(ctx, opts.root, tree.Dirty)
+		}
+		return tree, seen.exact, seen.portable
+	}
+	var tw sync.WaitGroup
+	tw.Go(func() { tree = readTreeWithID(ctx, opts.root) })
+	exact, portable = gateFingerprints(ctx, opts)
+	tw.Wait()
+	return tree, exact, portable
 }
 
 // readTreeWithID is the tree state with its git tree id, which the record

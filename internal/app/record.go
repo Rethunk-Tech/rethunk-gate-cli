@@ -483,6 +483,14 @@ type passReuse struct {
 	exact, status string
 }
 
+// treeRead is the tree and fingerprints the skip check read, kept so the run
+// that follows a refused skip does not read them again.
+type treeRead struct {
+	state           stored.State
+	exact, portable string
+	read            bool
+}
+
 // findReuse decides whether a bare run here would answer from a stored pass: this
 // root's own, else a clean pass of the same HEAD from another worktree of the
 // repository. persist lets a carried own record be written back; a listing
@@ -505,6 +513,9 @@ func findReuse(ctx context.Context, root string, opts options, persist bool) (pa
 	read := sync.OnceFunc(func() {
 		state = opts.readTree(ctx, root)
 		exact, portable = gateFingerprints(ctx, opts)
+		if opts.seen != nil {
+			*opts.seen = treeRead{state: state, exact: exact, portable: portable, read: true}
+		}
 	})
 	why := "missing"
 	rec, err := loadRecord(opts.environ(), root)

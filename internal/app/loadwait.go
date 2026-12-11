@@ -114,6 +114,11 @@ func (w *loadWaiter) waitedFor() time.Duration {
 	return w.waited
 }
 
+// slept is whether the run's wait held it back at all.
+func (w *loadWaiter) slept() bool {
+	return w != nil && w.waited >= w.poll
+}
+
 func waitedNote(d time.Duration) string {
 	if d < time.Second {
 		return ""

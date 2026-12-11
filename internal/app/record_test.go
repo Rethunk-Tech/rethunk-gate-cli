@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -1217,6 +1218,32 @@ func TestFailingPartialRunReplacesAFreshFullPass(t *testing.T) {
 	qt.Assert(t, qt.Equals(code, Code(1)))
 	_, _, code = runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Not(qt.Equals(code, Success)))
+}
+
+// A bare run whose skip check refused the stored pass for a changed tree
+// starts from what that check read, and its record still names the tree.
+func TestRunAfterARefusedSkipReadsTheTreeOnce(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "build:\n\ttrue\n")
+	committedRepo(t, root)
+	runPassed(t, root)
+	testutil.Write(t, root, "new.txt", "x")
+
+	git, err := exec.LookPath("git")
+	qt.Assert(t, qt.IsNil(err))
+	bin, calls := t.TempDir(), filepath.Join(t.TempDir(), "git-calls")
+	testutil.WriteScript(t, bin, "git", fmt.Sprintf("#!/bin/sh\necho \"$*\" >> %q\nexec %q \"$@\"\n", calls, git))
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
+	stdout := runPassed(t, root)
+	qt.Assert(t, qt.Not(qt.StringContains(stdout, "unchanged since")))
+	data, err := os.ReadFile(filepath.Clean(calls))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(strings.Count(string(data), "diff-index --cached"), 1), qt.Commentf("git calls:\n%s", data))
+
+	_, stderr, code := runGateTest(t, "-C", root, "record")
+	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 }
 
 func TestRecordIsStaleWhenAGateEditsTheTree(t *testing.T) {
