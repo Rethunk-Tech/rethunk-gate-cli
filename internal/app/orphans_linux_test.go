@@ -90,9 +90,8 @@ func TestKillOrphansSkipsProcessesOlderThanTheCommand(t *testing.T) {
 // by the next sweep; one whose gate is alive is left alone.
 func TestKillDeadRunOrphansKillsOnlyDeadOwners(t *testing.T) {
 	t.Parallel()
-	dead := exec.CommandContext(testCtx(t), "true")
-	qt.Assert(t, qt.IsNil(dead.Run()))
-	orphan, orphanDone := startSleeper(t, activeRunVar+"="+strconv.Itoa(dead.ProcessState.Pid())+" /tmp/x.log")
+	dead := deadPID(t)
+	orphan, orphanDone := startSleeper(t, activeRunVar+"="+strconv.Itoa(dead)+" /tmp/x.log")
 	live, liveDone := startSleeper(t, activeRunVar+"="+strconv.Itoa(os.Getpid())+" /tmp/x.log")
 
 	killDeadRunOrphansIn([]string{procDir(orphan), procDir(live)})
@@ -129,9 +128,8 @@ func procDir(pid int) string { return filepath.Join("/proc", strconv.Itoa(pid)) 
 // this sweeper can see, however free that pid is here.
 func TestKillDeadRunOrphansSkipsAnOwnerFromAnotherPIDNamespace(t *testing.T) {
 	t.Parallel()
-	dead := exec.CommandContext(testCtx(t), "true")
-	qt.Assert(t, qt.IsNil(dead.Run()))
-	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
+	dead := deadPID(t)
+	entry := activeRunVar + "=" + strconv.Itoa(dead) + " /tmp/x.log"
 	foreign, foreignDone := startSleeper(t, entry, activeRunNSVar+"=pid:[1]")
 	ours, oursDone := startSleeper(t, entry, activeRunNSVar+"="+pidNamespace())
 
@@ -153,9 +151,8 @@ func TestKillDeadRunOrphansSkipsAnOwnerFromAnotherPIDNamespace(t *testing.T) {
 func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 	t.Parallel()
 	unshare := needUserPIDNS(t)
-	dead := exec.CommandContext(testCtx(t), "true")
-	qt.Assert(t, qt.IsNil(dead.Run()))
-	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
+	dead := deadPID(t)
+	entry := activeRunVar + "=" + strconv.Itoa(dead) + " /tmp/x.log"
 	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, "sleep", "300")...) //nolint:gosec // fixed argv
 	// Only the process in the new namespace carries a run entry: unshare
 	// itself is in this namespace and would be swept as an orphan. A
@@ -198,9 +195,8 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 func TestKillDeadRunOrphansKillsANamespacedChildOfADeadOwner(t *testing.T) {
 	t.Parallel()
 	unshare := needUserPIDNS(t)
-	dead := exec.CommandContext(testCtx(t), "true")
-	qt.Assert(t, qt.IsNil(dead.Run()))
-	entry := activeRunVar + "=" + strconv.Itoa(dead.ProcessState.Pid()) + " /tmp/x.log"
+	dead := deadPID(t)
+	entry := activeRunVar + "=" + strconv.Itoa(dead) + " /tmp/x.log"
 	ns := activeRunNSVar + "=" + pidNamespace()
 	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, ns, "sleep", "300")...) //nolint:gosec // fixed argv
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
