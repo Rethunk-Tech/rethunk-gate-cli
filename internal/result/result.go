@@ -102,8 +102,8 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 			add = append(add, "-c", name+"=")
 		}
 	}
-	// Writes land in a throwaway object directory that reads fall through
-	// from to the real one, so no untracked file enters the repository's
+	// The tree objects land in a throwaway object directory that reads fall
+	// through from to the real one, so nothing enters the repository's
 	// database.
 	scratch := filepath.Join(dir, "objects")
 	if os.Mkdir(scratch, 0o700) != nil {
@@ -114,10 +114,32 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 		"GIT_OBJECT_DIRECTORY=" + scratch,
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + objects,
 	}
-	if _, ok := git(withIndex, append(add, "add", "-A", "--", ":/")...); !ok {
+	// ls-files lists only what sits under its directory, and the id covers
+	// the whole work tree.
+	top, ok := git(nil, "rev-parse", "--show-toplevel")
+	if !ok {
 		return ""
 	}
-	id, _ := git(withIndex, "write-tree")
+	root = top
+	list := e.Command(ctx, "git", slices.Concat([]string{"-C", root, "-c", "core.fsmonitor="}, add,
+		[]string{"ls-files", "-z", "--modified", "--deleted", "--others", "--exclude-standard"})...)
+	list.Env = append(e.Git(""), withIndex...)
+	paths, err := list.Output()
+	if err != nil {
+		return ""
+	}
+	// --info-only records each file's id, mode and kind as `git add` would,
+	// without compressing its bytes into an object nobody reads.
+	update := e.Command(ctx, "git", slices.Concat([]string{"-C", root, "-c", "core.fsmonitor="}, add,
+		[]string{"update-index", "--add", "--remove", "--info-only", "-z", "--stdin"})...)
+	update.Env = append(e.Git(""), withIndex...)
+	// An untracked repository is listed with a trailing slash, which
+	// update-index does not take.
+	update.Stdin = bytes.NewReader(bytes.ReplaceAll(paths, []byte("/\x00"), []byte("\x00")))
+	if update.Run() != nil {
+		return ""
+	}
+	id, _ := git(withIndex, "write-tree", "--missing-ok")
 	return id
 }
 

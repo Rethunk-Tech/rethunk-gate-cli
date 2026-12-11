@@ -232,6 +232,34 @@ func TestTreeIDDirtyWritesNoObjects(t *testing.T) {
 	qt.Check(t, qt.Equals(TreeID(t.Context(), repo, true), dirty))
 }
 
+// A dirty tree's id is the tree a commit of the same content gets: an edit, a
+// deletion, an executable, a symlink and an untracked file below the top.
+func TestTreeIDDirtyEqualsTheCommittedTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no executable bit or symlinks")
+	}
+	t.Parallel()
+	repo, git := committedFixture(t, map[string]string{"edit": "a\n", "gone": "a\n", "sub/keep": "a\n"})
+	testutil.Write(t, repo, "edit", "b\n")
+	qt.Assert(t, qt.IsNil(os.Remove(filepath.Join(repo, "gone"))))
+	testutil.Write(t, repo, "sub/new", "n\n")
+	testutil.WriteExecutable(t, repo, "run.sh")
+	qt.Assert(t, qt.IsNil(os.Symlink("edit", filepath.Join(repo, "link"))))
+	// An untracked repository is added as a gitlink to its HEAD.
+	testutil.Write(t, repo, "nested/f", "x\n")
+	testutil.CommitAll(t, filepath.Join(repo, "nested"))
+	before := git("count-objects", "-v")
+
+	// From below the top, as a project in a subdirectory asks.
+	dirty := TreeID(t.Context(), filepath.Join(repo, "sub"), true)
+	qt.Assert(t, qt.Not(qt.Equals(dirty, "")))
+	qt.Check(t, qt.Equals(git("count-objects", "-v"), before))
+
+	git("add", "-A")
+	git("commit", "--quiet", "-m", "second")
+	qt.Check(t, qt.Equals(dirty, git("rev-parse", "HEAD^{tree}")))
+}
+
 func TestReadTreeHashesTheExecutableBitOfAnUntrackedFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no executable bit")
