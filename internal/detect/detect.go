@@ -151,6 +151,9 @@ var gateOrder = []string{"build", "tools", "format", "typecheck", "lint", "deptr
 // from a command.
 func IsRole(name string) bool { return slices.Contains(gateOrder, name) }
 
+// Roles lists every gate role, in the order gates run.
+func Roles() []string { return slices.Clone(gateOrder) }
+
 // Detect inspects dir and everything above it, and reports the gates it can
 // run. It never executes a program the project chose. The one spawn is git
 // ls-files for the shell gate: a fixed argv, with core.fsmonitor emptied so a

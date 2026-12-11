@@ -46,7 +46,9 @@ const (
 	e2eBudget     = 2 * time.Minute
 )
 
-const gateHelp = `usage: gate [-C <path>] [flags] [<command> [args...]]
+var gateHelp = strings.Replace(gateHelpText, "{roles}", strings.Join(detect.Roles(), ", "), 1)
+
+const gateHelpText = `usage: gate [-C <path>] [flags] [<command> [args...]]
        gate [-C <path>] [flags] run <name>...
        gate [-C <path>] [flags] quick [--all]
        gate [-C <path>] [--json] doctor
@@ -64,8 +66,7 @@ runs one by name.
 
 Commands:
   <command>     run that command as a gate
-  run NAME...   run the named gates: build, format, typecheck, lint, knip,
-                workflows, markdown, shell, canon, test, fuzz, vuln, and any others .gate.toml declares
+  run NAME...   run the named gates: {roles}, and any others .gate.toml declares
   quick         format, lint and typecheck, files changed vs HEAD
                 (--all for the whole project; skips test, build, knip, vuln, e2e)
   doctor        report what is cheap to fix here (read-only)
