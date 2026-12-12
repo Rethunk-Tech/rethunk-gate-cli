@@ -902,7 +902,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 		return code
 	}
 
-	if code := st.install(ctx, project, stderr); code != Success {
+	if code := st.install(ctx, project, configured.InstallPre, stderr); code != Success {
 		return code
 	}
 	st.setBudget(project, configured, roles)
@@ -1862,7 +1862,10 @@ const noInstallEnv = "GATE_NO_INSTALL"
 
 // install is frozenInstall for this run. An install may write to the tree, so
 // one that ran drops what the skip check read of it.
-func (st *runState) install(ctx context.Context, project detect.Project, stderr io.Writer) Code {
+func (st *runState) install(ctx context.Context, project detect.Project, pre string, stderr io.Writer) Code {
+	if pre != "" {
+		project.Installs = append([]detect.Install{{Dir: project.Root, Argv: []string{"sh", "-c", pre}}}, project.Installs...)
+	}
 	if len(project.Installs) > 0 && !installsOff(ctx) {
 		st.opts.seen = nil
 	}

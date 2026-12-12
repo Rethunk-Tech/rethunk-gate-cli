@@ -189,6 +189,10 @@ type Config struct {
 	// typecheck.
 	Quick    []string
 	HasQuick bool
+
+	// InstallPre is a shell command run in the project root before the
+	// frozen install, for a checkout that needs setup the install reads.
+	InstallPre string
 }
 
 // DefaultTrustedOrgs are the origins a repo without a .gate.toml is trusted from.
@@ -227,6 +231,9 @@ type File struct {
 	Quick struct {
 		Gates []string `toml:"gates"`
 	} `toml:"quick"`
+	Install struct {
+		Pre *string `toml:"pre"`
+	} `toml:"install"`
 	Gates map[string]FileGate `toml:"gates"`
 }
 
@@ -474,6 +481,12 @@ func (c *Config) mergeGoTestCache(f File) {
 	}
 }
 
+func (c *Config) mergeInstall(f File) {
+	if f.Install.Pre != nil {
+		c.InstallPre = *f.Install.Pre
+	}
+}
+
 func (c *Config) mergeSettings(f File) (unusable []string) {
 	// Same parse as a gate's timeout, and the same refusal for a value that
 	// is not a duration.
@@ -527,6 +540,8 @@ func (c *Config) mergeSettings(f File) (unusable []string) {
 			c.Memory, c.HasMemory = s, true
 		}
 	}
+
+	c.mergeInstall(f)
 
 	if f.Quick.Gates != nil {
 		c.Quick, c.HasQuick = slices.Clone(f.Quick.Gates), true

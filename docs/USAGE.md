@@ -591,7 +591,7 @@ MDBOOK_VERSION = "0.4"
 ```
 
 Gate keys: `run`, `serial`, `needs`, `timeout`, `dir`, `env`, `allow-failure`, `e2e`, `ci`, `isolate`, `requires`.
-Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `go-test-cache` (bool, default false; true leaves `GOFLAGS` alone so Go's test cache stays on, see [`--force-cache`](#cache-awareness)), `trusted-orgs` ([`--trust`](#--trust)), `max-load`, `max-load-wait` ([Load wait](#load-wait)), `[detect] exclude`, `[lock] scope` ([`Concurrent runs`](#concurrent-runs)), `[limits] memory` ([Memory cap](#memory-cap)), `[quick] gates` ([`gate quick`](#gate-quick)).
+Outside: `budget`, `fuzz-budget`, `jobs`, `fail-fast`, `go-test-cache` (bool, default false; true leaves `GOFLAGS` alone so Go's test cache stays on, see [`--force-cache`](#cache-awareness)), `trusted-orgs` ([`--trust`](#--trust)), `max-load`, `max-load-wait` ([Load wait](#load-wait)), `[detect] exclude`, `[lock] scope` ([`Concurrent runs`](#concurrent-runs)), `[limits] memory` ([Memory cap](#memory-cap)), `[quick] gates` ([`gate quick`](#gate-quick)), `[install] pre` (a shell command run in the project root before the frozen install, as an install step: a failure is `FAIL install: sh -c ...`; skipped with the install by `GATE_NO_INSTALL`; a checkout that needs setup its install reads, such as sibling `link:` dependencies).
 
 `run` is a shell string (`sh` / `cmd`). It runs under `sh -c` without `-e`, so in a multi-line `run` only the last command's status counts: guard earlier lines with `|| exit 1`, or start the string with `set -e`.
 `timeout` is the same grammar as `--timeout` (`5m`, `90s`, `1m30s`, `0`).
