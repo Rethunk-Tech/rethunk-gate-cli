@@ -1587,6 +1587,7 @@ func gateNestedPackage(ctx context.Context, proj *Project, rel string) {
 	if err != nil {
 		return
 	}
+	sub.Gates = dropRootOwnedRoles(proj.Root, dir, sub.Gates)
 	var parts []Gate
 	for _, g := range sub.Gates {
 		// The root's audit covers the workspace; a package's own is not CI's run.

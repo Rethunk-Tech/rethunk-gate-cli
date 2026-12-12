@@ -298,6 +298,32 @@ func TestDetectedGoTestRunsUnderTheRaceDetector(t *testing.T) {
 	qt.Check(t, qt.Equals(gateNamed(t, detect(t, root), "test").Display(), "go test -race ./..."))
 }
 
+// A workspace member that also has a script-less package.json is still the
+// root's crate: gating it again races cargo on the shared target/.
+func TestCargoWorkspaceMemberWithLockfileIsNotANestedProject(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n")
+	testutil.Write(t, root, "crates/console/Cargo.toml", "[package]\nname = \"console\"\n")
+	testutil.Write(t, root, "crates/console/package.json", `{}`)
+	testutil.Write(t, root, "crates/console/package-lock.json", `{}`)
+	qt.Check(t, qt.IsFalse(hasGate(detect(t, root), "crates/console")))
+}
+
+// A member crate that is also a real JS package keeps only the package's
+// own roles, not the workspace cargo commands.
+func TestCargoWorkspaceMemberWithNpmTestRunsOnlyThePackageScript(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n")
+	testutil.Write(t, root, "crates/console/Cargo.toml", "[package]\nname = \"console\"\n")
+	testutil.Write(t, root, "crates/console/package.json", `{"scripts":{"test":"node test.js"}}`)
+	testutil.Write(t, root, "crates/console/package-lock.json", `{}`)
+	nested := gateNamed(t, detect(t, root), "crates/console")
+	qt.Check(t, qt.StringContains(nested.Display(), "test"))
+	qt.Check(t, qt.IsFalse(strings.Contains(nested.Display(), "cargo")))
+}
+
 func TestCargoWorkspaceExcludedCrateIsGatedAsNested(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

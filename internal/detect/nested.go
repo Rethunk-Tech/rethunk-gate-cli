@@ -133,11 +133,12 @@ func nestedAllowed(rel string) bool {
 
 // nestedProject reports whether dir is a project of its own that the root's
 // gates do not already cover. A nested Python project or crate under a root
-// that is one too is taken for a workspace member.
+// that is one too is taken for a workspace member, except a package.json with
+// a lockfile, which is nested only for what the package itself declares.
 func nestedProject(root, dir string) bool {
 	switch {
 	case Exists(filepath.Join(dir, "package.json")) && frozenInstall(dir) != nil:
-		return true
+		return !rootWorkspaceMember(root, dir) || packageDeclaresJS(dir)
 	case Exists(filepath.Join(dir, "go.mod")):
 		return true
 	case Exists(filepath.Join(dir, "pyproject.toml")):
@@ -147,6 +148,62 @@ func nestedProject(root, dir string) bool {
 		return !Exists(filepath.Join(root, "Cargo.toml")) || (err == nil && slices.Contains(cargoExcludes(root), filepath.ToSlash(rel)))
 	}
 	return false
+}
+
+// rootWorkspaceMember reports whether dir is a crate or Python project the
+// root already gates as a workspace member (not excluded).
+func rootWorkspaceMember(root, dir string) bool {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return false
+	}
+	slash := filepath.ToSlash(rel)
+	if Exists(filepath.Join(dir, "Cargo.toml")) && Exists(filepath.Join(root, "Cargo.toml")) &&
+		!slices.Contains(cargoExcludes(root), slash) {
+		return true
+	}
+	return Exists(filepath.Join(dir, "pyproject.toml")) && Exists(filepath.Join(root, "pyproject.toml"))
+}
+
+// packageDeclaresJS reports whether dir's package.json names a role script or
+// a JS tool detection would run (typescript, biome, knip).
+func packageDeclaresJS(dir string) bool {
+	pkg, ok := readPackageFile(filepath.Join(dir, "package.json"))
+	if !ok {
+		return false
+	}
+	for _, role := range []string{"build", "lint", "test", "typecheck"} {
+		if pkg.Scripts[role] != "" {
+			return true
+		}
+	}
+	for _, dep := range []string{"typescript", "@biomejs/biome", "knip"} {
+		if _, in := pkg.Dependencies[dep]; in {
+			return true
+		}
+		if _, in := pkg.DevDeps[dep]; in {
+			return true
+		}
+	}
+	return false
+}
+
+// dropRootOwnedRoles removes convention gates for a toolchain the root
+// workspace already runs, so a nested JS package does not duplicate cargo or
+// pytest on a shared target/ or venv.
+func dropRootOwnedRoles(root, dir string, gates []Gate) []Gate {
+	if !rootWorkspaceMember(root, dir) {
+		return gates
+	}
+	var out []Gate
+	for _, g := range gates {
+		chain, ok := conventionToolchain(g.Source)
+		if ok && (chain == "rust" || chain == "python") {
+			continue
+		}
+		out = append(out, g)
+	}
+	return out
 }
 
 // conventionToolchain is the toolchain a convention gate's source names

@@ -41,6 +41,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A Cargo (or Python) workspace member that also has a lockfiled `package.json` is not gated as a nested crate: only scripts or JS tools the package itself declares become a nested gate, so `cargo` is not raced on the shared `target/`.
 - The fuzz gate names nested packages as `./a/b` on every OS, and on Windows feeds its script to `sh` on stdin so an apostrophe in a package directory is not eaten as a quote.
 - SKIP, cancelled, TIMEOUT and FAIL lines keep the command when it is longer than 60 characters, instead of collapsing to the gate name alone.
 - Two gates running the same command are no longer merged when their `requires`, `needs` or a shared `env` value differ, so a bare run no longer passes without running a declared gate.
