@@ -95,7 +95,8 @@ Flags:
   --e2e         also run the e2e gates a default run skips
   --fuzz        also run the fuzz gate a local run skips (GATE_FUZZ=1; a pre-push hook
                 and CI always run it)
-  --force       run even when a fresh result record would skip
+  --force       run even when a fresh result record would skip; each gate
+                gets GATE_FORCE=1 so one with its own skip runs too
   --list        print the gates that would run, and run nothing
                 (e2e gates are shown, marked skipped unless --e2e; a gate
                 repeating another's work is merged, dropped or split, noted)
@@ -1002,6 +1003,15 @@ func (st *runState) prepareGates(ctx context.Context, project *detect.Project, r
 	if opts.forceCache {
 		for i := range opts.gates {
 			applyForceCache(opts.environ(), &opts.gates[i])
+		}
+	}
+	// A gate that skips itself on its own record (a browser stage keyed on what changed) reads this to run anyway.
+	if opts.force {
+		for i := range opts.gates {
+			if opts.gates[i].env == nil {
+				opts.gates[i].env = map[string]string{}
+			}
+			opts.gates[i].env["GATE_FORCE"] = "1"
 		}
 	}
 

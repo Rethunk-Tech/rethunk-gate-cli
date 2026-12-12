@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Added
 
+- `--force` gives each gate `GATE_FORCE=1`, so a gate that skips itself on its own record runs too.
 - Top-level `go-test-cache = true` in `.gate.toml` stops gate appending `-count=1` to `GOFLAGS`, so a repo keeps Go's test-result cache.
 - Gate key `requires = "<probe>"`: the probe runs before the gate, and when it exits non-zero the gate is skipped with the reason and the record is partial, where a guard inside `run` reported a pass for a command that never ran.
 - Gate key `ci = false`: the gate runs locally and by name, and a bare run in CI leaves it out and says `gate: N gate(s) skipped in CI (ci = false in .gate.toml)`, where a `[ -n "$CI" ] ||` guard reported a pass for a command that never ran.

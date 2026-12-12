@@ -3348,6 +3348,20 @@ func TestForceCacheRewritesAGoTestGateAndSetsTurboForce(t *testing.T) {
 	qt.Check(t, qt.StringContains(output, "TURBO_FORCE=1"), qt.Commentf("log = %q", output))
 }
 
+// A gate that skips itself on its own record reads GATE_FORCE to run anyway.
+func TestForceSetsGateForce(t *testing.T) {
+	t.Parallel()
+	bin := t.TempDir()
+	testutil.WriteScript(t, bin, "probe", "#!/bin/sh\necho \"GATE_FORCE=$GATE_FORCE\"\n")
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+getenv(t, "PATH"))
+	log := tempLog(t)
+
+	_, stderr, code := runGateTest(t, "--force", "--log", log, "probe")
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	output, _ := splitLog(t, log)
+	qt.Check(t, qt.StringContains(output, "GATE_FORCE=1"), qt.Commentf("log = %q", output))
+}
+
 // A .gate.toml `run` string is sh -c, so the argv rewrite that inserts make -B
 // never sees make. MAKEFLAGS=-B is what makes an up-to-date target rebuild,
 // and GOFLAGS=-count=1 is what a nested go test inherits through the same shell,
