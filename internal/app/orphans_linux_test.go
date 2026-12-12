@@ -152,7 +152,7 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 	t.Parallel()
 	unshare := needUserPIDNS(t)
 	dead := deadPID(t)
-	entry := activeRunVar + "=" + strconv.Itoa(dead) + " /tmp/x.log"
+	entry := activeRunVar + "=" + strconv.Itoa(dead) + " /tmp/" + t.Name() + ".log"
 	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, "sleep", "300")...) //nolint:gosec // fixed argv
 	// Only the process in the new namespace carries a run entry: unshare
 	// itself is in this namespace and would be swept as an orphan. A
@@ -196,7 +196,7 @@ func TestKillDeadRunOrphansKillsANamespacedChildOfADeadOwner(t *testing.T) {
 	t.Parallel()
 	unshare := needUserPIDNS(t)
 	dead := deadPID(t)
-	entry := activeRunVar + "=" + strconv.Itoa(dead) + " /tmp/x.log"
+	entry := activeRunVar + "=" + strconv.Itoa(dead) + " /tmp/" + t.Name() + ".log"
 	ns := activeRunNSVar + "=" + pidNamespace()
 	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, ns, "sleep", "300")...) //nolint:gosec // fixed argv
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
@@ -222,7 +222,9 @@ func TestKillDeadRunOrphansKillsANamespacedChildOfADeadOwner(t *testing.T) {
 }
 
 // foreignEntryDir is the /proc dir of a process outside this pid namespace
-// with entry in its environment, "" when there is none.
+// with entry in its environment, "" when there is none. Callers put t.Name()
+// in the entry: parallel tests share deadPID, so a bare shared entry would
+// match another test's process.
 func foreignEntryDir(entry string) string {
 	dirs, _ := filepath.Glob("/proc/[0-9]*")
 	for _, dir := range dirs {
