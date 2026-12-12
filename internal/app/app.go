@@ -1011,7 +1011,7 @@ func (st *runState) prepareGates(ctx context.Context, project *detect.Project, r
 			if opts.gates[i].env == nil {
 				opts.gates[i].env = map[string]string{}
 			}
-			opts.gates[i].env["GATE_FORCE"] = "1"
+			opts.gates[i].env[forceEnv] = "1"
 		}
 	}
 
@@ -1023,6 +1023,9 @@ func (st *runState) prepareGates(ctx context.Context, project *detect.Project, r
 		project.Warnings = detect.CIGaps(ctx, project.Root, texts)
 	}
 }
+
+// forceEnv tells a gate that skips itself on its own record to run anyway.
+const forceEnv = "GATE_FORCE"
 
 // announceAndCheckLog prints what the gates disagree about and refuses a
 // single --log for several gates. ok is false when the run is over.

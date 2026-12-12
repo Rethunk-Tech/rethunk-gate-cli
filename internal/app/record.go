@@ -940,10 +940,17 @@ func gateFingerprints(ctx context.Context, opts options) (exact, portable string
 		if g.fingerprintArgv != nil {
 			argv = g.fingerprintArgv
 		}
+		// Neither the fuzz split nor --force changes what a gate checks, so a forced pass answers an unforced query.
 		env := g.env
-		if _, ok := env[fuzzParallelEnv]; ok {
+		_, fuzz := env[fuzzParallelEnv]
+		_, forced := env[forceEnv]
+		if fuzz || forced {
 			env = maps.Clone(env)
 			delete(env, fuzzParallelEnv)
+			delete(env, forceEnv)
+			if len(env) == 0 {
+				env = nil // an emptied map encodes as {}, an unset one as null
+			}
 		}
 		// Marshalling a map sorts its keys, so the hash is stable.
 		_ = enc.Encode(struct {
