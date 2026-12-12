@@ -1479,6 +1479,30 @@ func isolatedHomeBase(e env.Env) string {
 	return cmp.Or(childTempDir(e), e.TempDir())
 }
 
+// homeCaches are the caller's cache folders a throwaway HOME links back to:
+// a project's scripts/actionlint keeps its checksummed download under
+// $HOME/.cache, and a sandbox without network cannot fetch it again.
+var homeCaches = []string{"actionlint"}
+
+// linkHomeCaches links each of homeCaches into home's .cache. A link, not a
+// copy: removeAllWritable deletes the link and leaves its target alone.
+func linkHomeCaches(e env.Env, home string) {
+	cache, err := e.UserCacheDir()
+	if err != nil {
+		return
+	}
+	for _, name := range homeCaches {
+		src := filepath.Join(cache, name)
+		if info, err := os.Stat(src); err != nil || !info.IsDir() {
+			continue
+		}
+		dst := filepath.Join(home, ".cache", name)
+		if os.MkdirAll(filepath.Dir(dst), 0o700) == nil {
+			_ = os.Symlink(src, dst)
+		}
+	}
+}
+
 // unmetWhy names the gates an unmet `requires` skipped.
 func unmetWhy(results []gateResult) (why []string) {
 	for _, res := range results {
@@ -1554,6 +1578,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		}
 		home = dir
 		defer func() { _ = removeAllWritable(home) }()
+		linkHomeCaches(opts.environ(), home)
 	}
 
 	// Before the log is opened: the log holds the command's bytes and the

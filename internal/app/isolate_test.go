@@ -337,3 +337,20 @@ func TestIsolateEnvVerbListsTheCachesIsolatedEnvKeeps(t *testing.T) {
 		qt.Check(t, qt.IsTrue(slices.Contains(env, k+"="+v)), qt.Commentf("%s=%s", k, v))
 	}
 }
+
+// A project's scripts/actionlint reads its pinned download from $HOME/.cache;
+// an isolated gate links that folder back to the caller's, so a sandbox with
+// no network still finds it, and removing the throwaway HOME leaves it intact.
+func TestIsolatedGateKeepsTheActionlintDownload(t *testing.T) {
+	t.Parallel()
+	home := personalHome(t)
+	testutil.Write(t, home, ".cache/actionlint/1.7.12/actionlint", "pinned\n")
+	log := tempLog(t)
+
+	_, stderr, code := runGateTest(t, "-C", t.TempDir(), "--isolate", "--log", log,
+		"sh", "-c", `cat "$HOME/.cache/actionlint/1.7.12/actionlint"`)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("gate = %d, stderr = %q", code, stderr))
+	qt.Check(t, qt.StringContains(readLog(t, log), "pinned"))
+	qt.Check(t, qt.IsTrue(exists(filepath.Join(home, ".cache/actionlint/1.7.12/actionlint"))),
+		qt.Commentf("removing the throwaway HOME deleted the caller's cache"))
+}
