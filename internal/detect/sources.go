@@ -579,8 +579,12 @@ func rustConventionGates(root string, proj *Project) (gates []Gate, skipped []Sk
 		} else {
 			skipped = append(skipped, Skip{Role: "format", Note: "rustfmt not installed; skipping the format gate (rustup component add rustfmt)"})
 		}
-		if resolve(root, proj, "cargo-audit") != "" {
+		// cargo audit reads Cargo.lock and fails without one, and a workspace
+		// member has none of its own: the workspace root's gate audits it.
+		if resolve(root, proj, "cargo-audit") != "" && Exists(filepath.Join(root, "Cargo.lock")) {
 			gates = append(gates, Gate{Name: "vuln", Argv: []string{"cargo", "audit"}, Source: "convention: rust"})
+		} else if resolve(root, proj, "cargo-audit") != "" {
+			skipped = append(skipped, Skip{Role: "vuln", Note: "no Cargo.lock here; skipping the vuln gate (a workspace member is audited from the workspace root)"})
 		} else {
 			skipped = append(skipped, Skip{Role: "vuln", Note: "cargo-audit not installed; skipping the vuln gate (cargo install cargo-audit)"})
 		}

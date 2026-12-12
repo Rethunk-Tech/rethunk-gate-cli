@@ -366,6 +366,28 @@ func TestThePythonVulnGateFollowsTheLockfile(t *testing.T) {
 	qt.Check(t, qt.IsTrue(hasNote(proj, "uv.lock")), qt.Commentf("notes = %v", proj.Notes))
 }
 
+// cargo audit needs Cargo.lock, so a Cargo.toml without one (a workspace
+// member, or a package never built) gets no vuln gate and says why.
+func TestTheRustVulnGateFollowsTheLockfile(t *testing.T) {
+	t.Parallel()
+	audit := "cargo-audit"
+	if runtime.GOOS == "windows" {
+		audit += ".exe"
+	}
+	dir := t.TempDir()
+	testutil.Write(t, dir, "Cargo.toml", "[package]\nname = \"demo\"\n")
+	testutil.WriteExecutable(t, dir, filepath.Join("bin", audit))
+	ctx := withPath(t, filepath.Join(dir, "bin"))
+
+	member := detectCtx(ctx, t, dir)
+	qt.Check(t, qt.IsFalse(hasGate(member, "vuln")), qt.Commentf("a vuln gate was claimed with no Cargo.lock to audit"))
+	qt.Check(t, qt.IsTrue(hasNote(member, "no Cargo.lock")), qt.Commentf("notes = %v", member.Notes))
+
+	testutil.Write(t, dir, "Cargo.lock", "version = 4\n")
+	locked := detectCtx(ctx, t, dir)
+	qt.Check(t, qt.Equals(gateNamed(t, locked, "vuln").Display(), "cargo audit"))
+}
+
 // uv.lock schedules a locked sync and does not take the Node workspace.
 // A Node lockfile beside it still owns that install; both are scheduled.
 func TestUvLockSchedulesALockedSyncBesideANodeInstall(t *testing.T) {
