@@ -1309,3 +1309,18 @@ func TestRecordCommandDoesNotRewriteTheRecord(t *testing.T) {
 	qt.Check(t, qt.DeepEquals(after, before))
 	qt.Check(t, qt.IsTrue(infoAfter.ModTime().Equal(infoBefore.ModTime())))
 }
+
+// A pass that skipped a role for want of a tool does not mark the merged
+// record holed once a later pass, with the tool present, runs that role.
+func TestMergeRecordDropsAnEarlierPassHole(t *testing.T) {
+	t.Parallel()
+	base := record{Schema: recordSchema, Root: "/r", Head: "h", Status: "s"}
+	old := base
+	old.Holes, old.Gates = true, []result{{Name: "lint", Status: "ok"}}
+	rec := base
+	rec.Gates = []result{{Name: "test", Status: "ok"}}
+	got, merged := mergeRecord(old, rec, []string{"lint", "test"}, false)
+	qt.Assert(t, qt.IsTrue(merged))
+	qt.Check(t, qt.IsFalse(got.Holes))
+	qt.Check(t, qt.IsFalse(got.Partial))
+}

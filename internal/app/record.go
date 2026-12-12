@@ -1102,7 +1102,8 @@ func mergeRecord(old, rec record, roles []string, holes bool) (record, bool) {
 		return len(roles)
 	}
 	slices.SortStableFunc(rec.Gates, func(a, b result) int { return at(a) - at(b) })
-	rec.Exit, rec.Started, rec.Holes = exit, old.Started, rec.Holes || old.Holes || holes
+	// Holes are this run's: a tool missing from an earlier pass and present now leaves none.
+	rec.Exit, rec.Started, rec.Holes = exit, old.Started, rec.Holes || holes
 	have := map[string]bool{}
 	for _, g := range rec.Gates {
 		have[g.Name] = true
