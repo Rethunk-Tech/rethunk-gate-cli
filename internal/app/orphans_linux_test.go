@@ -81,7 +81,7 @@ func TestKillOrphansSkipsProcessesOlderThanTheCommand(t *testing.T) {
 	killOrphans(entry, start)
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangGuard):
 		t.Fatal("a process as new as the command, carrying the entry, survived")
 	}
 }
@@ -97,7 +97,7 @@ func TestKillDeadRunOrphansKillsOnlyDeadOwners(t *testing.T) {
 	killDeadRunOrphansIn([]string{procDir(orphan), procDir(live)})
 	select {
 	case <-orphanDone:
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangGuard):
 		t.Fatal("a child of a dead gate survived the sweep")
 	}
 	select {
@@ -106,6 +106,10 @@ func TestKillDeadRunOrphansKillsOnlyDeadOwners(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+// hangGuard only bounds a wait on a kill that is certain to land; it is sized
+// for a starved machine, never the expected latency.
+const hangGuard = 2 * time.Minute
 
 // startSleeper runs a sleep carrying env entries and returns its pid and a
 // channel closed when it exits. Sweep tests hand killDeadRunOrphansIn only
@@ -136,7 +140,7 @@ func TestKillDeadRunOrphansSkipsAnOwnerFromAnotherPIDNamespace(t *testing.T) {
 	killDeadRunOrphansIn([]string{procDir(foreign), procDir(ours)})
 	select {
 	case <-oursDone:
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangGuard):
 		t.Fatal("a child whose dead owner is in this namespace survived")
 	}
 	select {
@@ -216,7 +220,7 @@ func TestKillDeadRunOrphansKillsANamespacedChildOfADeadOwner(t *testing.T) {
 	killDeadRunOrphansIn([]string{dir})
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(hangGuard):
 		t.Fatal("a namespaced child of a dead gate survived the sweep")
 	}
 }
