@@ -1,2 +1,6 @@
+# No gate reads prose docs or repo metadata (no embed, no test fixture), so a
+# commit touching only them reuses the last pass.
+inert = ["**/*.md", "docs/**", "LICENSE", "CODEOWNERS"]
+
 [gates.windows]
 run = "GOOS=windows go build ./... && GOOS=windows go vet ./..."
