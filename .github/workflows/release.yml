@@ -184,7 +184,7 @@ jobs:
             exit 1
           fi
           tag="$GATE_VERSION"
-          notes=$(git tag -l --format='%(contents)' "$tag")
+          notes=$(git tag -l --format='%(contents:body)' "$tag")
           if [ -z "$notes" ]; then
             notes=$(git log -1 --pretty=%s "$tag")
           fi
