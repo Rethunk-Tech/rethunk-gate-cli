@@ -667,6 +667,15 @@ The convention gates (`gitleaks`, `markdown`, `canon`, `workflows`) ignore the
 top-level list and take only their own: gitleaks scans from the head of its last
 pass, so reusing it over a newer head would leave commits unscanned.
 
+A run whose only uncommitted changes (tracked edits and untracked files, the
+set above) are inert for every non-convention gate is recorded `dirty: false`
+with the status of the clean tree, so the record stands for `HEAD` as committed
+and matches again once those files are removed or committed. One path outside
+any such gate's list keeps `dirty: true`, and a borrowed or reused pass is
+still refused from a dirty one. Convention gates take no part in this decision:
+they have no top-level list and a pass of theirs says nothing about which
+files the others read.
+
 A reused gate prints `gate: reused  NAME  (inert since SHA)`, is `ok` in the
 record with `reused: true` and its original `ran_at`, and the record's `base`
 is the tree it was reused from. `gate --list` shows `inert reuse since SHA` or

@@ -6,6 +6,10 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A run whose only uncommitted changes are inert for every non-convention gate is recorded `dirty: false` with the clean tree's status, so a docs-only edit no longer reads as a dirty tree.
+
 ### Added
 
 - `inert = ["glob", ...]` (top level, or per gate where it replaces the top-level list; `inert = []` opts out): a bare run reuses a gate's stored pass of an ancestor commit up to 24 h old when every path changed since is inert, and prints `gate: reused  NAME  (inert since SHA)`. Convention gates (gitleaks, markdown, canon, workflows) ignore the top-level list.

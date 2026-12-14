@@ -326,6 +326,9 @@ func gitTree(ctx context.Context, root string) (string, bool) {
 	return strings.TrimSpace(string(out)), true
 }
 
+// CleanStatus is the Status of a tree with no uncommitted change.
+func CleanStatus() string { return statusHash(nil, nil, nil, nil) }
+
 // statusHash is the hex SHA-256 of four outputs concatenated, in order: raw
 // index-against-HEAD `git diff-index`, raw worktree-against-index
 // `git diff-files`, raw `git ls-files --others`, and `git hash-object`

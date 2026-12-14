@@ -837,6 +837,7 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 	for _, res := range results {
 		rec.Gates = append(rec.Gates, toResult(res))
 	}
+	settleInertDirt(ctx, opts, &rec)
 	// Read as carried: after a commit of the gated tree the stored pass is still
 	// this tree's, and a named run merges into it instead of replacing it.
 	old, err := loadCarried(ctx, opts.environ(), rec.Root, state)

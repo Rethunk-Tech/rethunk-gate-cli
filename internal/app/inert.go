@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
+	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 )
 
 // inertWalk is how many first-parent commits back the base of a reuse is
@@ -55,6 +56,39 @@ func firstNotInert(globs, changed []string) string {
 		}
 	}
 	return ""
+}
+
+// inertOnlyDirt reports whether the tree is dirty only in paths inert for
+// every non-convention gate: the uncommitted tracked changes and untracked
+// files, the set planInert reads. Convention gates are left out because their
+// lists never cover the top level and they take no part in the decision.
+func inertOnlyDirt(ctx context.Context, opts options) bool {
+	e := opts.environ()
+	tracked, ok1 := gitPaths(ctx, e, opts.root, 0, "diff", "--name-only", "--no-renames", "-z", "HEAD")
+	untracked, ok2 := gitPaths(ctx, e, opts.root, 0, "ls-files", "--others", "--exclude-standard", "--full-name", "-z")
+	changed := slices.Concat(tracked, untracked)
+	if !ok1 || !ok2 || len(changed) == 0 {
+		return false
+	}
+	counted := 0
+	for _, g := range opts.gates {
+		if slices.Contains(conventionGates, g.role) {
+			continue
+		}
+		counted++
+		if len(g.inert) == 0 || firstNotInert(g.inert, changed) != "" {
+			return false
+		}
+	}
+	return counted > 0
+}
+
+// settleInertDirt makes a record of docs-only dirt stand for HEAD as
+// committed, so it matches once the inert files go.
+func settleInertDirt(ctx context.Context, opts options, rec *record) {
+	if rec.Dirty && inertOnlyDirt(ctx, opts) {
+		rec.Dirty, rec.Status = false, stored.CleanStatus()
+	}
 }
 
 // inertPlan is what a bare run here would take from an ancestor's pass.

@@ -214,3 +214,22 @@ func TestListSaysWhyAGateWouldRun(t *testing.T) {
 		}
 	}
 }
+
+func TestInertOnlyDirt(t *testing.T) {
+	root := t.TempDir()
+	testutil.Write(t, root, "src/x.go", "package x\n")
+	testutil.Write(t, root, "docs/a.md", "a\n")
+	committedRepo(t, root)
+	opts := options{root: root, gates: []gateSpec{
+		{role: "build", inert: []string{"docs/**", "**/*.md"}},
+		{role: "gitleaks"},
+	}}
+	qt.Check(t, qt.IsFalse(inertOnlyDirt(t.Context(), opts)), qt.Commentf("clean tree"))
+	testutil.Write(t, root, "NOTE.md", "n\n")
+	testutil.Write(t, root, "docs/a.md", "b\n")
+	qt.Check(t, qt.IsTrue(inertOnlyDirt(t.Context(), opts)), qt.Commentf("docs only"))
+	testutil.Write(t, root, "src/x.go", "package y\n")
+	qt.Check(t, qt.IsFalse(inertOnlyDirt(t.Context(), opts)), qt.Commentf("mixed"))
+	opts.gates[0].inert = nil
+	qt.Check(t, qt.IsFalse(inertOnlyDirt(t.Context(), opts)), qt.Commentf("no list"))
+}
