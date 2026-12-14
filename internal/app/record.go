@@ -481,6 +481,13 @@ func runRecord(ctx context.Context, run *runState, dir string, roles []string, a
 		return Fatal
 	}
 	state := stored.ReadTree(ctx, root)
+	if state.Dirty {
+		st := &runState{opts: options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache}, timeout: run.timeout, timeoutSet: run.timeoutSet, budget: defaultBudget}
+		if project, _, _, ok := st.detectGates(ctx, dir, nil, io.Discard); ok {
+			st.prepareGates(ctx, &project, nil)
+			settleInertState(ctx, st.opts, &state)
+		}
+	}
 	carryRecord(ctx, env.From(ctx), &rec, state, false)
 	fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
 	if asJSON {
@@ -572,6 +579,7 @@ func findReuse(ctx context.Context, root string, opts options, persist bool) (pa
 		tw.Go(func() { state = opts.readTree(ctx, root) })
 		exact, portable = gateFingerprints(ctx, opts)
 		tw.Wait()
+		settleInertState(ctx, opts, &state)
 		if opts.seen != nil {
 			*opts.seen = treeRead{state: state, exact: exact, portable: portable, read: true}
 		}

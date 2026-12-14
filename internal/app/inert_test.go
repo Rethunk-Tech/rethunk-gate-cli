@@ -233,3 +233,22 @@ func TestInertOnlyDirt(t *testing.T) {
 	opts.gates[0].inert = nil
 	qt.Check(t, qt.IsFalse(inertOnlyDirt(t.Context(), opts)), qt.Commentf("no list"))
 }
+
+// A kept docs-only change leaves the record fresh, as dirty already is false.
+func TestRecordStaysFreshOverInertDirt(t *testing.T) {
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "test:\n\ttrue\n")
+	testutil.Write(t, root, ".gate.toml", "inert = [\"docs/**\"]\n")
+	committedRepo(t, root)
+	_, errOut, code := runGateTest(t, "-C", root, "--timeout", "0")
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", errOut))
+
+	testutil.Write(t, root, "docs/new.md", "n\n")
+	_, errOut, code = runGateTest(t, "-C", root, "record")
+	qt.Check(t, qt.Equals(code, Success), qt.Commentf("inert dirt: stderr = %q", errOut))
+
+	testutil.Write(t, root, "main.go", "package main\n")
+	_, _, code = runGateTest(t, "-C", root, "record")
+	qt.Check(t, qt.Equals(code, recordNotFresh), qt.Commentf("code dirt"))
+}

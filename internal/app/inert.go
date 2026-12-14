@@ -91,6 +91,14 @@ func settleInertDirt(ctx context.Context, opts options, rec *record) {
 	}
 }
 
+// settleInertState is settleInertDirt for the tree just read: a tree dirty only
+// in inert paths reads as HEAD committed, which is what its record stands for.
+func settleInertState(ctx context.Context, opts options, state *stored.State) {
+	if state.OK && state.Dirty && inertOnlyDirt(ctx, opts) {
+		state.Dirty, state.Status = false, stored.CleanStatus()
+	}
+}
+
 // inertPlan is what a bare run here would take from an ancestor's pass.
 type inertPlan struct {
 	// base is the ancestor commit whose pass is the base, baseTree its tree.
