@@ -230,9 +230,10 @@ func skipGoTestCache(childEnv []string) []string {
 	return append(childEnv, "GOFLAGS="+strings.TrimSpace(flags+" -count=1"))
 }
 
-// childGoCache is skipGoTestCache unless the project kept Go's cache on.
+// childGoCache is skipGoTestCache unless the project kept Go's cache on;
+// --force overrides that, as it overrides every cache.
 func childGoCache(childEnv []string, opts options) []string {
-	if opts.goTestCache {
+	if opts.goTestCache && !opts.force {
 		return childEnv
 	}
 	return skipGoTestCache(childEnv)

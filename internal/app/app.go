@@ -1014,6 +1014,9 @@ func (st *runState) prepareGates(ctx context.Context, project *detect.Project, r
 				opts.gates[i].env = map[string]string{}
 			}
 			opts.gates[i].env[forceEnv] = "1"
+			// Tools with their own result cache: turbo and Nx replay otherwise.
+			opts.gates[i].env["TURBO_FORCE"] = "true"
+			opts.gates[i].env["NX_SKIP_NX_CACHE"] = "true"
 		}
 	}
 

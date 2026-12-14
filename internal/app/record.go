@@ -962,6 +962,10 @@ func gateFingerprints(ctx context.Context, opts options) (exact, portable string
 			env = maps.Clone(env)
 			delete(env, fuzzParallelEnv)
 			delete(env, forceEnv)
+			if forced {
+				delete(env, "TURBO_FORCE")
+				delete(env, "NX_SKIP_NX_CACHE")
+			}
 			if len(env) == 0 {
 				env = nil // an emptied map encodes as {}, an unset one as null
 			}

@@ -26,7 +26,7 @@ A stored result that is still fresh skips the run: same HEAD and working-tree
 status hash as now, not partial, exit 0, same root, younger than 10 minutes,
 and the stored run was not `--e2e`. It prints
 `gate: ok (unchanged since <HH:MM:SS>)` and exits 0 without starting anything.
-`--force` always runs, and gives each gate `GATE_FORCE=1` so a gate with its own skip runs too. `gate run <names>` skips the same way when the stored
+`--force` always runs, and gives each gate `GATE_FORCE=1` so a gate with its own skip runs too. It also sets `TURBO_FORCE=true` ([turbo](https://turborepo.dev/docs/reference/system-environment-variables)) and `NX_SKIP_NX_CACHE=true` ([Nx](https://nx.dev/docs/reference/environment-variables)) so a turbo or Nx task re-runs instead of replaying, and appends `-count=1` to `GOFLAGS` even under `go-test-cache = true`. `gate run <names>` skips the same way when the stored
 pass covers it: a record of exactly those gates, or a full pass that holds
 each of them as `ok`. Any other flag or gate selection that differs from the
 stored run also runs. Isolation is part of that: a pre-push hook turns `--isolate` on
