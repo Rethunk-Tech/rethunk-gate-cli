@@ -120,3 +120,38 @@ func TestInterruptBetweenGatesIsNotAPass(t *testing.T) {
 	qt.Check(t, qt.IsFalse(exists(marker)))
 	qt.Check(t, qt.Equals(code, Interrupted), qt.Commentf("stderr = %q", errBuf.String()))
 }
+
+// A gate that failed in the last record and fails again cancels the rest;
+// one that passed last time failing does not.
+func TestFailedAgainCancelsTheRest(t *testing.T) {
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	for _, failedBefore := range []bool{true, false} {
+		root := t.TempDir()
+		testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
+		// a: red when MODE2 exists (and, for the failed-before case, on the first run).
+		// b: on the second run, waits for a's failure then finishes in the control, or blocks forever.
+		first := "0"
+		if failedBefore {
+			first = "1"
+		}
+		testutil.Write(t, root, ".gate.toml", "[gates.a]\nrun = 'if [ -f MODE2 ]; then touch a-failed; exit 1; fi; exit "+first+"'\n\n"+
+			"[gates.b]\nrun = 'if [ -f MODE2 ]; then while [ ! -f a-failed ]; do sleep 0.01; done; "+
+			"if [ -f BLOCK ]; then while :; do sleep 0.01; done; fi; touch b-done; fi'\n")
+		committedRepo(t, root)
+		_, _, first1 := runGateTest(t, "-C", root, "--timeout", "0")
+		qt.Assert(t, qt.Equals(first1 != Success, failedBefore))
+		testutil.Write(t, root, "MODE2", "")
+		if failedBefore {
+			testutil.Write(t, root, "BLOCK", "")
+		}
+		_, errOut, code := runGateTest(t, "-C", root, "--timeout", "0", "--force")
+		qt.Check(t, qt.Not(qt.Equals(code, Success)))
+		if failedBefore {
+			qt.Check(t, qt.StringContains(errOut, "gate: a failed again; cancelled the rest"))
+			qt.Check(t, qt.StringContains(errOut, "cancelled  b"))
+		} else {
+			qt.Check(t, qt.IsTrue(exists(filepath.Join(root, "b-done"))), qt.Commentf("stderr = %q", errOut))
+			qt.Check(t, qt.Not(qt.StringContains(errOut, "failed again")))
+		}
+	}
+}

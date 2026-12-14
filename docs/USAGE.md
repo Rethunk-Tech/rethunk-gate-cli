@@ -698,6 +698,10 @@ aggregate is that failure, not Interrupted. `allow-failure` does not trigger
 it. Gates that never started are skipped, have no verdict, and do not change
 the exit status.
 
+A bare run also cancels the rest, the same way, when a gate that failed in this
+root's last record fails again (`gate: NAME failed again; cancelled the rest`).
+A gate that passed last time failing cancels nothing.
+
 ## `gate doctor`
 
 Read-only; exits 0 either way. `--json` is `"schema": 1` then findings:

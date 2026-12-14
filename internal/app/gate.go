@@ -276,6 +276,10 @@ type options struct {
 	// are the same statement; the flag wins when both are present.
 	failFast bool
 
+	// failedBefore names the gates that failed in this root's last record.
+	// One of them failing again cancels the rest, as fail-fast does.
+	failedBefore map[string]struct{}
+
 	// version is this gate build's version, recorded with a pass so a
 	// different build rescans fully.
 	version string
@@ -674,7 +678,8 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	before.Wait()
 	_, _ = stderr.Write(sweepLine.Bytes())
 	announceMemoryCap(ctx, stderr, opts)
-	sc := groupRun{userStopped: func() bool { return ctx.Err() != nil }, loads: loads, opts: opts, results: results, stream: stream, needed: resolveNeeds(opts.gates), done: make([]chan struct{}, len(opts.gates))}
+	opts.failedBefore = lastFailedGates(opts)
+	sc := groupRun{stderr: stderr, userStopped: func() bool { return ctx.Err() != nil }, loads: loads, opts: opts, results: results, stream: stream, needed: resolveNeeds(opts.gates), done: make([]chan struct{}, len(opts.gates))}
 	for i := range sc.done {
 		sc.done[i] = make(chan struct{})
 	}
@@ -682,7 +687,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 		sc.slots = make(chan struct{}, opts.jobs)
 	}
 	runCtx := ctx
-	if opts.failFast {
+	if opts.cancelsRest() {
 		var stopFast context.CancelFunc
 		runCtx, stopFast = context.WithCancel(ctx)
 		sc.stopFast = stopFast
@@ -874,7 +879,26 @@ type groupRun struct {
 	loads    *loadWaiter
 	stream   *resultStream
 	stopFast context.CancelFunc
+	stderr   io.Writer
 }
+
+// cancelRest stops every running gate after gate i's failure when fail-fast is
+// on, or when i failed in the last record too.
+func (g *groupRun) cancelRest(i int, res gateResult) {
+	role := g.opts.gates[i].role
+	_, again := g.opts.failedBefore[role]
+	switch {
+	case g.opts.failFast:
+	case again && !res.interrupted:
+		fmt.Fprintf(g.stderr, "gate: %s failed again; cancelled the rest\n", role)
+	default:
+		return
+	}
+	g.stopFast()
+}
+
+// cancelsRest reports whether a failure can cancel the other running gates.
+func (o options) cancelsRest() bool { return o.failFast || len(o.failedBefore) > 0 }
 
 // run executes a group's gates in order. A group holds gates that were marked
 // serial, so they run in sequence and a failure stops the rest of it -- a gate
@@ -933,7 +957,7 @@ func (g *groupRun) run(ctx context.Context, group []int) {
 		}
 		if !res.started || (res.code != Success && !res.excused()) {
 			if g.stopFast != nil && res.started {
-				g.stopFast()
+				g.cancelRest(i, res)
 			}
 			return
 		}
@@ -1177,7 +1201,7 @@ func report(results []gateResult, opts options, stdout, stderr io.Writer) Code {
 	// Fail-fast interrupts are collateral of a command's own failure.
 	// They must not become the aggregate -- that verdict is the first
 	// non-allowed failure -- the way a user signal's Interrupted must.
-	ignoreInterrupt := opts.failFast && failFastTrigger(results)
+	ignoreInterrupt := opts.cancelsRest() && failFastTrigger(results)
 	// A green multi-gate run is one line: the per-gate list is as long as the
 	// logs it stands for, and `gate record` still has it.
 	collapse := !opts.quiet && len(results) > 1 && allPassed(results)
@@ -1716,7 +1740,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		// the kill makes an interrupted gate look signalled, and it was not
 		// -- it was stopped.
 		res.interrupted = true
-		res.cancelled = opts.failFast
+		res.cancelled = opts.cancelsRest()
 		res.code = Interrupted
 	case runErr != nil && (isNotFound(runErr) || isUnexecutable(runErr)):
 		res.notFound = true

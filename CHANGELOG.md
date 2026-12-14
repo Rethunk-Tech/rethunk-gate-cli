@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Added
 
+- A bare run cancels the still-running gates when a gate that failed in the root's last record fails again, printing `gate: NAME failed again; cancelled the rest`.
 - `--force` gives each gate `GATE_FORCE=1`, so a gate that skips itself on its own record runs too.
 - Top-level `go-test-cache = true` in `.gate.toml` stops gate appending `-count=1` to `GOFLAGS`, so a repo keeps Go's test-result cache.
 - Gate key `requires = "<probe>"`: the probe runs before the gate, and when it exits non-zero the gate is skipped with the reason and the record is partial, where a guard inside `run` reported a pass for a command that never ran.

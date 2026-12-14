@@ -1147,3 +1147,23 @@ func carryRecord(ctx context.Context, e env.Env, rec *record, state stored.State
 	}
 	_ = writeRecord(e, *rec)
 }
+
+// lastFailedGates names the gates whose status in this root's last record was
+// a failure (lastFailedName). The record is read as written: a retry's tree
+// differs from the failed one, so it is not matched on tree.
+func lastFailedGates(opts options) map[string]struct{} {
+	if opts.root == "" || opts.partial {
+		return nil
+	}
+	rec, err := loadRecord(opts.environ(), opts.root)
+	if err != nil || rec.Schema != recordSchema {
+		return nil
+	}
+	failed := map[string]struct{}{}
+	for _, g := range rec.Gates {
+		if name := lastFailedName(g); name != "" {
+			failed[name] = struct{}{}
+		}
+	}
+	return failed
+}
