@@ -6,6 +6,8 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-14
+
 ### Fixed
 
 - The `gitleaks` convention gate keys its since-last-pass range on the gitleaks binary version, not gate's, and keeps it under `--force`, so a gate install no longer sends every repo's next run over all history.
