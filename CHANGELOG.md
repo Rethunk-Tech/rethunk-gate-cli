@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- The `gitleaks` convention gate keys its since-last-pass range on the gitleaks binary version, not gate's, and keeps it under `--force`, so a gate install no longer sends every repo's next run over all history.
 - A run whose only uncommitted changes are inert for every non-convention gate is recorded `dirty: false` with the clean tree's status, so a docs-only edit no longer reads as a dirty tree.
 - `gate record` and a bare run's skip read a tree dirty only in inert paths as the clean tree, so a kept docs-only change leaves its record fresh.
 

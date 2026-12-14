@@ -285,10 +285,6 @@ type options struct {
 	inertBase string
 	inertWhy  map[string]string
 
-	// version is this gate build's version, recorded with a pass so a
-	// different build rescans fully.
-	version string
-
 	// goTestCache (top-level go-test-cache = true) skips skipGoTestCache, so
 	// Go's test-result cache stays on.
 	goTestCache bool
@@ -832,7 +828,7 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 		Fingerprint: fingerprint, PortableFingerprint: portable, LoadWaitMs: waited.Milliseconds(),
 		Gates: make([]result, 0, len(results)), Tree: state.Tree,
 		Holes:   len(opts.partialWhy) > 0 || len(opts.skippedTools) > 0,
-		Version: opts.version, GitleaksCfg: gitleaksFingerprint(opts.root), Base: opts.inertBase,
+		Version: gitleaksVersion(ctx, opts.environ()), GitleaksCfg: gitleaksFingerprint(opts.root), Base: opts.inertBase,
 	}
 	for _, res := range results {
 		rec.Gates = append(rec.Gates, toResult(res))

@@ -96,7 +96,7 @@ type record struct {
 	// before its first gate; the budget judges wall time minus this.
 	LoadWaitMs int64 `json:"load_wait_ms,omitempty"`
 
-	// Version and GitleaksCfg say what the gitleaks gate in Gates ran under,
+	// Version (the gitleaks binary's) and GitleaksCfg say what the gitleaks gate in Gates ran under,
 	// so a later run scans only the commits since Head when both still hold.
 	Version string `json:"version,omitempty"`
 

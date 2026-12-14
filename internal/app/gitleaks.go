@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 )
@@ -17,8 +18,8 @@ const (
 )
 
 // gitleaksFingerprint is what a gitleaks pass is only good for: the gitleaks
-// config's bytes (a new rule can flag an old commit). The gate CLI's version
-// is recorded beside it.
+// config's bytes (a new rule can flag an old commit). The gitleaks binary's
+// version is recorded beside it, since a new release can carry new built-in rules.
 func gitleaksFingerprint(root string) string {
 	data, err := os.ReadFile(filepath.Join(root, ".gitleaks.toml")) //nolint:gosec // the project's own gitleaks config
 	if err != nil {
@@ -32,7 +33,7 @@ func gitleaksFingerprint(root string) string {
 // instead of the whole history: from the head of the last passing record to
 // HEAD. ok is false, meaning scan everything, when there is no passing gitleaks
 // result, its head is not an ancestor of HEAD (rebase, reset), or the gitleaks
-// config or gate version differ from the ones that record was made under.
+// config or the gitleaks version differ from the ones that record was made under.
 func gitleaksSince(ctx context.Context, e env.Env, root, version string, rec record) (rng string, ok bool) {
 	if rec.Schema != recordSchema || rec.Head == "" || version == "" || rec.Version != version {
 		return "", false
@@ -52,18 +53,28 @@ func gitleaksSince(ctx context.Context, e env.Env, root, version string, rec rec
 	return rec.Head + "..HEAD", true
 }
 
+// gitleaksVersion is what `gitleaks version` prints, or "" when it cannot run,
+// which scans everything.
+func gitleaksVersion(ctx context.Context, e env.Env) string {
+	out, err := e.Command(ctx, gitleaksRole, "version").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // scanSinceLastPass narrows the convention gitleaks gate to the commits since
-// the last pass. Applied at exec, not to the spec, so the record fingerprint
+// the last pass, --force included: force re-runs the gate, it does not widen it. Applied at exec, not to the spec, so the record fingerprint
 // stays the same from run to run.
 func scanSinceLastPass(ctx context.Context, spec gateSpec, opts options) gateSpec {
-	if spec.role != gitleaksRole || spec.source != gitleaksSource || opts.forceCache || opts.root == "" {
+	if spec.role != gitleaksRole || spec.source != gitleaksSource || opts.root == "" {
 		return spec
 	}
 	rec, err := loadRecord(opts.environ(), opts.root)
 	if err != nil {
 		return spec
 	}
-	rng, ok := gitleaksSince(ctx, opts.environ(), opts.root, opts.version, rec)
+	rng, ok := gitleaksSince(ctx, opts.environ(), opts.root, gitleaksVersion(ctx, opts.environ()), rec)
 	if !ok {
 		return spec
 	}
