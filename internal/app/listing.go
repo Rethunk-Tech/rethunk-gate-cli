@@ -122,6 +122,11 @@ type listedGate struct {
 	// whose probe fails is skipped and leaves the pass partial.
 	Requires string `json:"requires,omitempty"`
 
+	// Inert is what a bare run here would do with this gate's stored pass of
+	// an ancestor commit: "reuse since SHA", or why it would run. Present
+	// only for a gate with inert globs.
+	Inert string `json:"inert,omitempty"`
+
 	// LocalOnly marks a gate configured ci = false, which a run in CI skips.
 	LocalOnly bool `json:"local_only,omitempty"`
 
@@ -178,6 +183,7 @@ func writeListingJSON(ctx context.Context, w io.Writer, project detect.Project, 
 				E2E:          spec.e2e,
 				Fuzz:         spec.fuzz,
 				Requires:     spec.requires,
+				Inert:        listedInert(opts, spec),
 				LocalOnly:    spec.localOnly,
 				Skipped:      opts.leavesOut(spec),
 				Group:        group,
@@ -262,7 +268,7 @@ func writeListing(w io.Writer, project detect.Project, files []string, opts opti
 			if n > 0 {
 				lead = "  then "
 			}
-			writeListedGate(w, lead, opts.gates[i], opts.skipE2E, opts.skipFuzz)
+			writeListedGate(w, lead, opts.gates[i], listedInert(opts, opts.gates[i]), opts.skipE2E, opts.skipFuzz)
 		}
 	}
 
@@ -278,7 +284,16 @@ func writeListing(w io.Writer, project detect.Project, files []string, opts opti
 
 // writeListedGate prints one gate: a role with where it came from and every
 // setting that differs from the default, or a bare command.
-func writeListedGate(w io.Writer, lead string, spec gateSpec, skipE2E, skipFuzz bool) {
+// listedInert is the reuse verdict a listing shows for spec, empty for a gate
+// with no inert globs.
+func listedInert(opts options, spec gateSpec) string {
+	if len(spec.inert) == 0 {
+		return ""
+	}
+	return opts.inertWhy[spec.role]
+}
+
+func writeListedGate(w io.Writer, lead string, spec gateSpec, inert string, skipE2E, skipFuzz bool) {
 	if spec.role == "" {
 		fmt.Fprintf(w, "%s%s\n", lead, firstLine(spec.display))
 		return
@@ -326,6 +341,9 @@ func writeListedGate(w io.Writer, lead string, spec gateSpec, skipE2E, skipFuzz 
 	}
 	if spec.requires != "" {
 		fmt.Fprintf(w, "        requires %s\n", firstLine(spec.requires))
+	}
+	if inert != "" {
+		fmt.Fprintf(w, "        inert %s\n", inert)
 	}
 	switch {
 	case spec.localOnly:

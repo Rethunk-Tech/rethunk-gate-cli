@@ -940,6 +940,8 @@ func (st *runState) listReuse(ctx context.Context, project detect.Project, comma
 	if r, why := findReuse(ctx, project.Root, ropts, false); why == "" {
 		opts.reuse = &r
 	}
+	_, portable := gateFingerprints(ctx, ropts)
+	opts.inertWhy = planInert(ctx, ropts, portable).verdicts()
 }
 
 // lockAndSkip takes the workspace lock when lock is set, then answers from
@@ -1461,6 +1463,9 @@ func (st *runState) applyConfig(ctx context.Context, cfg config.Config, roles []
 		if c, ok := cfg.Gates[g.role]; ok && c.HasCI {
 			g.localOnly = !c.CI
 		}
+		if !g.hasInert && !slices.Contains(conventionGates, g.role) {
+			g.inert = cfg.Inert
+		}
 	}
 	// A name asked for outright is run whatever it is. --failed is the
 	// same: the last run already chose those gates, including e2e.
@@ -1722,6 +1727,9 @@ func applyDirAndAllow(spec *gateSpec, name string, c config.Gate, root string) e
 	}
 	if c.HasAllowFailure {
 		spec.allowFailure = c.AllowFailure
+	}
+	if c.HasInert {
+		spec.inert, spec.hasInert = c.Inert, true
 	}
 	if c.HasIsolate {
 		spec.isolate, spec.hasIsolate = c.Isolate, true

@@ -98,7 +98,11 @@ type record struct {
 
 	// Version and GitleaksCfg say what the gitleaks gate in Gates ran under,
 	// so a later run scans only the commits since Head when both still hold.
-	Version     string `json:"version,omitempty"`
+	Version string `json:"version,omitempty"`
+
+	// Base is the tree of the ancestor pass some gates in Gates were reused
+	// from (those marked reused).
+	Base        string `json:"base,omitempty"`
 	GitleaksCfg string `json:"gitleaks_cfg,omitempty"`
 
 	// Gates are the same objects --ndjson emits, in declaration order.
@@ -218,6 +222,9 @@ type recordReuse struct {
 	// Reason is null exactly when Reusable: the same spelling the freshness
 	// verdict uses, so a reader can test one field per question.
 	Reason any `json:"reason"`
+	// Gates is each gate with inert globs: "reuse since SHA" or why a run
+	// would run it. Present only when some gate has them.
+	Gates map[string]string `json:"gates,omitempty"`
 }
 
 // writeRecordView prints the stored record plus whether it is fresh. A nil
@@ -254,11 +261,11 @@ func writeRecordView(w io.Writer, rec *record, state stored.State, fresh bool, r
 }
 
 // reuseVerdict is reuse of the gate set named on the command line, if any.
-func reuseVerdict(reusable bool, why string) recordReuse {
+func reuseVerdict(reusable bool, why string, gates map[string]string) recordReuse {
 	if reusable {
-		return recordReuse{Reusable: true}
+		return recordReuse{Reusable: true, Gates: gates}
 	}
-	return recordReuse{Reason: why}
+	return recordReuse{Reason: why, Gates: gates}
 }
 
 // onRequestOnly is whether a bare run leaves g out: e2e and fuzz gates run
@@ -277,7 +284,7 @@ func (o options) judged() []gateSpec {
 // the same checks narrowed to the set named: that stored record must name this
 // tree, have exited 0, carry exactly those gates, all ok, and hash to the same
 // fingerprint a run of them computes now.
-func recordReuseFor(ctx context.Context, run *runState, dir string, roles []string, tree *stored.State, stderr io.Writer) (bool, string) {
+func recordReuseFor(ctx context.Context, run *runState, dir string, roles []string, tree *stored.State, stderr io.Writer) (bool, string, map[string]string) {
 	fresh := func() *runState {
 		return &runState{
 			opts:       options{env: env.From(ctx), memory: defaultMemory, outcome: &runOutcome{}, forceCache: run.opts.forceCache, tree: tree},
@@ -299,9 +306,9 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 		if code == InvalidUsage {
 			// A name that does not exist here, or a config error: the caller's
 			// invocation is the problem, and stderr already says which.
-			return false, "no gates"
+			return false, "no gates", nil
 		}
-		return false, "detection"
+		return false, "detection", nil
 	}
 	// A run settles each gate's timeout before it decides on reuse, and the
 	// fingerprint hashes that limit: without this step every answer would be
@@ -311,18 +318,25 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 	if len(roles) == 0 {
 		opts.gates = opts.judged()
 		if len(opts.gates) == 0 {
-			return false, "no gates"
+			return false, "no gates", nil
 		}
 		_, why := findReuse(ctx, project.Root, opts, false)
-		return why == "", why
+		_, portable := gateFingerprints(ctx, opts)
+		inert := map[string]string{}
+		for role, v := range planInert(ctx, opts, portable).verdicts() {
+			if i := slices.IndexFunc(opts.gates, func(g gateSpec) bool { return g.role == role }); i >= 0 && len(opts.gates[i].inert) > 0 {
+				inert[role] = v
+			}
+		}
+		return why == "", why, inert
 	}
 	if len(opts.gates) == 0 {
-		return false, "gates"
+		return false, "gates", nil
 	}
 	full := fresh()
 	full.detected, full.detectedCfg, full.hasDetected = st.detected, st.detectedCfg, st.hasDetected
 	_, why := coveringPass(ctx, full, dir, project.Root, opts, roles)
-	return why == "", why
+	return why == "", why, nil
 }
 
 // namedReuseRow is the text form's reuse row for the named gates, empty when
@@ -332,7 +346,7 @@ func namedReuseRow(ctx context.Context, run *runState, dir string, roles []strin
 	if len(roles) == 0 {
 		return "", true
 	}
-	reusable, why := recordReuseFor(ctx, run, dir, roles, tree, stderr)
+	reusable, why, _ := recordReuseFor(ctx, run, dir, roles, tree, stderr)
 	switch {
 	case reusable:
 		return "yes", true
@@ -454,8 +468,8 @@ func runRecord(ctx context.Context, run *runState, dir string, roles []string, a
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if asJSON {
-				reusable, why := recordReuseFor(ctx, run, dir, roles, nil, stderr)
-				if err := writeRecordView(stdout, nil, stored.State{}, false, "missing", reuseVerdict(reusable, why)); err != nil {
+				reusable, why, gates := recordReuseFor(ctx, run, dir, roles, nil, stderr)
+				if err := writeRecordView(stdout, nil, stored.State{}, false, "missing", reuseVerdict(reusable, why, gates)); err != nil {
 					fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
 					return Fatal
 				}
@@ -470,8 +484,8 @@ func runRecord(ctx context.Context, run *runState, dir string, roles []string, a
 	carryRecord(ctx, env.From(ctx), &rec, state, false)
 	fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
 	if asJSON {
-		reusable, why := recordReuseFor(ctx, run, dir, roles, &state, stderr)
-		if err := writeRecordView(stdout, &rec, state, fresh, reason, reuseVerdict(reusable, why)); err != nil {
+		reusable, why, gates := recordReuseFor(ctx, run, dir, roles, &state, stderr)
+		if err := writeRecordView(stdout, &rec, state, fresh, reason, reuseVerdict(reusable, why, gates)); err != nil {
 			fmt.Fprintf(stderr, "gate: cannot write the record: %v\n", err)
 			return Fatal
 		}

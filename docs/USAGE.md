@@ -636,6 +636,44 @@ requires = "supabase status"
 Adds and overrides, never replaces. A config `run` filling a role left empty
 for want of a tool clears that missing-tool note.
 
+### `inert`
+
+```toml
+inert = ["docs/**", "**/*.md"]     # every gate
+
+[gates.lint]
+inert = ["docs/**"]                # replaces the top-level list for this gate
+
+[gates.test]
+inert = []                         # never reused
+```
+
+A bare run answers a gate from a stored pass of an ancestor commit when every
+path changed since is inert for that gate. Each full pass is kept under its
+tree id; the base is the nearest first-parent ancestor of `HEAD` (within 200
+commits) that has one. Changed paths are the base tree against `HEAD`'s, the
+uncommitted tracked changes, and untracked files git does not ignore, so a
+rename lists both paths. Globs are repo-relative, `/`-separated; `**` stands
+for any number of directories.
+
+A gate is reused only when it passed at the base, its own run there was under 24
+hours ago (the time of the run that executed it, never refreshed by reuse), and
+nothing changed is outside its list. Nothing is reused when `.gate.toml` changed
+or the fingerprint (environment, tool versions, gate commands) differs from the
+base pass's. Every other gate runs, and `needs` is satisfied by a reused gate.
+There is no default list. A table without `run` sets `inert` on a detected gate.
+
+The convention gates (`gitleaks`, `markdown`, `canon`, `workflows`) ignore the
+top-level list and take only their own: gitleaks scans from the head of its last
+pass, so reusing it over a newer head would leave commits unscanned.
+
+A reused gate prints `gate: reused  NAME  (inert since SHA)`, is `ok` in the
+record with `reused: true` and its original `ran_at`, and the record's `base`
+is the tree it was reused from. `gate --list` shows `inert reuse since SHA` or
+`inert not-inert:PATH` under each gate that has a list, and `gate --json record`
+has the same in `reuse.gates`. Reasons: `no-base`, `expired`,
+`not-inert:PATH`, `config-changed`, `fingerprint`, `failed-at-base`, `no-inert` (the gate has no list).
+
 ### Which file wins
 
 1. Flags

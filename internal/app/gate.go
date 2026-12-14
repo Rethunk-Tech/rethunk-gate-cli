@@ -280,6 +280,11 @@ type options struct {
 	// One of them failing again cancels the rest, as fail-fast does.
 	failedBefore map[string]struct{}
 
+	// inertBase is the tree of the stored pass some gates were reused from;
+	// inertWhy is each gate's reuse verdict, for a listing.
+	inertBase string
+	inertWhy  map[string]string
+
 	// version is this gate build's version, recorded with a pass so a
 	// different build rescans fully.
 	version string
@@ -329,6 +334,11 @@ type options struct {
 type gateSpec struct {
 	argv    []string
 	display string
+
+	// inert are the path globs whose change leaves a stored pass of this gate
+	// standing; hasInert is a list the gate's own table set.
+	inert    []string
+	hasInert bool
 
 	// fingerprintArgv stands in for argv in the record fingerprint, where
 	// argv changes from run to run without the work changing (the rotating
@@ -504,8 +514,9 @@ type gateResult struct {
 
 	// ranAt is when the command started; reused is a gate answered from a
 	// stored pass, carrying that pass's ranAt, log and timing.
-	ranAt  time.Time
-	reused bool
+	ranAt      time.Time
+	reused     bool
+	reusedFrom string // the base commit's short sha
 
 	// started records that gate reached the exec, so a gate that produced a
 	// verdict of its own -- including "could not run" -- is told apart from
@@ -683,7 +694,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	before.Wait()
 	_, _ = stderr.Write(sweepLine.Bytes())
 	announceMemoryCap(ctx, stderr, opts)
-	opts.failedBefore = lastFailedGates(opts)
+	takePriorRuns(ctx, &opts, start.tree.OK, start.portable, results)
 	sc := groupRun{stderr: stderr, userStopped: func() bool { return ctx.Err() != nil }, loads: loads, opts: opts, results: results, stream: stream, needed: resolveNeeds(opts.gates), done: make([]chan struct{}, len(opts.gates))}
 	for i := range sc.done {
 		sc.done[i] = make(chan struct{})
@@ -821,7 +832,7 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 		Fingerprint: fingerprint, PortableFingerprint: portable, LoadWaitMs: waited.Milliseconds(),
 		Gates: make([]result, 0, len(results)), Tree: state.Tree,
 		Holes:   len(opts.partialWhy) > 0 || len(opts.skippedTools) > 0,
-		Version: opts.version, GitleaksCfg: gitleaksFingerprint(opts.root),
+		Version: opts.version, GitleaksCfg: gitleaksFingerprint(opts.root), Base: opts.inertBase,
 	}
 	for _, res := range results {
 		rec.Gates = append(rec.Gates, toResult(res))
@@ -925,6 +936,12 @@ func (g *groupRun) run(ctx context.Context, group []int) {
 		}
 	}()
 	for _, i := range group {
+		if g.results[i].reused {
+			close(g.done[i])
+			closed[i] = true
+			g.stream.emit(g.results[i])
+			continue
+		}
 		if reason := g.awaitNeeds(ctx, i); reason != "" {
 			if ctx.Err() != nil {
 				return
@@ -1384,6 +1401,12 @@ func reportOutcome(res gateResult, opts options, quote func(io.Writer, *lineTrac
 }
 
 func reportRan(res gateResult, opts options, quote func(io.Writer, *lineTracker), stdout, stderr io.Writer) {
+	if res.reused {
+		if !opts.quiet {
+			fmt.Fprintf(stdout, "gate: reused  %s  (inert since %s)\n", res.spec.verdictName(res.spec.label()), res.reusedFrom)
+		}
+		return
+	}
 	if res.code == Success {
 		if !opts.quiet {
 			cached := ""
