@@ -502,6 +502,11 @@ type gateResult struct {
 	// cancelled rather than as the user-signal INTERRUPTED line.
 	cancelled bool
 
+	// ranAt is when the command started; reused is a gate answered from a
+	// stored pass, carrying that pass's ranAt, log and timing.
+	ranAt  time.Time
+	reused bool
+
 	// started records that gate reached the exec, so a gate that produced a
 	// verdict of its own -- including "could not run" -- is told apart from
 	// one whose log could not even be created and never had a command.
@@ -844,6 +849,11 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 			fmt.Fprintf(stderr, "gate: cannot write the result record: %v\n", err)
 		}
 	}
+	if !rec.Partial && rec.Exit == 0 {
+		if err := writeTreePass(ctx, opts.root, rec, time.Now()); err != nil {
+			fmt.Fprintf(stderr, "gate: cannot write the tree pass: %v\n", err)
+		}
+	}
 	// Another worktree of the repository at this HEAD may stand on this pass.
 	if !rec.Partial && !rec.Dirty && rec.Exit == 0 {
 		if path, ok := repoPassPath(ctx, opts.root); ok {
@@ -855,7 +865,7 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 	// Cached passes are skipped: their speed says nothing about a cold run.
 	passed := map[string]int64{}
 	for _, res := range results {
-		if res.outcome() == outcomeRan && res.code == Success && res.cache.label() == "" {
+		if res.outcome() == outcomeRan && !res.reused && res.code == Success && res.cache.label() == "" {
 			passed[res.spec.durationKey()] = res.elapsed.Milliseconds()
 		}
 	}
@@ -1273,7 +1283,7 @@ func runSpan(results []gateResult, serial bool) time.Duration {
 // run whose per-gate lines carry nothing a reader needs.
 func allPassed(results []gateResult) bool {
 	for _, res := range results {
-		if res.outcome() != outcomeRan || res.code != Success || res.fatalErr != nil || res.note != "" || res.logPath == "" {
+		if res.outcome() != outcomeRan || res.reused || res.code != Success || res.fatalErr != nil || res.note != "" || res.logPath == "" {
 			return false
 		}
 	}
@@ -1587,7 +1597,7 @@ func fuzzShell(spec gateSpec) (name string, args []string, stdin io.Reader) {
 func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	opts = opts.withEnv(ctx)
 	spec = scanSinceLastPass(ctx, spec, opts)
-	res := gateResult{spec: spec, logPath: opts.logPath, ran: true}
+	res := gateResult{spec: spec, logPath: opts.logPath, ran: true, ranAt: time.Now()}
 
 	// The throwaway HOME is made once per gate rather than once per run, so a
 	// gate that writes into its HOME cannot reach the next one. Made before

@@ -81,6 +81,12 @@ type result struct {
 	Dir     string `json:"dir,omitempty"`
 	Timeout string `json:"timeout,omitempty"`
 
+	// RanAt is when the gate's command actually ran; a reused gate keeps the
+	// time of the run it was copied from, so chained reuse never refreshes it.
+	RanAt time.Time `json:"ran_at,omitzero"`
+	// Reused marks a gate answered from an ancestor's stored pass.
+	Reused bool `json:"reused,omitempty"`
+
 	// Summary is the bounded output tail on a failed current-run stream line.
 	Summary []string `json:"summary,omitempty"`
 }
@@ -134,6 +140,8 @@ func toResult(res gateResult) result {
 		Display: res.spec.display,
 		Log:     res.logPath,
 		Status:  "ok",
+		RanAt:   res.ranAt,
+		Reused:  res.reused,
 	}
 	code := int(Success)
 	switch res.outcome() {
