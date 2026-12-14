@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Added
 
+- `inert = ["glob", ...]` (top level, or per gate where it replaces the top-level list; `inert = []` opts out): a bare run reuses a gate's stored pass of an ancestor commit up to 24 h old when every path changed since is inert, and prints `gate: reused  NAME  (inert since SHA)`. Convention gates (gitleaks, markdown, canon, workflows) ignore the top-level list.
 - A bare run cancels the still-running gates when a gate that failed in the root's last record fails again, printing `gate: NAME failed again; cancelled the rest`.
 - `--force` gives each gate `GATE_FORCE=1`, so a gate that skips itself on its own record runs too.
 - Top-level `go-test-cache = true` in `.gate.toml` stops gate appending `-count=1` to `GOFLAGS`, so a repo keeps Go's test-result cache.

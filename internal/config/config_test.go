@@ -78,6 +78,23 @@ func TestSerialFalseIsDistinguishableFromUnset(t *testing.T) {
 	qt.Check(t, qt.IsFalse(cfg.Gates["lint"].Serial))
 }
 
+// A gate's own inert list replaces the top-level one, and an empty list is a
+// statement, not silence.
+func TestInertTopLevelAndPerGate(t *testing.T) {
+	home := isolate(t)
+	testutil.Write(t, home, "gate/config.toml", "inert = [\"docs/**\"]\n")
+	root := t.TempDir()
+	testutil.Write(t, root, ProjectFile, "inert = [\"**/*.md\"]\n\n[gates.build]\ninert = []\n\n[gates.lint]\ninert = [\"x/**\"]\n")
+
+	cfg, err := Load(env.Env(os.Environ()), root)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.DeepEquals(cfg.Inert, []string{"**/*.md"}))
+	qt.Check(t, qt.IsTrue(cfg.Gates["build"].HasInert))
+	qt.Check(t, qt.HasLen(cfg.Gates["build"].Inert, 0))
+	qt.Check(t, qt.DeepEquals(cfg.Gates["lint"].Inert, []string{"x/**"}))
+	qt.Check(t, qt.IsFalse(cfg.Gates["test"].HasInert))
+}
+
 // The per-key merge is what Load promises: a project that sets one gate's
 // timeout still inherits the user's settings for every other gate.
 func TestAProjectTimeoutLeavesOtherGatesOnTheirDefaults(t *testing.T) {

@@ -53,6 +53,11 @@ type Gate struct {
 	// further one's whole, because a union could not be shortened.
 	Needs []string
 
+	// Inert replaces the top-level inert list for this gate; HasInert
+	// distinguishes "not set" from a deliberate empty list, which opts out.
+	Inert    []string
+	HasInert bool
+
 	// Timeout bounds this gate alone; zero means no limit. HasTimeout
 	// distinguishes "not set" from a deliberate 0, which mean opposite
 	// things: inherit the default, versus run with no limit at all.
@@ -150,6 +155,11 @@ type Config struct {
 	FailFast    bool
 	HasFailFast bool
 
+	// Inert lists repo-relative path globs ("**" spans directories) whose
+	// change leaves a stored pass of a gate standing. A gate's own list
+	// replaces it; convention gates ignore it.
+	Inert []string
+
 	// GoTestCache leaves Go's test-result cache on for every gate instead of
 	// appending -count=1 to GOFLAGS. Default off.
 	GoTestCache bool
@@ -217,6 +227,7 @@ type File struct {
 	FailFast    *bool     `toml:"fail-fast"`
 	GoTestCache *bool     `toml:"go-test-cache"`
 	Trusted     *[]string `toml:"trusted-orgs"`
+	Inert       *[]string `toml:"inert"`
 	MaxLoad     *float64  `toml:"max-load"`
 	MaxLoadWait *string   `toml:"max-load-wait"`
 	Detect      struct {
@@ -242,6 +253,7 @@ type FileGate struct {
 	Run          string            `toml:"run"`
 	Serial       *bool             `toml:"serial"`
 	Needs        []string          `toml:"needs"`
+	Inert        *[]string         `toml:"inert"`
 	Timeout      *string           `toml:"timeout"`
 	Env          map[string]string `toml:"env"`
 	Dir          *string           `toml:"dir"`
@@ -475,6 +487,13 @@ func (c *Config) mergeLoadWait(f File) (unusable []string) {
 }
 
 // mergeSettings layers the run-wide keys and returns the ones it refused.
+// mergeInert takes the top-level inert list; the nearer file's replaces.
+func (c *Config) mergeInert(f File) {
+	if f.Inert != nil {
+		c.Inert = slices.Clone(*f.Inert)
+	}
+}
+
 func (c *Config) mergeGoTestCache(f File) {
 	if f.GoTestCache != nil {
 		c.GoTestCache = *f.GoTestCache
@@ -529,6 +548,7 @@ func (c *Config) mergeSettings(f File) (unusable []string) {
 	}
 
 	c.mergeGoTestCache(f)
+	c.mergeInert(f)
 
 	unusable = append(unusable, c.mergeLoadWait(f)...)
 
@@ -577,6 +597,12 @@ func mergeGate(name string, merged Gate, g FileGate, path string) (Gate, []strin
 	}
 	if g.Needs != nil {
 		merged.Needs, merged.needsSource = slices.Clone(g.Needs), path
+	}
+	if g.Inert != nil {
+		merged.Inert, merged.HasInert = slices.Clone(*g.Inert), true
+		if merged.Inert == nil {
+			merged.Inert = []string{}
+		}
 	}
 	if g.Timeout != nil {
 		d, err := ParseTimeout(*g.Timeout)
