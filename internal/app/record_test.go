@@ -1064,7 +1064,8 @@ func TestUnchangedTreePartialAndFailedRun(t *testing.T) {
 	marker := filepath.Join(root, "ran")
 	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
 	testutil.Write(t, root, ".gate.toml",
-		"[gates.g0]\nrun = "+strconvQuote("echo ran >> "+marker)+"\n\n[gates.g1]\nrun = \"exit 3\"\n")
+		"[gates.g0]\nrun = "+strconvQuote("echo ran >> "+marker)+"\n\n[gates.g1]\nrun = \"exit 3\"\nneeds = [\"g0\"]\n")
+	// g1 waits for g0, so cancelling the rest when g1 fails again never stops g0 before it writes the marker.
 	committedRepo(t, root)
 
 	runPassed(t, root, "run", "g0")
