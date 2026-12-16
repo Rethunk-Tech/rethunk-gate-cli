@@ -10,7 +10,9 @@
 ---
 
 `gate` runs a project's gates, captures every byte they write to a log, and
-reports the verdict. The wrapped command's exit status passes through unchanged.
+reports the verdict. The wrapped command's exit status passes through unchanged,
+except 77 (automake SKIP): that gate is recorded skipped, the pass is partial,
+and the run still exits 0.
 
 A pipe through `tail` can invert a gate's verdict. `gate` keeps the status
 authoritative and the log complete.

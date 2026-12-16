@@ -496,8 +496,8 @@ type gateResult struct {
 	// ci-no-final-gate check exists to condemn.
 	skipped    bool
 	skipReason string
-	// unmet marks a skip the gate's own `requires` probe caused. It fails
-	// nothing and stops no serial group, but the run is partial.
+	// unmet marks a skip that fails nothing and stops no serial group, but
+	// the run is partial: a `requires` probe, or the command exiting CommandSkip.
 	unmet bool
 
 	// interrupted marks a gate stopped because gate itself was signalled. It
@@ -1347,11 +1347,15 @@ func failedStep(res gateResult) (name, log string) {
 func reportOutcome(res gateResult, opts options, quote func(io.Writer, *lineTracker), stdout, stderr io.Writer) Code {
 	switch res.outcome() {
 	case outcomeSkipped:
-		// Never affects the aggregate: a gate that did not run has no
-		// verdict, and inventing one would be the lie this reports to
-		// avoid. It goes to stderr because it only ever accompanies a
-		// failure.
-		fmt.Fprintf(stderr, "gate: SKIP  %s  (not run: %s)\n", res.spec.verdictName(res.spec.short()), res.skipReason)
+		// Never affects the aggregate: a skip is not a verdict, and
+		// inventing one would be the lie this reports to avoid. It
+		// goes to stderr because it only ever accompanies a failure
+		// or a partial pass.
+		if res.started {
+			fmt.Fprintf(stderr, "gate: SKIP  %s  (%s)\n", res.spec.verdictName(res.spec.short()), res.skipReason)
+		} else {
+			fmt.Fprintf(stderr, "gate: SKIP  %s  (not run: %s)\n", res.spec.verdictName(res.spec.short()), res.skipReason)
+		}
 	case outcomeNoRun:
 		// No command, so no verdict to pass through: gate's own failure,
 		// printed by the caller, is the whole report.
@@ -1612,6 +1616,40 @@ func fuzzShell(spec gateSpec) (name string, args []string, stdin io.Reader) {
 	return spec.argv[0], spec.argv[1:], nil
 }
 
+// setWaitOutcome is how the command ended: timeout and interrupt outrank
+// the wait status, then not-found, then the exit code, including CommandSkip.
+func setWaitOutcome(res *gateResult, runErr error, runCtx context.Context, spec gateSpec, opts options, stopped bool) {
+	switch {
+	case stopped && spec.timeout > 0 && errors.Is(runCtx.Err(), context.DeadlineExceeded):
+		// Checked before the exit status, because the kill makes a timed-out
+		// gate look signalled. It was not: it was stopped, and saying so is
+		// the difference between "your tests are broken" and "your tests are
+		// slower than the limit".
+		res.timedOut = true
+		res.code = TimedOut
+	case stopped && errors.Is(runCtx.Err(), context.Canceled):
+		// Checked before the exit status for the same reason a timeout is:
+		// the kill makes an interrupted gate look signalled, and it was not
+		// -- it was stopped.
+		res.interrupted = true
+		res.cancelled = opts.cancelsRest()
+		res.code = Interrupted
+	case runErr != nil && (isNotFound(runErr) || isUnexecutable(runErr)):
+		res.notFound = true
+		res.cause = startFailure(runErr)
+		res.code = NotFound
+	default:
+		res.code = resolveCode(runErr)
+	}
+	if res.code == CommandSkip && !res.timedOut && !res.interrupted && !res.notFound {
+		// The command judged itself out of this tree; that is not a pass,
+		// and not a failure of the run.
+		res.skipped = true
+		res.unmet = true
+		res.skipReason = "command skip"
+	}
+}
+
 // runOne runs a single gate, sending every byte it writes to a log file and
 // keeping only a bounded summary in memory.
 func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
@@ -1757,28 +1795,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 	}
 	res.cache = cache.verdict()
 
-	switch {
-	case stopped && spec.timeout > 0 && errors.Is(runCtx.Err(), context.DeadlineExceeded):
-		// Checked before the exit status, because the kill makes a timed-out
-		// gate look signalled. It was not: it was stopped, and saying so is
-		// the difference between "your tests are broken" and "your tests are
-		// slower than the limit".
-		res.timedOut = true
-		res.code = TimedOut
-	case stopped && errors.Is(runCtx.Err(), context.Canceled):
-		// Checked before the exit status for the same reason a timeout is:
-		// the kill makes an interrupted gate look signalled, and it was not
-		// -- it was stopped.
-		res.interrupted = true
-		res.cancelled = opts.cancelsRest()
-		res.code = Interrupted
-	case runErr != nil && (isNotFound(runErr) || isUnexecutable(runErr)):
-		res.notFound = true
-		res.cause = startFailure(runErr)
-		res.code = NotFound
-	default:
-		res.code = resolveCode(runErr)
-	}
+	setWaitOutcome(&res, runErr, runCtx, spec, opts, stopped)
 	if memoryKillLabel(int(res.code), cgroupOOMCount(ctx) > opts.oomBase, opts.memory) != "" {
 		res.oom = true
 		res.memory = capInForce(ctx, opts.memory)

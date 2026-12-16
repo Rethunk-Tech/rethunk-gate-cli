@@ -9,12 +9,18 @@ import (
 // gate is a wrapper, so the wrapped command's status passes through byte for
 // byte, including values that collide with the ones named here: a command
 // exiting 129 makes gate exit 129. These apply only where gate could not run
-// the command at all -- the same property a shell has.
+// the command at all -- the same property a shell has -- except CommandSkip,
+// which is the command's own status and is recorded as skipped, not passed.
 type Code int
 
 const (
 	// Success is the wrapped command's own success.
 	Success Code = 0
+
+	// CommandSkip is automake's and TAP's skip status. A wrapped command
+	// that exits 77 is recorded skipped, not passed; the run still exits 0
+	// and the result is partial, so a later bare run does not reuse it.
+	CommandSkip Code = 77
 
 	// Findings is a verb that ran and reported problems (actions-allowed).
 	Findings Code = 1

@@ -58,7 +58,9 @@ const gateHelpText = `usage: gate [-C <path>] [flags] [<command> [args...]]
 
 gate runs a project's gates, keeps their complete output in a log, and prints
 one line. The command's exit status is the verdict, passed through unchanged --
-unlike a pipe through tail, which replaces it with its own.
+unlike a pipe through tail, which replaces it with its own. Exit 77 (automake
+SKIP) is the exception: that gate is recorded skipped, the pass is partial, and
+the run still exits 0, so a later bare gate does not reuse it as a full pass.
 
 With no command, gate detects the project's gates and runs them, except
 browser e2e suites, which are opt-in: --e2e adds them, and 'gate run <name>'

@@ -171,6 +171,43 @@ func TestSkipRunWritesAPartialRecordNeverReusedAsFull(t *testing.T) {
 	qt.Check(t, qt.Not(qt.StringContains(stdout, "unchanged since")), qt.Commentf("a partial pass answered a bare run: %q", stdout))
 }
 
+// A command that exits 77 judged itself skipped, so the record is partial and
+// a later bare run must not treat it as a full pass; a real pass still reuses.
+func TestCommandSkipExitWritesAPartialRecordNeverReusedAsFull(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.alpha]\nrun = \"exit 77\"\n[gates.beta]\nrun = \"true\"\n")
+	committedRepo(t, root)
+
+	_, stderr, code := runGateTest(t, "-C", root)
+	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
+	qt.Check(t, qt.StringContains(stderr, "gate: SKIP  alpha  exit 77  (command skip)"))
+	var rec record
+	recJSON, _, recCode := runGateTest(t, "-C", root, "--json", "record")
+	qt.Check(t, qt.Not(qt.Equals(recCode, Success)))
+	qt.Assert(t, qt.IsNil(json.Unmarshal([]byte(recJSON), &rec)))
+	qt.Check(t, qt.IsTrue(rec.Partial))
+	qt.Check(t, qt.Equals(rec.Gates[0].Status, "skipped"))
+
+	stdout := runPassed(t, root)
+	qt.Check(t, qt.Not(qt.StringContains(stdout, "unchanged since")), qt.Commentf("a self-skip pass answered a bare run: %q", stdout))
+}
+
+func TestFullPassStillReusesTheRecordedRun(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "help:\n\t@echo nothing to do\n")
+	testutil.Write(t, root, ".gate.toml", "[gates.alpha]\nrun = \"true\"\n[gates.beta]\nrun = \"true\"\n")
+	committedRepo(t, root)
+
+	runPassed(t, root)
+	stdout := runPassed(t, root)
+	qt.Check(t, qt.StringContains(stdout, "unchanged since"), qt.Commentf("a full pass was not reused: %q", stdout))
+}
+
 func TestVersionJSON(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{{"--json", "--version"}, {"--version", "--json"}} {

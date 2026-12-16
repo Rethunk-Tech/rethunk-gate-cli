@@ -6,6 +6,10 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A gate command that exits 77 (automake / TAP SKIP) is recorded skipped, not passed: the run still exits 0, the result is partial, and a later bare `gate` does not reuse it.
+
 ## [0.12.0] - 2026-12-14
 
 ### Fixed

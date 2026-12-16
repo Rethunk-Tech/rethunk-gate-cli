@@ -126,6 +126,10 @@ a kept gate that `needs` a skipped one, exits 129. The pass is `partial`, so
 it never stands in for a full one; `--list` and `--json` show each as a skipped row (`skipped_by` is `--skip`, `group` -1) and a note says what was
 skipped. Not combined with `gate run`, `quick`, `--failed` or a named command.
 
+A gate command that exits **77** (automake / TAP SKIP) is the same kind of
+hole: that gate is recorded `skipped`, the pass is `partial`, and the run
+exits 0. A later bare `gate` does not reuse it.
+
 ### Usage errors
 
 Flag errors use the two-dash spelling and name what was meant (`--lst`: did
@@ -1086,7 +1090,8 @@ with the codes below**. These apply only when `gate` could not run it.
 
 | Code | Meaning |
 | --- | --- |
-| 0 | The command succeeded |
+| 0 | The command succeeded; also a command that exited 77 (skip), recorded as skipped |
+| 77 | The command reported skip (automake/TAP). Gate records that gate skipped and the pass partial; the run still exits 0 |
 | 124 | Timed out and was killed |
 | 127 | Could not be executed |
 | 128 | `gate` could not proceed (log, unresolved command line) |
