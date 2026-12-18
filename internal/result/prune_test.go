@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,27 @@ func assertSurvivors(t *testing.T, dir string, want map[string]bool) {
 	}
 }
 
+type countReader struct {
+	*strings.Reader
+	read int
+}
+
+func (r *countReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.read += n
+	return n, err
+}
+
+func TestPruneReadsOnlyTheRecordRootHeader(t *testing.T) {
+	t.Parallel()
+	body := `{"schema":3,"root":"/gone","gates":[` + strings.Repeat(`{"name":"gate","status":"ok"},`, 500) + `{}]}`
+	reader := &countReader{Reader: strings.NewReader(body)}
+	root, err := readRecordRoot(reader)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(root, "/gone"))
+	qt.Check(t, qt.IsTrue(reader.read < len(body)))
+}
+
 func TestPruneRemovesOldRecordsOfGoneRoots(t *testing.T) {
 	dir := stateSubdir(t, "results")
 	live := t.TempDir()
@@ -70,9 +92,19 @@ func TestPruneWalksRepoPasses(t *testing.T) {
 	agedRecord(t, dir, "gone.json", "/nonexistent/x", 2*time.Hour)
 	agedRecord(t, dir, "young.json", "/nonexistent/y", 0)
 	agedRecord(t, dir, "live.json", live, 2*time.Hour)
+	goneTrees := filepath.Join(dir, "gone.trees")
+	qt.Assert(t, qt.IsNil(os.Mkdir(goneTrees, 0o700)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(goneTrees, "tree.json"), []byte("{}"), 0o600)))
+	orphanTrees := filepath.Join(dir, "orphan.trees")
+	qt.Assert(t, qt.IsNil(os.Mkdir(orphanTrees, 0o700)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(orphanTrees, "tree.json"), []byte("{}"), 0o600)))
 
 	qt.Check(t, qt.Equals(Prune(env.Env(os.Environ()), time.Hour), 1))
 	assertSurvivors(t, dir, map[string]bool{"gone.json": false, "young.json": true, "live.json": true})
+	_, err := os.Stat(goneTrees)
+	qt.Check(t, qt.ErrorIs(err, os.ErrNotExist))
+	_, err = os.Stat(orphanTrees)
+	qt.Check(t, qt.ErrorIs(err, os.ErrNotExist))
 }
 
 // Records of gone roots beyond the cap go oldest first even inside the age; a

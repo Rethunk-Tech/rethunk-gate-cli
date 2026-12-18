@@ -2,6 +2,7 @@ package result
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,7 +25,11 @@ func Prune(e env.Env, maxAge time.Duration) (removed int) {
 		return 0
 	}
 	for _, sub := range []string{"results", "repos"} {
-		removed += pruneDir(filepath.Join(state, "gate", sub), maxAge, maxGoneRecords)
+		dir := filepath.Join(state, "gate", sub)
+		removed += pruneDir(dir, maxAge, maxGoneRecords)
+		if sub == "repos" {
+			pruneOrphanRepoTrees(dir)
+		}
 	}
 	return removed
 }
@@ -42,7 +47,25 @@ func dropRecord(dir, stem string) bool {
 	for _, ext := range siblingExts {
 		_ = os.Remove(filepath.Join(dir, stem+ext))
 	}
+	_ = os.RemoveAll(filepath.Join(dir, stem+".trees"))
 	return true
+}
+
+func pruneOrphanRepoTrees(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || !strings.HasSuffix(name, ".trees") {
+			continue
+		}
+		stem := strings.TrimSuffix(name, ".trees")
+		if _, err := os.Stat(filepath.Join(dir, stem+".json")); os.IsNotExist(err) {
+			_ = os.RemoveAll(filepath.Join(dir, name))
+		}
+	}
 }
 
 func pruneDir(dir string, maxAge time.Duration, limit int) (removed int) {
@@ -65,18 +88,12 @@ func pruneDir(dir string, maxAge time.Duration, limit int) (removed int) {
 		if err != nil {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // a name read from the results dir
+		root, err := recordRoot(filepath.Join(dir, name))
 		if err != nil {
 			continue
 		}
-		var rec struct {
-			Root string `json:"root"`
-		}
-		if json.Unmarshal(data, &rec) != nil {
-			continue
-		}
-		if rec.Root != "" {
-			if _, err := os.Stat(rec.Root); !os.IsNotExist(err) {
+		if root != "" {
+			if _, err := os.Stat(root); !os.IsNotExist(err) {
 				continue
 			}
 		}
@@ -97,6 +114,48 @@ func pruneDir(dir string, maxAge time.Duration, limit int) (removed int) {
 		}
 	}
 	return removed
+}
+
+func recordRoot(path string) (string, error) {
+	file, err := os.Open(path) //nolint:gosec // a name read from the results dir
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = file.Close() }()
+	return readRecordRoot(file)
+}
+
+func readRecordRoot(reader io.Reader) (string, error) {
+	decoder := json.NewDecoder(io.LimitReader(reader, 4096))
+	open, err := decoder.Token()
+	if err != nil {
+		return "", err
+	}
+	if open != json.Delim('{') {
+		return "", io.EOF
+	}
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return "", err
+		}
+		name, ok := key.(string)
+		if !ok {
+			return "", io.EOF
+		}
+		if name == "root" {
+			var root string
+			if err := decoder.Decode(&root); err != nil {
+				return "", err
+			}
+			return root, nil
+		}
+		var ignored json.RawMessage
+		if err := decoder.Decode(&ignored); err != nil {
+			return "", err
+		}
+	}
+	return "", nil
 }
 
 // isSibling reports whether a file name is one of the files kept beside a record.
