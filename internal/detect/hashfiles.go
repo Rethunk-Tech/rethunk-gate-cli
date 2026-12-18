@@ -2,7 +2,6 @@ package detect
 
 import (
 	"context"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -97,26 +96,7 @@ func matchesAnyFile(ctx context.Context, root string, globs []string) bool {
 	files := projectFiles(ctx, root)
 	return slices.ContainsFunc(files, func(rel string) bool {
 		return slices.ContainsFunc(globs, func(g string) bool {
-			return globMatch(strings.Split(strings.TrimPrefix(g, "./"), "/"), strings.Split(rel, "/"))
+			return globSegments(strings.Split(strings.TrimPrefix(g, "./"), "/"), strings.Split(rel, "/"))
 		}) && Exists(filepath.Join(root, filepath.FromSlash(rel)))
 	})
-}
-
-func globMatch(pat, name []string) bool {
-	if len(pat) == 0 {
-		return len(name) == 0
-	}
-	if pat[0] == "**" {
-		for k := 0; k <= len(name); k++ {
-			if globMatch(pat[1:], name[k:]) {
-				return true
-			}
-		}
-		return false
-	}
-	if len(name) == 0 {
-		return false
-	}
-	ok, _ := path.Match(pat[0], name[0])
-	return ok && globMatch(pat[1:], name[1:])
 }
