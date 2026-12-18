@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- Temp and isolated-home sweeps preserve runs from other PID namespaces.
 - Streaming gate output reuses its line buffer instead of allocating for every line.
 - The allowed-actions check rejects oversized or non-regular workflow and local action files instead of reading them without a bound.
 - Result checks ask Git's index only for the skip-worktree or assume-unchanged paths when there are few of them, instead of listing every entry.

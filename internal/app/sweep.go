@@ -43,7 +43,29 @@ const orphanBuildAge = 24 * time.Hour
 // go-build and fixture directories here rather than in the shared directory,
 // and the run removes them all at once when it ends.
 func newRunTempDir(base string) (string, error) {
-	return os.MkdirTemp(base, runTempPrefix+strconv.FormatInt(int64(os.Getpid()), 36)+"-")
+	return os.MkdirTemp(base, runDirPrefix(runTempPrefix))
+}
+
+func runDirPrefix(prefix string) string {
+	ns := pidNamespace()
+	if ns == "" {
+		ns = "unknown"
+	}
+	return prefix + strconv.FormatInt(int64(os.Getpid()), 36) + "-" + ns + "-"
+}
+
+func sameRunNamespace(name, prefix string) bool {
+	rest := strings.TrimPrefix(name, prefix)
+	_, rest, ok := strings.Cut(rest, "-")
+	if !ok {
+		return true
+	}
+	ns, _, tagged := strings.Cut(rest, "-")
+	if !tagged {
+		return true
+	}
+	ours := pidNamespace()
+	return ours != "" && ns == ours
 }
 
 // sweepOrphans removes what killed runs left behind and reports how many
@@ -106,6 +128,9 @@ func sweepHomes(base string) (n int) {
 	}
 	for _, e := range entries {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), isolatedHomePrefix) {
+			continue
+		}
+		if !sameRunNamespace(e.Name(), isolatedHomePrefix) {
 			continue
 		}
 		// A name without a readable pid predates the pid, and ages out.
@@ -192,6 +217,9 @@ func sweepTemp(base string) (runs, builds int) {
 		isRun := strings.HasPrefix(name, runTempPrefix)
 		switch {
 		case isRun:
+			if !sameRunNamespace(name, runTempPrefix) {
+				continue
+			}
 			// A name this sweep cannot read a pid from is not something it
 			// made, so it is left alone rather than guessed at.
 			if pid, ok := pidFromName(name, runTempPrefix); !ok || pidAlive(pid) {
@@ -227,14 +255,16 @@ func isGoWorkDir(name string) bool {
 	return ok && strings.TrimLeft(rest, "0123456789") == ""
 }
 
-// pidFromName reads the pid out of the <prefix><base-36 pid>-<decimal digits>
-// name os.MkdirTemp makes; any other name is somebody else's directory.
+// pidFromName reads a pid from a legacy or namespace-tagged temp directory.
 func pidFromName(name, prefix string) (int, bool) {
 	rest, ok := strings.CutPrefix(name, prefix)
 	if !ok {
 		return 0, false
 	}
 	num, suffix, ok := strings.Cut(rest, "-")
+	if _, taggedSuffix, tagged := strings.Cut(suffix, "-"); tagged {
+		suffix = taggedSuffix
+	}
 	if !ok || suffix == "" || strings.TrimLeft(suffix, "0123456789") != "" {
 		return 0, false
 	}

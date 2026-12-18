@@ -145,6 +145,38 @@ func TestSweepRemovesADeadRunsTempDirAndKeepsALiveOne(t *testing.T) {
 	qt.Check(t, qt.IsTrue(exists(freshBuild)), qt.Commentf("a go-build dir inside the day was removed"))
 }
 
+func TestSweepRespectsPIDNamespaces(t *testing.T) {
+	ns := pidNamespace()
+	if ns == "" {
+		t.Skip("pid namespace unavailable")
+	}
+	other := "pid:[0]"
+	if other == ns {
+		other = "pid:[1]"
+	}
+	for _, prefix := range []string{runTempPrefix, isolatedHomePrefix} {
+		t.Run(prefix, func(t *testing.T) {
+			base := t.TempDir()
+			pid := strconv.FormatInt(int64(deadPID(t)), 36)
+			ours := filepath.Join(base, prefix+pid+"-"+ns+"-1")
+			foreign := filepath.Join(base, prefix+pid+"-"+other+"-2")
+			unknown := filepath.Join(base, prefix+pid+"-unknown-3")
+			for _, dir := range []string{ours, foreign, unknown} {
+				qt.Assert(t, qt.IsNil(os.Mkdir(dir, 0o700)))
+				aged(t, dir, orphanRunAge+time.Minute)
+			}
+			if prefix == runTempPrefix {
+				sweepTemp(base)
+			} else {
+				sweepHomes(base)
+			}
+			qt.Check(t, qt.IsFalse(exists(ours)))
+			qt.Check(t, qt.IsTrue(exists(foreign)))
+			qt.Check(t, qt.IsTrue(exists(unknown)))
+		})
+	}
+}
+
 // A sweep that removed nothing says nothing: the line was on every run, and
 // 491 of those in a log are noise.
 func TestSweepReportsItsCounts(t *testing.T) {
