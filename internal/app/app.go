@@ -1894,7 +1894,7 @@ func (st *runState) install(ctx context.Context, project detect.Project, pre str
 	if len(project.Installs) > 0 && !installsOff(ctx) {
 		st.opts.seen = nil
 	}
-	return frozenInstall(ctx, project, st.timeout, stderr)
+	return frozenInstall(ctx, project, st.timeout, st.opts.tail, stderr)
 }
 
 func installsOff(ctx context.Context) bool {
@@ -1914,7 +1914,7 @@ func installsOff(ctx context.Context) bool {
 // process group so a stop reaches the postinstall scripts the package manager
 // started, and it is bounded by the run's timeout, because a stalled
 // `bun install` otherwise hangs gate with no log and no limit.
-func frozenInstall(ctx context.Context, project detect.Project, timeout time.Duration, stderr io.Writer) Code {
+func frozenInstall(ctx context.Context, project detect.Project, timeout time.Duration, tail int, stderr io.Writer) Code {
 	if len(project.Installs) == 0 {
 		return Success
 	}
@@ -1931,7 +1931,7 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 			runCtx, cancel = withLimit(ctx, timeout)
 			defer cancel()
 		}
-		code, stopped := runInstall(runCtx, install, project.Root, stderr)
+		code, stopped := runInstall(runCtx, install, project.Root, tail, stderr)
 		switch {
 		case code == Success:
 			continue
@@ -1948,16 +1948,16 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 
 // runInstall runs one install, quoting its output on stderr only where it
 // failed, and returns its status and whether a stop signal ended it.
-func runInstall(ctx context.Context, install detect.Install, root string, stderr io.Writer) (code Code, stopped bool) {
+func runInstall(ctx context.Context, install detect.Install, root string, tail int, stderr io.Writer) (code Code, stopped bool) {
 	cmd := env.From(ctx).Command(ctx, install.Argv[0], install.Argv[1:]...)
 	finishStop := armStop(ctx, cmd)
 	cmd.Dir = install.Dir
 	// An install has no log to name; its directory keeps the entry its own.
 	runEntry, runPairs := activeRunEnv("(install in " + install.Dir + ")")
 	cmd.Env = append(markRoot(env.From(ctx), root), runPairs...)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	tracker := newLineTracker(tail)
+	cmd.Stdout = tracker
+	cmd.Stderr = tracker
 	err := cmd.Start()
 	var childStart uint64
 	if err == nil {
@@ -1971,7 +1971,7 @@ func runInstall(ctx context.Context, install detect.Install, root string, stderr
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 		return Success, stopped
 	}
-	_, _ = stderr.Write(out.Bytes())
+	writeFailureRegion(stderr, tracker)
 	return resolveCode(err), stopped
 }
 

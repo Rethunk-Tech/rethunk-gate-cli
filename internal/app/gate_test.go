@@ -3481,6 +3481,23 @@ func TestAFailedFrozenInstallFailsTheRunBeforeAnyGate(t *testing.T) {
 	qt.Check(t, qt.IsFalse(exists(marker)), qt.Commentf("a gate ran after the install failed"))
 }
 
+func TestFailedInstallQuotesOnlyItsTail(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	proj := detect.Project{Root: root, Installs: []detect.Install{{
+		Dir:  root,
+		Argv: []string{"sh", "-c", `printf 'install-first\n'; i=1; while [ "$i" -le 40 ]; do printf 'install line %s\n' "$i"; i=$((i + 1)); done; exit 7`},
+	}}}
+	var stderr bytes.Buffer
+	st := &runState{opts: options{tail: 3}, timeout: time.Minute}
+
+	code := st.install(testCtx(t), proj, "", &stderr)
+
+	qt.Check(t, qt.Equals(code, Code(7)), qt.Commentf("stderr = %q", stderr.String()))
+	qt.Check(t, qt.StringContains(stderr.String(), "install line 40"))
+	qt.Check(t, qt.Not(qt.StringContains(stderr.String(), "\ninstall-first\n")))
+}
+
 // A uv.lock syncs once, from the directory that holds it, before any gate.
 // --list, --json, and a command named on the argv install nothing.
 func TestUvSyncLockedRunsInTheWorkspaceBeforeTheGates(t *testing.T) {
@@ -4028,7 +4045,7 @@ func TestInstallExitingZeroWithAChildHoldingItsOutputSucceeds(t *testing.T) {
 	root := t.TempDir()
 	proj := detect.Project{Root: root, Installs: []detect.Install{{Dir: root, Argv: []string{"sh", "-c", "(sleep 4 &); echo installed; exit 0"}}}}
 	var stderr bytes.Buffer
-	code := frozenInstall(testCtx(t), proj, time.Minute, &stderr)
+	code := frozenInstall(testCtx(t), proj, time.Minute, defaultTail, &stderr)
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr.String()))
 }
 
@@ -4041,7 +4058,7 @@ func TestInstallDeadlineDuringThePipeWaitKeepsItsFailure(t *testing.T) {
 	expireDeadlineWhen(t, exited(pidFile))
 	proj := detect.Project{Root: root, Installs: []detect.Install{{Dir: root, Argv: []string{"sh", "-c", "(sleep 20 &); echo $$ > " + pidFile + "; exit 7"}}}}
 	var stderr bytes.Buffer
-	code := frozenInstall(testCtx(t), proj, time.Minute, &stderr)
+	code := frozenInstall(testCtx(t), proj, time.Minute, defaultTail, &stderr)
 	qt.Check(t, qt.Equals(code, Code(7)), qt.Commentf("stderr = %q", stderr.String()))
 	qt.Check(t, qt.Not(qt.StringContains(stderr.String(), "killed on timeout")))
 }
