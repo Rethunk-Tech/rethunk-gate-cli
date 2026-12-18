@@ -447,6 +447,21 @@ func TestANeedsCycleNamesTheFileThatSetNeeds(t *testing.T) {
 	qt.Check(t, qt.IsFalse(strings.Contains(err.Error(), filepath.Base(ProjectFile))), qt.Commentf("error = %v", err))
 }
 
+func TestProjectCanClearInheritedNeedsCycle(t *testing.T) {
+	home := isolate(t)
+	testutil.Write(t, home, "gate/config.toml", "[gates.a]\nrun = \"true\"\nneeds = [\"b\"]\n\n[gates.b]\nrun = \"true\"\nneeds = [\"a\"]\n")
+	root := t.TempDir()
+	testutil.Write(t, root, ProjectFile, "[gates.a]\nneeds = []\n")
+
+	cfg, err := Load(env.Env(os.Environ()), root)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if got := cfg.Gates["a"].Needs; got == nil || len(got) != 0 {
+		t.Fatalf("gates.a needs = %#v, want an empty slice", got)
+	}
+}
+
 func TestLockScope(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
