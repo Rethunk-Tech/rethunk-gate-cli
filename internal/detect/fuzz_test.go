@@ -1,6 +1,8 @@
 package detect
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,12 +10,29 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/go-quicktest/qt"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
+
+type fuzzOpenOnlyFS struct{ fs.FS }
+
+func (f fuzzOpenOnlyFS) ReadFile(string) ([]byte, error) {
+	return nil, errors.New("whole-file read")
+}
+
+func TestFuzzTargetsScansIncrementally(t *testing.T) {
+	data := strings.Repeat("// filler\n", 10_000) + "func FuzzAfterLargePrefix(f *testing.F) {}\n"
+	files := fuzzOpenOnlyFS{fstest.MapFS{
+		"f_test.go": &fstest.MapFile{Data: []byte(data)},
+	}}
+	targets, ok := fuzzTargets(files, "f_test.go")
+	qt.Assert(t, qt.IsTrue(ok))
+	qt.Check(t, qt.DeepEquals(targets, []string{"FuzzAfterLargePrefix"}))
+}
 
 func TestFuzzGatesNamesEachTargetAndSkipsModulesWithout(t *testing.T) {
 	root := t.TempDir()

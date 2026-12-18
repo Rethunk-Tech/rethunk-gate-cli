@@ -1,8 +1,9 @@
 package detect
 
 import (
-	"bytes"
+	"bufio"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -70,23 +71,18 @@ func fuzzGates(root string) []Gate {
 		if !strings.HasSuffix(p, "_test.go") {
 			return nil
 		}
-		body, err := readSmallFS(fsys, p)
-		if err != nil {
-			return nil //nolint:nilerr // an unreadable file holds no targets
-		}
-		// Every match holds this literal, and scanning for it is far cheaper
-		// than the multiline regex over each test file.
-		if !bytes.Contains(body, []byte("*testing.F)")) {
+		found, ok := fuzzTargets(fsys, p)
+		if !ok {
 			return nil
 		}
-		for _, m := range fuzzTarget.FindAllSubmatch(body, -1) {
+		for _, target := range found {
 			dir := "./" + path.Dir(p)
 			// The script splits "dir:Target" at the first colon and reads one
 			// directory per line.
 			if strings.ContainsAny(dir, ":\n") {
 				continue
 			}
-			targets[dir] = append(targets[dir], string(m[1]))
+			targets[dir] = append(targets[dir], target)
 		}
 		return nil
 	})
@@ -104,6 +100,30 @@ func fuzzGates(root string) []Gate {
 		}
 	}
 	return []Gate{{Name: "fuzz", Argv: argv, Source: FuzzSource, Summary: fmt.Sprintf("go test -fuzz (%d targets)", len(argv)-4)}}
+}
+
+// fuzzTargets scans one bounded test file a line at a time, retaining only
+// fuzz declarations instead of the full file.
+func fuzzTargets(fsys fs.FS, name string) ([]string, bool) {
+	file, err := fsys.Open(name)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = file.Close() }()
+
+	limited := &io.LimitedReader{R: file, N: maxProjectFileBytes + 1}
+	scanner := bufio.NewScanner(limited)
+	scanner.Buffer(make([]byte, 4096), maxProjectFileBytes)
+	var targets []string
+	for scanner.Scan() {
+		for _, match := range fuzzTarget.FindAllSubmatch(scanner.Bytes(), -1) {
+			targets = append(targets, string(match[1]))
+		}
+	}
+	if scanner.Err() != nil || limited.N == 0 {
+		return nil, false
+	}
+	return targets, true
 }
 
 // FuzzParallel is each target's -parallel. Four targets run at once, so the
