@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
@@ -24,26 +22,6 @@ import (
 // documented example — "Cached: 2 cached, 2 total ... Time: 20ms >>> FULL
 // TURBO", exit 0 — passed a run where nothing had executed in 20ms; that is
 // the gap this closes.
-
-// turboCacheRe matches turbo's own summary line, present on every turbo run
-// whether or not anything was cached: "Cached:    2 cached, 4 total". The
-// counts are turbo's, not an inference from timing, so a partial cache is as
-// exact as a full one.
-var turboCacheRe = regexp.MustCompile(`^Cached:\s+(\d+)\s+cached,\s+(\d+)\s+total$`)
-
-// goTestLineRe matches one package's line from `go test`: "ok  \t<pkg>\t(cached)"
-// for a cached pass, "ok  \t<pkg>\t0.004s" for a fresh one, or a FAIL with a
-// real duration -- go never caches a failing package, so FAIL never pairs
-// with "(cached)", but the pattern allows it rather than assuming.
-var goTestLineRe = regexp.MustCompile(`^(ok|FAIL)\s+\S+\s+(\(cached\)|[0-9.]+s)$`)
-
-// makeUpToDateRe matches GNU make's line for a target it skipped on a
-// timestamp: "make: 'test' is up to date." (older make quotes with
-// backticks instead). Unlike turbo and go test, make prints no count of how
-// many targets it considered, so this alone cannot say partial from full --
-// cacheScanner.verdict resolves that by requiring every other line of output
-// to agree.
-var makeUpToDateRe = regexp.MustCompile(`^make: [\x60'].* is up to date\.$`)
 
 // cacheVerdict is what a gate's own output said about whether it did the
 // work or a cache answered for it. It never reaches gateResult.code: the
@@ -135,22 +113,9 @@ func (s *cacheScanner) appendPartial(p []byte) {
 
 func (s *cacheScanner) finishLine() {
 	line := bytes.TrimSpace(s.partial.Bytes())
-	// Every pattern is anchored on one of these literals, so any other line
-	// is counted without a string or a regexp.
-	marker := false
-	for _, prefix := range cacheMarkerPrefixes {
-		marker = marker || bytes.HasPrefix(line, prefix)
-	}
-	switch {
-	case marker:
-		s.observe(string(line))
-	case len(line) > 0:
-		s.nonBlankLines++
-	}
+	s.observe(line)
 	s.partial.Reset()
 }
-
-var cacheMarkerPrefixes = [][]byte{[]byte("Cached:"), []byte("ok"), []byte("FAIL"), []byte("make: ")}
 
 // close finalises a stream that ended mid-line, the same reason
 // lineTracker.close exists.
@@ -160,31 +125,97 @@ func (s *cacheScanner) close() {
 	}
 }
 
-func (s *cacheScanner) observe(line string) {
-	if line == "" {
+func (s *cacheScanner) observe(line []byte) {
+	if len(line) == 0 {
 		return
 	}
 	s.nonBlankLines++
 
-	if m := turboCacheRe.FindStringSubmatch(line); m != nil {
-		cached, err1 := strconv.Atoi(m[1])
-		total, err2 := strconv.Atoi(m[2])
-		if err1 == nil && err2 == nil && total > 0 {
+	if bytes.HasPrefix(line, []byte("Cached:")) {
+		fields, n := cacheFields(line)
+		if n != 5 || !bytes.Equal(fields[0], []byte("Cached:")) ||
+			!bytes.Equal(fields[2], []byte("cached,")) || !bytes.Equal(fields[4], []byte("total")) {
+			return
+		}
+		cached, ok1 := cacheInt(fields[1])
+		total, ok2 := cacheInt(fields[3])
+		if ok1 && ok2 && total > 0 {
 			s.turboCached += cached
 			s.turboTotal += total
 		}
 		return
 	}
-	if m := goTestLineRe.FindStringSubmatch(line); m != nil {
+	if bytes.HasPrefix(line, []byte("ok")) || bytes.HasPrefix(line, []byte("FAIL")) {
+		fields, n := cacheFields(line)
+		if n != 3 ||
+			(!bytes.Equal(fields[0], []byte("ok")) && !bytes.Equal(fields[0], []byte("FAIL"))) {
+			return
+		}
+		duration := fields[2]
+		cached := bytes.Equal(duration, []byte("(cached)"))
+		if !cached && !cacheDuration(duration) {
+			return
+		}
 		s.goTotal++
-		if m[2] == "(cached)" {
+		if cached {
 			s.goCached++
 		}
 		return
 	}
-	if makeUpToDateRe.MatchString(line) {
+	if bytes.HasPrefix(line, []byte("make: ")) && len(line) >= len("make: ' is up to date.") &&
+		(line[6] == '\'' || line[6] == '`') && bytes.HasSuffix(line, []byte(" is up to date.")) {
 		s.makeUpToDateLines++
 	}
+}
+
+func cacheDuration(duration []byte) bool {
+	if len(duration) < 2 || duration[len(duration)-1] != 's' {
+		return false
+	}
+	for _, c := range duration[:len(duration)-1] {
+		if (c < '0' || c > '9') && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+// cacheFields uses the ASCII whitespace recognized by Go's regexp \s.
+func cacheFields(line []byte) ([5][]byte, int) {
+	var fields [5][]byte
+	n := 0
+	for len(line) > 0 {
+		if n == len(fields) {
+			return fields, -1
+		}
+		i := 0
+		for i < len(line) && !cacheSpace(line[i]) {
+			i++
+		}
+		fields[n] = line[:i]
+		n++
+		line = line[i:]
+		for len(line) > 0 && cacheSpace(line[0]) {
+			line = line[1:]
+		}
+	}
+	return fields, n
+}
+
+func cacheSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
+}
+
+func cacheInt(field []byte) (int, bool) {
+	n := 0
+	maxInt := int(^uint(0) >> 1)
+	for _, c := range field {
+		if c < '0' || c > '9' || n > (maxInt-int(c-'0'))/10 {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n, len(field) > 0
 }
 
 // verdict resolves what was observed. Turbo's summary line is authoritative

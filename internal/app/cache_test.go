@@ -93,6 +93,52 @@ func TestAnUnrecognisedOutputShapeReportsNothing(t *testing.T) {
 	qt.Assert(t, qt.IsFalse(s.verdict().partial()))
 }
 
+func TestCacheMarkerShapes(t *testing.T) {
+	tests := []struct {
+		line string
+
+		turboCached, turboTotal, goCached, goTotal, makeLines int
+	}{
+		{"Cached: 2 cached, 3 total", 2, 3, 0, 0, 0},
+		{"Cached:\t2  cached,\t3 total", 2, 3, 0, 0, 0},
+		{"Cached: 2 cached, 3 total garbage", 0, 0, 0, 0, 0},
+		{"Cached: 2 cached, total", 0, 0, 0, 0, 0},
+		{"Cached: 2 cached , 3 total", 0, 0, 0, 0, 0},
+		{"Cached: 999999999999999999999999 cached, 3 total", 0, 0, 0, 0, 0},
+		{"ok\tpkg\t(cached)", 0, 0, 1, 1, 0},
+		{"FAIL  pkg  ...s", 0, 0, 0, 1, 0},
+		{"ok pkg (cached) garbage", 0, 0, 0, 0, 0},
+		{"ok (cached)", 0, 0, 0, 0, 0},
+		{"ok pkg extra (cached)", 0, 0, 0, 0, 0},
+		{"ok pkg 1ss", 0, 0, 0, 0, 0},
+		{"make: 'target is up to date.", 0, 0, 0, 0, 1},
+		{"make: ` is up to date.", 0, 0, 0, 0, 1},
+		{"make:  'target is up to date.", 0, 0, 0, 0, 0},
+		{"make: 'target is up to date. garbage", 0, 0, 0, 0, 0},
+		{"make: target is up to date.", 0, 0, 0, 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.line, func(t *testing.T) {
+			s := &cacheScanner{}
+			feed(s, tt.line)
+			qt.Assert(t, qt.Equals(s.turboCached, tt.turboCached))
+			qt.Assert(t, qt.Equals(s.turboTotal, tt.turboTotal))
+			qt.Assert(t, qt.Equals(s.goCached, tt.goCached))
+			qt.Assert(t, qt.Equals(s.goTotal, tt.goTotal))
+			qt.Assert(t, qt.Equals(s.makeUpToDateLines, tt.makeLines))
+		})
+	}
+}
+
+func BenchmarkCacheMarkerLines(b *testing.B) {
+	line := []byte("ok  \tgithub.com/example/package\t(cached)\n")
+	var s cacheScanner
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_, _ = s.Write(line)
+	}
+}
+
 func TestCacheScannerCapsAnOversizedLineLikeLineTrackerDoes(t *testing.T) {
 	t.Parallel()
 	s := &cacheScanner{}
