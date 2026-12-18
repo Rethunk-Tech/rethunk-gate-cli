@@ -9,6 +9,7 @@ Notable changes to `gate`. The format follows
 ### Fixed
 
 - Workspace detection skips vendored directories when reading package scripts.
+- Known-good tag resolution rejects malformed commit SHAs.
 - Temp and isolated-home sweeps preserve runs from other PID namespaces.
 - Count-cap log pruning keeps logs named by live Linux gate runs.
 - Carried result records report write failures instead of silently dropping them.

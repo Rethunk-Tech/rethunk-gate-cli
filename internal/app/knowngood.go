@@ -105,7 +105,7 @@ func knownGood(cacheDir, today, provenPath string, fetch allowed.Fetcher) (tag, 
 	if err := json.Unmarshal(raw, &commit); err != nil {
 		return "", "", err
 	}
-	if len(commit.SHA) != 40 {
+	if !doctor.IsSHA(commit.SHA) {
 		return "", "", os.ErrInvalid
 	}
 	if data, err := json.Marshal(knownGoodAnswer{tag, commit.SHA}); err == nil {

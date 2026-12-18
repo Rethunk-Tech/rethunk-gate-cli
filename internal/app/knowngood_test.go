@@ -57,13 +57,13 @@ func TestKnownGoodFailsWhenOffline(t *testing.T) {
 	qt.Check(t, qt.IsNotNil(err))
 }
 
-// A sha that is not 40 characters is not a commit pin, whatever the API says.
-func TestKnownGoodRejectsAShortSHA(t *testing.T) {
+// A 40-character non-hex sha is not a commit pin, whatever the API says.
+func TestKnownGoodRejectsMalformedSHA(t *testing.T) {
 	fetch := func(path string) ([]byte, error) {
 		if strings.HasSuffix(path, "/tags") {
 			return []byte(`[{"name":"v1.9"}]`), nil
 		}
-		return []byte(`{"sha":"0123abc"}`), nil
+		return []byte(`{"sha":"gggggggggggggggggggggggggggggggggggggggg"}`), nil
 	}
 	_, _, err := knownGood(t.TempDir(), "2026-11-22", "", fetch)
 	qt.Check(t, qt.IsNotNil(err))
