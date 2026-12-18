@@ -8,10 +8,6 @@ import (
 	"strings"
 )
 
-// nestedSkipped are directory names no nested project is looked for under:
-// installed or vendored code, and fixtures that carry manifests on purpose.
-var nestedSkipped = map[string]bool{"node_modules": true, ".venv": true, "vendor": true, "testdata": true}
-
 // nestedMaxDepth is how many directories below the root a manifest is looked
 // for when no CI workflow names the directory.
 const nestedMaxDepth = 2
@@ -26,7 +22,7 @@ var nestedManifests = []string{"go.mod", "pyproject.toml", "Cargo.toml"}
 // projects the root's own gates never reach: every directory CI runs commands
 // in, then every directory up to nestedMaxDepth down holding a manifest.
 // Discovery asks git, so what .gitignore excludes is never found, and skips
-// nestedSkipped.
+// vendored directories, test fixtures, and hidden directories.
 func nestedCandidates(ctx context.Context, root string) []string {
 	dirs := slices.Clone(ciPackageDirsContext(ctx, root))
 	seen := make(map[string]bool, len(dirs))

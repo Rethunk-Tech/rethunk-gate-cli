@@ -1108,9 +1108,9 @@ func shellScriptList(ctx context.Context, root string) (scripts []string, cut bo
 var vendoredDirs = map[string]bool{".git": true, "node_modules": true, ".venv": true, "vendor": true}
 
 // skippedDir reports a directory no manifest or test file is looked for
-// under: nestedSkipped, or hidden.
+// under: vendored code, test fixtures, or hidden directories.
 func skippedDir(name string) bool {
-	return nestedSkipped[name] || strings.HasPrefix(name, ".")
+	return vendoredDirs[name] || name == "testdata" || strings.HasPrefix(name, ".")
 }
 
 // projectFiles lists the project's files under root, slash-separated and

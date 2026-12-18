@@ -385,8 +385,7 @@ func workspaceScripts(root string) string {
 			if err != nil || !d.IsDir() || p == root {
 				return nil //nolint:nilerr // an unreadable directory is simply not credited
 			}
-			// The only names a workspace glob cannot mean: packages/build is a package.
-			if d.Name() == "node_modules" || d.Name() == ".git" {
+			if vendoredDirs[d.Name()] {
 				return filepath.SkipDir
 			}
 			rel, _ := filepath.Rel(root, p)

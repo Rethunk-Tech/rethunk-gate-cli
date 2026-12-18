@@ -111,6 +111,19 @@ func TestCIGapsTurboCreditsOnlyWorkspacePackages(t *testing.T) {
 	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, turbo), 0))
 }
 
+func TestWorkspaceScriptsSkipsVendoredDirectories(t *testing.T) {
+	t.Parallel()
+	for _, dir := range []string{".git", "node_modules", ".venv", "vendor"} {
+		t.Run(dir, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			testutil.Write(t, root, "package.json", `{"workspaces":["packages/**"]}`)
+			testutil.Write(t, root, "packages/"+dir+"/pkg/package.json", `{"scripts":{"t":"vendored-marker"}}`)
+			qt.Check(t, qt.Equals(workspaceScripts(root), "{\"workspaces\":[\"packages/**\"]}\n"))
+		})
+	}
+}
+
 // `**` spans directories and `!` excludes.
 func TestCIGapsWorkspaceGlobsSpanAndExclude(t *testing.T) {
 	t.Parallel()
