@@ -297,9 +297,10 @@ type (
 	// manifestMemo holds one Detect's parsed package.json files and Makefile
 	// targets. A caller must not modify what it gets back.
 	manifestMemo struct {
-		mu    sync.Mutex
-		pkgs  map[string]pkgResult
-		makes map[string]map[string]bool
+		mu     sync.Mutex
+		pkgs   map[string]pkgResult
+		makes  map[string]map[string]bool
+		hashes map[string]bool
 	}
 	pkgResult struct {
 		pkg PackageJSON

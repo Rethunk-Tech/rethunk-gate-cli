@@ -46,6 +46,29 @@ func stepNeverRuns(ctx context.Context, root string, lines []string, i int) bool
 // hashFilesGuardFalse evaluates cond when every `&&` term is a hashFiles
 // comparison with ” and reports whether the whole condition is false.
 func hashFilesGuardFalse(ctx context.Context, root, cond string) bool {
+	memo, _ := ctx.Value(manifestMemoKey{}).(*manifestMemo)
+	key := root + "\x00" + cond
+	if memo != nil {
+		memo.mu.Lock()
+		result, hit := memo.hashes[key]
+		memo.mu.Unlock()
+		if hit {
+			return result
+		}
+	}
+	result := hashFilesGuardFalseUncached(ctx, root, cond)
+	if memo != nil {
+		memo.mu.Lock()
+		if memo.hashes == nil {
+			memo.hashes = map[string]bool{}
+		}
+		memo.hashes[key] = result
+		memo.mu.Unlock()
+	}
+	return result
+}
+
+func hashFilesGuardFalseUncached(ctx context.Context, root, cond string) bool {
 	cond = unquote(cond)
 	if rest, ok := strings.CutPrefix(cond, "${{"); ok {
 		cond, ok = strings.CutSuffix(strings.TrimSpace(rest), "}}")

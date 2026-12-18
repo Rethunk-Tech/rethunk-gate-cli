@@ -156,7 +156,7 @@ func Roles() []string { return slices.Clone(gateOrder) }
 // repository cannot name a program for git to run.
 func Detect(ctx context.Context, dir string) (Project, error) {
 	ctx = context.WithValue(ctx, filesMemoKey{}, &filesMemo{m: map[string]filesResult{}})
-	ctx = context.WithValue(ctx, manifestMemoKey{}, &manifestMemo{pkgs: map[string]pkgResult{}, makes: map[string]map[string]bool{}})
+	ctx = context.WithValue(ctx, manifestMemoKey{}, &manifestMemo{pkgs: map[string]pkgResult{}, makes: map[string]map[string]bool{}, hashes: map[string]bool{}})
 	proj, err := detectOne(ctx, dir)
 	if err != nil {
 		return proj, err
