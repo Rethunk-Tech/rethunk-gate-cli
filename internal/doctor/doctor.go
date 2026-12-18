@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/config"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
@@ -294,7 +295,16 @@ func checkSupersededTooling(root string, add func(Finding)) {
 // wholeWord matches word where it is not part of a longer identifier, so
 // "blacklist" is not "black"; a hyphen still joins words, so eslint-config-next
 // is eslint.
+var wholeWordPatterns = map[string]*regexp.Regexp{
+	"eslint": regexp.MustCompile(`(?:^|[^A-Za-z0-9_])eslint(?:[^A-Za-z0-9_]|$)`),
+	"mypy":   regexp.MustCompile(`(?:^|[^A-Za-z0-9_])mypy(?:[^A-Za-z0-9_]|$)`),
+	"black":  regexp.MustCompile(`(?:^|[^A-Za-z0-9_])black(?:[^A-Za-z0-9_]|$)`),
+}
+
 func wholeWord(word string) *regexp.Regexp {
+	if re := wholeWordPatterns[word]; re != nil {
+		return re
+	}
 	return regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + regexp.QuoteMeta(word) + `(?:[^A-Za-z0-9_]|$)`)
 }
 
@@ -982,8 +992,27 @@ func stepMentionsInput(body, action, input string) bool {
 // InputPattern matches `input: value` in a workflow line: group 1 is the key
 // and its colon, group 2 the unquoted value. fix rewrites through the same
 // pattern doctor reads with.
+var (
+	inputPatternsMu sync.RWMutex
+	inputPatterns   = map[string]*regexp.Regexp{}
+)
+
 func InputPattern(input string) *regexp.Regexp {
-	return regexp.MustCompile(`(\b` + regexp.QuoteMeta(input) + `:\s*)["']?([^\s"',}#]*)["']?`)
+	inputPatternsMu.RLock()
+	re := inputPatterns[input]
+	inputPatternsMu.RUnlock()
+	if re != nil {
+		return re
+	}
+	re = regexp.MustCompile(`(\b` + regexp.QuoteMeta(input) + `:\s*)["']?([^\s"',}#]*)["']?`)
+	inputPatternsMu.Lock()
+	if cached := inputPatterns[input]; cached != nil {
+		re = cached
+	} else {
+		inputPatterns[input] = re
+	}
+	inputPatternsMu.Unlock()
+	return re
 }
 
 // InputEnabled is whether text sets input to anything but false. A mention in

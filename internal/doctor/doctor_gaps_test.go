@@ -21,6 +21,14 @@ func TestFileReadsCachesWorkflowListings(t *testing.T) {
 	qt.Check(t, qt.DeepEquals(reads.workflowFiles(dir), first))
 }
 
+func TestDoctorRegexesAreReused(t *testing.T) {
+	t.Parallel()
+	firstInput, secondInput := InputPattern("run-audit"), InputPattern("run-audit")
+	firstWord, secondWord := wholeWord("eslint"), wholeWord("eslint")
+	qt.Check(t, qt.IsTrue(firstInput == secondInput))
+	qt.Check(t, qt.IsTrue(firstWord == secondWord))
+}
+
 // The mypy and black rows read pyproject.toml, so a project with no
 // package.json (an empty eslint haystack) is judged on them too.
 func TestSupersededToolingFlagsMypyAndBlackWithoutEslint(t *testing.T) {
