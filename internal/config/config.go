@@ -422,16 +422,22 @@ func userPath(e env.Env) string {
 	return filepath.Join(base, "gate", "config.toml")
 }
 
-// merge layers one file's settings over what is already there.
-func (c *Config) merge(path string, data []byte) error {
+// DecodeFile strictly decodes gate configuration without applying it.
+func DecodeFile(data []byte) (File, error) {
 	var f File
 	dec := toml.NewDecoder(bytes.NewReader(data))
-	// Errors rather than warns, and names every unknown key in one pass:
-	// `timout = "10m"` silently ignored is the failure this guards against,
-	// and reporting only the first would make fixing a file a game of
-	// whack-a-mole.
+	// Reject misspelled keys instead of silently ignoring them.
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&f); err != nil {
+		return File{}, err
+	}
+	return f, nil
+}
+
+// merge layers one file's settings over what is already there.
+func (c *Config) merge(path string, data []byte) error {
+	f, err := DecodeFile(data)
+	if err != nil {
 		if strict, ok := errors.AsType[*toml.StrictMissingError](err); ok {
 			return fmt.Errorf("%s: unknown setting(s):\n%s", path, strict.String())
 		}

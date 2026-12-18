@@ -4,7 +4,6 @@
 package fix
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/detect"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/doctor"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/fsutil"
-	"github.com/pelletier/go-toml/v2"
 )
 
 // Outcomes a program reads off gate --json fix. Applied and dry-run mean the
@@ -232,10 +230,8 @@ func applySerialTOML(f doctor.Finding, dryRun bool) (Result, error) {
 }
 
 func decodeGateTOML(body string) (config.File, bool) {
-	var f config.File
-	dec := toml.NewDecoder(bytes.NewReader([]byte(body)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil {
+	f, err := config.DecodeFile([]byte(body))
+	if err != nil {
 		return config.File{}, false
 	}
 	return f, true
