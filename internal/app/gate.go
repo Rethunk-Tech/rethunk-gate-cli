@@ -625,11 +625,28 @@ func newPartialFile(e env.Env, dir string) string {
 
 // readPartialWhy is what gates wrote to the run's partial file, a line each.
 func readPartialWhy(path string) []string {
-	data, err := os.ReadFile(path) //nolint:gosec // gate's own temp file
+	file, err := os.Open(path) //nolint:gosec // gate's own temp file
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = file.Close() }()
+
+	const maxBytes = 64 << 10
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes))
 	if err != nil || len(bytes.TrimSpace(data)) == 0 {
 		return nil
 	}
-	return strings.Split(strings.TrimSpace(string(data)), "\n")
+
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	cut := len(data) == maxBytes
+	if len(lines) > 50 {
+		lines = lines[:50]
+		cut = true
+	}
+	if cut {
+		lines = append(lines, "list was cut")
+	}
+	return lines
 }
 
 // runGates runs every gate and returns the aggregate status.
