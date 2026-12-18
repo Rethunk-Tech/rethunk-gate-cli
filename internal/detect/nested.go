@@ -201,7 +201,7 @@ func packageDeclaresJS(dir string) bool {
 	if !ok {
 		return false
 	}
-	for _, role := range []string{"build", "lint", "test", "typecheck"} {
+	for _, role := range declaredNames {
 		if pkg.Scripts[role] != "" {
 			return true
 		}

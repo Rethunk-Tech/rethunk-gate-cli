@@ -566,7 +566,11 @@ func TestDeclaredNamesStayASubsetOfGateOrder(t *testing.T) {
 	for _, name := range declaredNames {
 		qt.Check(t, qt.IsTrue(slices.Contains(gateOrder, name)),
 			qt.Commentf("declaredNames has %q, which gateOrder drops silently", name))
+		dir := t.TempDir()
+		testutil.Write(t, dir, "package.json", `{"scripts":{"`+name+`":"echo ok"}}`)
+		qt.Check(t, qt.IsTrue(packageDeclaresJS(dir)), qt.Commentf("script %q", name))
 	}
+	qt.Check(t, qt.IsTrue(IsRole("format")), qt.Commentf("nestedRoles adds format, so gateOrder must run it"))
 
 	for _, name := range aggregateNames {
 		qt.Check(t, qt.IsFalse(IsRole(name)),

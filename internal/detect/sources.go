@@ -30,6 +30,10 @@ import (
 // reason.
 var declaredNames = []string{"build", "typecheck", "lint", "test", "vuln"}
 
+// nestedRoles are the roles a nested package's own gate carries: format is
+// found from tooling, never declared, yet runs in the package all the same.
+var nestedRoles = append(slices.Clone(declaredNames), "format")
+
 // aggregateNames are the names a project declares to mean "all of the above",
 // in the order one is chosen when a project writes several. Every manifest
 // reader collects them like any other declaration; Detect picks one and
@@ -1663,7 +1667,7 @@ func gateNestedPackage(ctx context.Context, proj *Project, rel string) {
 		if g.Name == "vuln" && strings.HasPrefix(g.Source, "convention: bun") {
 			continue
 		}
-		if (slices.Contains(declaredNames, g.Name) || g.Name == "format") && (entered == "" || !strings.Contains(entered, enteredKey(g.Argv))) {
+		if slices.Contains(nestedRoles, g.Name) && (entered == "" || !strings.Contains(entered, enteredKey(g.Argv))) {
 			parts = append(parts, g)
 		}
 	}
@@ -1674,7 +1678,7 @@ func gateNestedPackage(ctx context.Context, proj *Project, rel string) {
 	// A role left empty there for want of a tool was never judged, so the
 	// pass is not the whole gate passing.
 	for _, sk := range sub.Skipped {
-		if slices.Contains(declaredNames, sk.Role) || sk.Role == "format" {
+		if slices.Contains(nestedRoles, sk.Role) {
 			sk.Gate = gateName
 			proj.Skipped = append(proj.Skipped, sk)
 			proj.Notes = append(proj.Notes, name+"/: "+sk.Note)
