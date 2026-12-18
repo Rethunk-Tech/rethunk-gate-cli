@@ -134,7 +134,8 @@ func fallbackTests(ctx context.Context, root string, fromPackage bool, runner []
 		if fromPackage {
 			away = IsE2E(root, n, append(slices.Clone(runner), n))
 		} else {
-			away = runsE2E(makeRecipes(root, n), pkg.Scripts, nil)
+			_, recipes := makeClosureContext(ctx, root, n)
+			away = runsE2E(recipes, pkg.Scripts, nil)
 		}
 		if away || slices.ContainsFunc(nameWords(n), func(w string) bool { return slices.Contains(nonDefaultTestWords, w) }) {
 			browser = append(browser, n)
@@ -244,7 +245,7 @@ func unreachedTests(ctx context.Context, root string) []string {
 	for name := range makefileTargets(ctx, root) {
 		names = append(names, name)
 		if slices.Contains(collectedNames, name) {
-			targets, recipes := makeClosure(root, name)
+			targets, recipes := makeClosureContext(ctx, root, name)
 			reached.WriteString(strings.Join(targets, "\n") + "\n" + recipes + "\n")
 		}
 	}
@@ -297,12 +298,14 @@ type (
 	// manifestMemo holds one Detect's parsed package.json files and Makefile
 	// targets. A caller must not modify what it gets back.
 	manifestMemo struct {
-		mu     sync.Mutex
-		pkgs   map[string]pkgResult
-		makes  map[string]map[string]bool
-		hashes map[string]bool
-		turbos map[string]turboResult
-		cargos map[string]cargoResult
+		mu         sync.Mutex
+		pkgs       map[string]pkgResult
+		makes      map[string]map[string]bool
+		parseGraph func(string) (makeGraph, bool)
+		graphs     map[string]makeGraphResult
+		hashes     map[string]bool
+		turbos     map[string]turboResult
+		cargos     map[string]cargoResult
 	}
 	pkgResult struct {
 		pkg PackageJSON
@@ -1646,7 +1649,7 @@ func gateNestedPackage(ctx context.Context, proj *Project, rel string) {
 	if IsRole(name) || slices.Contains(aggregateNames, name) {
 		gateName = name + "-dir"
 	}
-	entered, enteredBy := enteringText(proj, name)
+	entered, enteredBy := enteringText(ctx, proj, name)
 	// A Go module is outside the root's ./..., so what a root gate that
 	// enters it never runs (CI's golangci-lint, govulncheck) is run beside
 	// it. Anything else a root gate enters is its own, whole.
@@ -1724,10 +1727,11 @@ func splitScanGate(name, dir string, parts []Gate) []Gate {
 
 // enteringText is the text of every root gate that changes into the package
 // name, and the source of the first one.
-func enteringText(proj *Project, name string) (text, by string) {
+func enteringText(ctx context.Context, proj *Project, name string) (text, by string) {
 	var entered strings.Builder
+	re := entryMatcher(name)
 	for _, g := range proj.Gates {
-		if t := gateText(proj.Root, g); Enters(t, name) {
+		if t := gateTextContext(ctx, proj.Root, g); re.MatchString(t) {
 			entered.WriteString("\n" + t)
 			if by == "" {
 				by = g.Source
@@ -1741,9 +1745,12 @@ func enteringText(proj *Project, name string) (text, by string) {
 // relative to where the command runs: `cd rel`, `make -C rel`, `bun --cwd rel`.
 // Textual, so a command that reaches the directory some other way is missed.
 func Enters(command, rel string) bool {
-	re := regexp.MustCompile(`(?:^|[\s;&|(@+-])(?:cd|-C|--cwd)[\s=]+["']?(?:\./)?` +
+	return entryMatcher(rel).MatchString(command)
+}
+
+func entryMatcher(rel string) *regexp.Regexp {
+	return regexp.MustCompile(`(?:^|[\s;&|(@+-])(?:cd|-C|--cwd)[\s=]+["']?(?:\./)?` +
 		regexp.QuoteMeta(filepath.ToSlash(rel)) + `/?(?:["'\s;&|)]|$)`)
-	return re.MatchString(command)
 }
 
 // gateText is everything a root gate runs that can be read without running
@@ -1757,6 +1764,15 @@ func gateText(root string, g Gate) string {
 	return text
 }
 
+func gateTextContext(ctx context.Context, root string, g Gate) string {
+	text := g.Source + "\n" + shellJoin(g.Argv)
+	if len(g.Argv) == 2 && g.Argv[0] == "make" {
+		_, recipes := makeClosureContext(ctx, root, g.Argv[1])
+		text += "\n" + recipes
+	}
+	return text
+}
+
 // makeGraph is root's Makefile read textually: each target's prerequisites and
 // recipe lines, and the plain `NAME := value` variables. Evaluating the file
 // would mean running make.
@@ -1764,6 +1780,11 @@ type makeGraph struct {
 	prereqs, recipes map[string][]string
 	vars             map[string]string
 	conditional      bool
+}
+
+type makeGraphResult struct {
+	graph makeGraph
+	ok    bool
 }
 
 var (
@@ -1825,6 +1846,39 @@ func makeClosure(root, target string) (targets []string, recipes string) {
 	if !ok {
 		return nil, ""
 	}
+	return graphClosure(g, target)
+}
+
+func makeClosureContext(ctx context.Context, root, target string) (targets []string, recipes string) {
+	parse := readMakeGraph
+	memo, _ := ctx.Value(manifestMemoKey{}).(*manifestMemo)
+	var g makeGraph
+	var ok bool
+	if memo == nil {
+		g, ok = parse(root)
+	} else {
+		memo.mu.Lock()
+		if memo.graphs == nil {
+			memo.graphs = map[string]makeGraphResult{}
+		}
+		result, hit := memo.graphs[root]
+		if !hit {
+			if memo.parseGraph != nil {
+				parse = memo.parseGraph
+			}
+			result.graph, result.ok = parse(root)
+			memo.graphs[root] = result
+		}
+		memo.mu.Unlock()
+		g, ok = result.graph, result.ok
+	}
+	if !ok {
+		return nil, ""
+	}
+	return graphClosure(g, target)
+}
+
+func graphClosure(g makeGraph, target string) (targets []string, recipes string) {
 	var lines []string
 	seen := map[string]bool{}
 	queue := []string{target}

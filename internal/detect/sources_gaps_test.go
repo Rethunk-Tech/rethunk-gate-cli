@@ -163,6 +163,34 @@ func TestWorkspaceManifestMemoReadsParsedManifestsOnce(t *testing.T) {
 	qt.Check(t, qt.DeepEquals(all, []string{"--all"}))
 }
 
+func TestMakeGraphParsedOncePerDetection(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, "Makefile", "test:\n\tcd a && go test ./...\n")
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		testutil.Write(t, root, name+"/go.mod", "module example.com/"+name+"\n\ngo 1.24\n")
+	}
+	for range 2 {
+		counts := map[string]int{}
+		memo := &manifestMemo{
+			pkgs: map[string]pkgResult{}, makes: map[string]map[string]bool{},
+			hashes: map[string]bool{}, turbos: map[string]turboResult{}, cargos: map[string]cargoResult{},
+			parseGraph: func(dir string) (makeGraph, bool) {
+				counts[dir]++
+				return readMakeGraph(dir)
+			},
+		}
+		ctx := context.WithValue(t.Context(), manifestMemoKey{}, memo)
+		proj, err := detectOne(ctx, root)
+		qt.Assert(t, qt.IsNil(err))
+		ciPackageGates(ctx, &proj)
+		qt.Check(t, qt.Equals(counts[root], 1))
+		for _, count := range counts {
+			qt.Check(t, qt.Equals(count, 1))
+		}
+	}
+}
+
 func TestDotnetRepoRootsAtTheSolutionFromASubdirectory(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
