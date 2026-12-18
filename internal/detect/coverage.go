@@ -474,20 +474,15 @@ func globSegments(pat, parts []string) bool {
 // (an array or {packages: [...]}) and pnpm-workspace.yaml's packages list.
 func workspaceGlobs(root string) []string {
 	var globs []string
-	if data, err := readSmall(filepath.Join(root, "package.json")); err == nil {
-		var pkg struct {
-			Workspaces json.RawMessage `json:"workspaces"`
-		}
+	if pkg, ok := ReadPackageJSON(filepath.Join(root, "package.json")); ok {
 		var list []string
 		var obj struct {
 			Packages []string `json:"packages"`
 		}
-		if json.Unmarshal(data, &pkg) == nil {
-			if json.Unmarshal(pkg.Workspaces, &list) == nil {
-				globs = append(globs, list...)
-			} else if json.Unmarshal(pkg.Workspaces, &obj) == nil {
-				globs = append(globs, obj.Packages...)
-			}
+		if json.Unmarshal(pkg.Workspaces, &list) == nil {
+			globs = append(globs, list...)
+		} else if json.Unmarshal(pkg.Workspaces, &obj) == nil {
+			globs = append(globs, obj.Packages...)
 		}
 	}
 	if data, err := readSmall(filepath.Join(root, "pnpm-workspace.yaml")); err == nil {
