@@ -4062,3 +4062,9 @@ func TestInstallDeadlineDuringThePipeWaitKeepsItsFailure(t *testing.T) {
 	qt.Check(t, qt.Equals(code, Code(7)), qt.Commentf("stderr = %q", stderr.String()))
 	qt.Check(t, qt.Not(qt.StringContains(stderr.String(), "killed on timeout")))
 }
+
+func TestDoctorHelpStaysShorterThanTopLevelHelp(t *testing.T) {
+	t.Parallel()
+	qt.Check(t, qt.IsTrue(strings.Count(doctorHelp, "\n") < strings.Count(gateHelp, "\n")),
+		qt.Commentf("doctorHelp outgrew the top-level help"))
+}
