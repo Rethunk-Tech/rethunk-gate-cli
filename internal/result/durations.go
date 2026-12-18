@@ -9,6 +9,9 @@ import (
 // maxSamples bounds the passing durations kept per gate; the newest win.
 const maxSamples = 20
 
+// MaxSamples exposes the retention bound so timeout sizing can be checked.
+const MaxSamples = maxSamples
+
 const durationsExt = ".durations.json"
 
 // LoadDurations returns each gate's recent passing durations in milliseconds,
