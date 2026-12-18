@@ -302,6 +302,17 @@ func TestLockKeyAsksGitOncePerDirectory(t *testing.T) {
 	qt.Check(t, qt.Equals(string(made), "x\n"))
 }
 
+func TestGitLockPathPreservesRawOutput(t *testing.T) {
+	t.Parallel()
+	shim := t.TempDir()
+	testutil.WriteScript(t, shim, "git", "#!/bin/sh\nprintf '/repo\\n/repo/.git\\n'\n")
+	setenv(t, "PATH", shim+string(os.PathListSeparator)+getenv(t, "PATH"))
+
+	out, ok := gitLockPath(testCtx(t), "/repo", "--show-toplevel", "--git-common-dir")
+	qt.Check(t, qt.Equals(ok, true))
+	qt.Check(t, qt.Equals(out, "/repo\n/repo/.git\n"))
+}
+
 func TestLockKeyWithoutPathFormatStillKeysTheWorktree(t *testing.T) {
 	t.Parallel()
 	rejectPathFormat(t)

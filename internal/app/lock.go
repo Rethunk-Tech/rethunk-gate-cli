@@ -56,18 +56,20 @@ var lockKeysCache sync.Map
 // in one spawn.
 func readLockKeys(ctx context.Context, dir string) lockKeys {
 	top, common := dir, dir
-	if out, ok := gitLockPath(ctx, dir, "--path-format=absolute", "--show-toplevel", "--git-common-dir"); ok && strings.Count(out, "\n") == 1 {
-		top, common, _ = strings.Cut(out, "\n")
+	out, ok := gitLockPath(ctx, dir, "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+	paths := strings.Split(out, "\n")
+	if ok && len(paths) == 3 && paths[0] != "" && paths[1] != "" && paths[2] == "" {
+		top, common = paths[0], paths[1]
 	} else if out, ok := gitLockPath(ctx, dir, "--git-common-dir"); ok {
 		// git older than 2.31 has no --path-format, and a bare repository
 		// no top; --git-common-dir is then relative to dir, not to this
 		// process.
-		common = out
+		common = strings.TrimSuffix(out, "\n")
 		if !filepath.IsAbs(common) {
 			common = filepath.Join(dir, common)
 		}
 		if out, ok := gitLockPath(ctx, dir, "--show-toplevel"); ok {
-			top = out
+			top = strings.TrimSuffix(out, "\n")
 		}
 	}
 	return lockKeys{top: resolvedPath(top), common: resolvedPath(common)}
@@ -90,7 +92,7 @@ func gitLockPath(ctx context.Context, dir string, args ...string) (string, bool)
 	if err != nil {
 		return "", false
 	}
-	return strings.TrimSpace(string(out)), true
+	return string(out), true
 }
 
 func lockDir(e env.Env) (string, error) {
