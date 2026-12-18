@@ -739,14 +739,7 @@ var azurePipelines = filepath.Join(".azuredevops", "pipelines")
 
 // azurePipelineFiles are the paths of root's Azure Pipelines YAML files, sorted.
 func azurePipelineFiles(root string) []string {
-	entries, _ := os.ReadDir(filepath.Join(root, azurePipelines))
-	var files []string
-	for _, e := range entries {
-		if !e.IsDir() && IsYAML(e.Name()) {
-			files = append(files, filepath.Join(root, azurePipelines, e.Name()))
-		}
-	}
-	return files
+	return YAMLFiles(filepath.Join(root, azurePipelines))
 }
 
 // ciFiles are the files whose steps say what CI runs and where: GitHub
@@ -757,11 +750,16 @@ func ciFiles(root string) []string {
 
 // WorkflowFiles are the paths of root's .github/workflows YAML files, sorted.
 func WorkflowFiles(root string) []string {
-	entries, _ := os.ReadDir(filepath.Join(root, ".github", "workflows"))
+	return YAMLFiles(filepath.Join(root, ".github", "workflows"))
+}
+
+// YAMLFiles are the sorted YAML file paths directly inside dir.
+func YAMLFiles(dir string) []string {
+	entries, _ := os.ReadDir(dir)
 	var files []string
 	for _, e := range entries {
 		if !e.IsDir() && IsYAML(e.Name()) {
-			files = append(files, filepath.Join(root, ".github", "workflows", e.Name()))
+			files = append(files, filepath.Join(dir, e.Name()))
 		}
 	}
 	return files

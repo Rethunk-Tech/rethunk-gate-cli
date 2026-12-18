@@ -510,11 +510,8 @@ func checkGoRace(root string, proj detect.Project, cfg config.Config, reads *fil
 		for _, f := range reads.workflowFiles(dir) {
 			take(reads.read(f), false)
 		}
-		entries, _ := os.ReadDir(filepath.Join(dir, ".azuredevops", "pipelines"))
-		for _, e := range entries {
-			if !e.IsDir() && detect.IsYAML(e.Name()) {
-				take(readFile(filepath.Join(dir, ".azuredevops", "pipelines", e.Name())), false)
-			}
+		for _, f := range detect.YAMLFiles(filepath.Join(dir, ".azuredevops", "pipelines")) {
+			take(reads.read(f), false)
 		}
 	}
 	var gate strings.Builder

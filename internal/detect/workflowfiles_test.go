@@ -16,5 +16,7 @@ func TestWorkflowFilesAreSortedYAMLOnly(t *testing.T) {
 		testutil.Write(t, root, ".github/workflows/"+n, "")
 	}
 	w := filepath.Join(root, ".github", "workflows")
-	qt.Check(t, qt.DeepEquals(WorkflowFiles(root), []string{filepath.Join(w, "a.yaml"), filepath.Join(w, "b.yml")}))
+	want := []string{filepath.Join(w, "a.yaml"), filepath.Join(w, "b.yml")}
+	qt.Check(t, qt.DeepEquals(WorkflowFiles(root), want))
+	qt.Check(t, qt.DeepEquals(YAMLFiles(w), want))
 }
