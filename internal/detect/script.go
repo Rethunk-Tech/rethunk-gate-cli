@@ -21,7 +21,13 @@ var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 // IsAssignment reports whether a shell word is a VAR=value assignment.
 func IsAssignment(word string) bool { return assignment.MatchString(word) }
 
-var packageRunners = []string{"bun", "npm", "pnpm", "yarn"}
+var packageRunners = func() []string {
+	runners := make([]string, len(nodeManagers))
+	for i, manager := range nodeManagers {
+		runners[i] = manager.name
+	}
+	return runners
+}()
 
 // yarnBuiltins are the first words `yarn` runs itself rather than as a
 // package script name.

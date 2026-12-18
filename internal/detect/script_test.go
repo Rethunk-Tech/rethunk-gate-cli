@@ -19,6 +19,18 @@ func TestHasRaceFlag(t *testing.T) {
 	}
 }
 
+func TestPackageRunnersMatchNodeManagers(t *testing.T) {
+	t.Parallel()
+	if len(packageRunners) != len(nodeManagers) {
+		t.Fatalf("package runner count = %d, want %d", len(packageRunners), len(nodeManagers))
+	}
+	for i, manager := range nodeManagers {
+		if packageRunners[i] != manager.name {
+			t.Errorf("package runner %d = %q, want %q", i, packageRunners[i], manager.name)
+		}
+	}
+}
+
 func TestPackageScript(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
