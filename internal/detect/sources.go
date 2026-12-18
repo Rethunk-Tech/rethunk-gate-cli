@@ -306,6 +306,7 @@ type (
 		hashes     map[string]bool
 		turbos     map[string]turboResult
 		cargos     map[string]cargoResult
+		ciDirs     map[string][]string
 	}
 	pkgResult struct {
 		pkg PackageJSON
@@ -1596,6 +1597,24 @@ func ciPackageDirs(root string) []string {
 	return dirs
 }
 
+func ciPackageDirsContext(ctx context.Context, root string) []string {
+	m, _ := ctx.Value(manifestMemoKey{}).(*manifestMemo)
+	if m == nil {
+		return ciPackageDirs(root)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if dirs, ok := m.ciDirs[root]; ok {
+		return dirs
+	}
+	dirs := ciPackageDirs(root)
+	if m.ciDirs == nil {
+		m.ciDirs = make(map[string][]string)
+	}
+	m.ciDirs[root] = dirs
+	return dirs
+}
+
 // ciPackageGates adds one gate for each package in a subdirectory that no root
 // gate reaches: a JavaScript package with its own lockfile that CI runs, or a
 // Go module, Python project or Rust crate of its own that CI runs or that sits
@@ -1626,7 +1645,7 @@ func ciPackageGates(ctx context.Context, proj *Project) {
 func ciPackageGate(ctx context.Context, proj *Project, rel string) {
 	notes, gates := len(proj.Notes), len(proj.Gates)
 	gateNestedPackage(ctx, proj, rel)
-	if slices.Contains(ciPackageDirs(proj.Root), rel) {
+	if slices.Contains(ciPackageDirsContext(ctx, proj.Root), rel) {
 		return
 	}
 	for i := notes; i < len(proj.Notes); i++ {

@@ -191,6 +191,22 @@ func TestMakeGraphParsedOncePerDetection(t *testing.T) {
 	}
 }
 
+func TestNestedCandidatesMemoizesCIDirectories(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, ".github/workflows/ci.yml", "jobs:\n  test:\n    defaults:\n      run:\n        working-directory: ci-only\n")
+	testutil.Write(t, root, "one/go.mod", "module one\n")
+	testutil.Write(t, root, "two/go.mod", "module two\n")
+	testutil.Write(t, root, "three/go.mod", "module three\n")
+	ctx := context.WithValue(t.Context(), manifestMemoKey{}, &manifestMemo{})
+
+	want := []string{"ci-only", "one", "three", "two"}
+	qt.Assert(t, qt.DeepEquals(nestedCandidates(ctx, root), want))
+	qt.Assert(t, qt.IsNil(os.Remove(filepath.Join(root, ".github/workflows/ci.yml"))))
+	qt.Check(t, qt.DeepEquals(nestedCandidates(ctx, root), want))
+	qt.Check(t, qt.DeepEquals(nestedCandidates(t.Context(), root), []string{"one", "three", "two"}))
+}
+
 func TestDotnetRepoRootsAtTheSolutionFromASubdirectory(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

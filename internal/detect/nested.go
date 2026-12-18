@@ -28,9 +28,16 @@ var nestedManifests = []string{"go.mod", "pyproject.toml", "Cargo.toml"}
 // Discovery asks git, so what .gitignore excludes is never found, and skips
 // nestedSkipped.
 func nestedCandidates(ctx context.Context, root string) []string {
-	dirs := ciPackageDirs(root)
+	dirs := slices.Clone(ciPackageDirsContext(ctx, root))
+	seen := make(map[string]bool, len(dirs))
+	for _, dir := range dirs {
+		seen[dir] = true
+	}
 	for _, rel := range slices.Concat(discoverNested(ctx, root), goWorkUses(root), cargoExcludesContext(ctx, root)) {
-		dirs = AppendUnique(dirs, rel)
+		if !seen[rel] {
+			seen[rel] = true
+			dirs = append(dirs, rel)
+		}
 	}
 	slices.Sort(dirs)
 	return dirs
@@ -135,11 +142,13 @@ var (
 
 func discoverNested(ctx context.Context, root string) []string {
 	var dirs []string
+	seen := map[string]bool{}
 	add := func(rel string) {
 		dir := filepath.ToSlash(filepath.Dir(rel))
-		if dir == "." || strings.Count(dir, "/") >= nestedMaxDepth || !nestedAllowed(dir) || slices.Contains(dirs, dir) {
+		if dir == "." || strings.Count(dir, "/") >= nestedMaxDepth || !nestedAllowed(dir) || seen[dir] {
 			return
 		}
+		seen[dir] = true
 		dirs = append(dirs, dir)
 	}
 	files := projectFiles(ctx, root)
