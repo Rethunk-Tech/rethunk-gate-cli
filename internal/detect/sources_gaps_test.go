@@ -39,6 +39,20 @@ func TestWorkflowUsesRejectsOversizeAction(t *testing.T) {
 	qt.Check(t, qt.IsNotNil(err))
 }
 
+func TestPythonManifestReaderReadsOnce(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pyproject.toml")
+	qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte("[project]\nname = \"demo\"\n"), 0o600)))
+	manifests := pythonManifestReader{root: dir, files: map[string]pythonManifestResult{}}
+	first, ok := manifests.read("pyproject.toml")
+	qt.Assert(t, qt.IsTrue(ok))
+	qt.Assert(t, qt.IsNil(os.Remove(path)))
+	second, ok := manifests.read("pyproject.toml")
+	qt.Check(t, qt.IsTrue(ok))
+	qt.Check(t, qt.DeepEquals(second, first))
+}
+
 func TestCanonGateStaysWhenTheMakefileDoesNotRunCanonVerify(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

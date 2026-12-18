@@ -640,6 +640,8 @@ func dotnetConventionGates(root string, proj *Project) (gates []Gate, skipped []
 
 func pythonConventionGates(root string, proj *Project) (gates []Gate, skipped []Skip) {
 	if Exists(filepath.Join(root, "pyproject.toml")) {
+		manifests := pythonManifestReader{root: root, files: map[string]pythonManifestResult{}}
+		pyproject, pyprojectOK := manifests.read("pyproject.toml")
 		// Deliberately unprobed. `uv run` provisions the environment from the
 		// project's own declarations before executing, so a declared pytest or
 		// ruff that is not on disk yet exists by the time the gate runs.
@@ -648,7 +650,7 @@ func pythonConventionGates(root string, proj *Project) (gates []Gate, skipped []
 		// The test gate still needs pytest declared somewhere: pytest exits 5
 		// when it collects nothing, so a project with no tests (a fixture, a
 		// lint-only tool) would fail a gate it never asked for.
-		if declaresPytest(root) {
+		if declaresPytest(root, pyproject, pyprojectOK) {
 			gates = append(gates, Gate{Name: "test", Argv: []string{"uv", "run", "pytest"}, Source: "convention: python"})
 		} else {
 			skipped = append(skipped, Skip{Role: "test", Note: "pytest not declared and no tests/ or conftest.py; skipping the test gate"})
@@ -656,12 +658,12 @@ func pythonConventionGates(root string, proj *Project) (gates []Gate, skipped []
 		gates = append(gates, Gate{Name: "lint", Argv: []string{"uv", "run", "ruff", "check", "."}, Source: "convention: python"})
 		// ruff declared means its formatter is the project's, and the lint
 		// gate above already assumes ruff; `--check` reports, never rewrites.
-		if declaresRuff(root) {
+		if declaresRuff(pyproject, pyprojectOK) {
 			gates = append(gates, Gate{Name: "format", Argv: []string{"uv", "run", "ruff", "format", "--check", "."}, Source: "convention: python"})
 		}
 		// Declared only: deptry's scan root and first-party names are the
 		// project's own configuration, and `.` is the tool's documented default.
-		if data, err := readSmall(filepath.Join(root, "pyproject.toml")); err == nil && strings.Contains(string(data), "deptry") {
+		if pyprojectOK && strings.Contains(string(pyproject), "deptry") {
 			gates = append(gates, Gate{Name: "deptry", Argv: []string{"uv", "run", "deptry", "."}, Source: "convention: python"})
 		}
 		// pyrefly against mypy: the fleet has already moved,
@@ -683,9 +685,9 @@ func pythonConventionGates(root string, proj *Project) (gates []Gate, skipped []
 		// A checker the project declares is run by bare name instead: uv
 		// provisions the locked version, where the host's binary by absolute
 		// path would type-check a fresh clone with whatever version is installed.
-		if bin := pythonTool(root, proj, "pyrefly"); bin != "" {
+		if bin := pythonTool(proj, "pyrefly", &manifests); bin != "" {
 			gates = append(gates, Gate{Name: "typecheck", Argv: []string{"uv", "run", bin, "check"}, Source: "convention: python"})
-		} else if bin := pythonTool(root, proj, "mypy"); bin != "" {
+		} else if bin := pythonTool(proj, "mypy", &manifests); bin != "" {
 			gates = append(gates, Gate{Name: "typecheck", Argv: []string{"uv", "run", bin, "."}, Source: "convention: python (pyrefly absent)"})
 		}
 		// uv audits the lockfile, not the environment, so it sees a pinned
@@ -1485,33 +1487,55 @@ func tsconfigHasProjectReferences(root string) bool {
 }
 
 // declaresRuff is whether pyproject.toml configures ruff or lists it as a dependency.
-func declaresRuff(root string) bool {
-	data, err := readSmall(filepath.Join(root, "pyproject.toml"))
-	return err == nil && strings.Contains(string(data), "ruff")
+func declaresRuff(data []byte, ok bool) bool {
+	return ok && strings.Contains(string(data), "ruff")
 }
 
 // pythonTool is what `uv run` should be given for name: the bare name when
 // pyproject.toml or uv.lock declares it, else the resolved path of a tool found
 // on disk, else "" when there is none.
-func pythonTool(root string, proj *Project, name string) string {
+func pythonTool(proj *Project, name string, manifests *pythonManifestReader) string {
 	for _, file := range []string{"pyproject.toml", "uv.lock"} {
-		if data, err := readSmall(filepath.Join(root, file)); err == nil && strings.Contains(string(data), name) {
+		if data, ok := manifests.read(file); ok && strings.Contains(string(data), name) {
 			return name
 		}
 	}
-	return resolve(root, proj, name)
+	return resolve(manifests.root, proj, name)
+}
+
+type pythonManifestReader struct {
+	root  string
+	files map[string]pythonManifestResult
+}
+
+type pythonManifestResult struct {
+	data []byte
+	ok   bool
+}
+
+func (m *pythonManifestReader) read(name string) ([]byte, bool) {
+	if result, ok := m.files[name]; ok {
+		return result.data, result.ok
+	}
+	data, err := readSmall(filepath.Join(m.root, name))
+	result := pythonManifestResult{data: data, ok: err == nil}
+	m.files[name] = result
+	return result.data, result.ok
 }
 
 // declaresPytest reports whether a Python project has asked for pytest: named
 // in a manifest (a dependency, a plugin, or its own config table), or given the
 // layout pytest discovers. Textual, like every other manifest read here.
-func declaresPytest(root string) bool {
+func declaresPytest(root string, pyproject []byte, pyprojectOK bool) bool {
 	for _, name := range []string{"pytest.ini", "conftest.py", "tests", "test"} {
 		if Exists(filepath.Join(root, name)) {
 			return true
 		}
 	}
-	for _, name := range []string{"pyproject.toml", "setup.cfg", "tox.ini"} {
+	if pyprojectOK && strings.Contains(string(pyproject), "pytest") {
+		return true
+	}
+	for _, name := range []string{"setup.cfg", "tox.ini"} {
 		if data, err := readSmall(filepath.Join(root, name)); err == nil && strings.Contains(string(data), "pytest") {
 			return true
 		}
