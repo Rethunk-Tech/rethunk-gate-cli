@@ -1748,7 +1748,7 @@ func splitScanGate(name, dir string, parts []Gate) []Gate {
 // name, and the source of the first one.
 func enteringText(ctx context.Context, proj *Project, name string) (text, by string) {
 	var entered strings.Builder
-	re := entryMatcher(name)
+	re := entersPattern(name)
 	for _, g := range proj.Gates {
 		if t := gateTextContext(ctx, proj.Root, g); re.MatchString(t) {
 			entered.WriteString("\n" + t)
@@ -1760,16 +1760,28 @@ func enteringText(ctx context.Context, proj *Project, name string) (text, by str
 	return entered.String(), by
 }
 
+var (
+	entersPatternMu sync.Mutex
+	entersPatterns  = make(map[string]*regexp.Regexp)
+)
+
+func entersPattern(rel string) *regexp.Regexp {
+	entersPatternMu.Lock()
+	defer entersPatternMu.Unlock()
+	if re := entersPatterns[rel]; re != nil {
+		return re
+	}
+	re := regexp.MustCompile(`(?:^|[\s;&|(@+-])(?:cd|-C|--cwd)[\s=]+["']?(?:\./)?` +
+		regexp.QuoteMeta(filepath.ToSlash(rel)) + `/?(?:["'\s;&|)]|$)`)
+	entersPatterns[rel] = re
+	return re
+}
+
 // Enters reports whether a shell command changes into rel, a directory
 // relative to where the command runs: `cd rel`, `make -C rel`, `bun --cwd rel`.
 // Textual, so a command that reaches the directory some other way is missed.
 func Enters(command, rel string) bool {
-	return entryMatcher(rel).MatchString(command)
-}
-
-func entryMatcher(rel string) *regexp.Regexp {
-	return regexp.MustCompile(`(?:^|[\s;&|(@+-])(?:cd|-C|--cwd)[\s=]+["']?(?:\./)?` +
-		regexp.QuoteMeta(filepath.ToSlash(rel)) + `/?(?:["'\s;&|)]|$)`)
+	return entersPattern(rel).MatchString(command)
 }
 
 // gateText is everything a root gate runs that can be read without running

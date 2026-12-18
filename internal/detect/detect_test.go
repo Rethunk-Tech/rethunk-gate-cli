@@ -1030,6 +1030,15 @@ func TestEntersMatchesOnlyThatDirectory(t *testing.T) {
 	}
 }
 
+func TestEntersReusesPattern(t *testing.T) {
+	first := entersPattern("cached-rel")
+	for range 10 {
+		if got := entersPattern("cached-rel"); got != first {
+			t.Fatal("Enters compiled the same rel more than once")
+		}
+	}
+}
+
 // ciPackageRepo is a Python root whose CI builds frontend/, which has its own
 // lockfile; makefile is the root Makefile.
 func ciPackageRepo(t *testing.T, makefile string) string {
