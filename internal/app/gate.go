@@ -1217,8 +1217,8 @@ func failFastTrigger(results []gateResult) bool {
 	return false
 }
 
-// report prints every gate's outcome in declaration order and returns the
-// aggregate status.
+// report prints the declaration-ordered final report; results may have streamed
+// as gates finished. It returns the aggregate status.
 func report(results []gateResult, opts options, stdout, stderr io.Writer) Code {
 	aggregate := Success
 	// Streamed output was already shown line by line; quoting it again is noise.
