@@ -172,6 +172,27 @@ func TestIndexFlagsSelectsSkipWorktreeAndAssumeUnchanged(t *testing.T) {
 	qt.Check(t, qt.DeepEquals(indexFlags(in), []string{"skip", "assume", "both"}))
 }
 
+func TestHashIndexFlagsQueriesOnlyLiteralFlaggedPaths(t *testing.T) {
+	t.Parallel()
+	repo, git := committedFixture(t, map[string]string{"a[1]": "a\n", "a1": "b\n", "other": "c\n"})
+	git("update-index", "--skip-worktree", "--", "a[1]")
+	read := gitReader(t.Context(), repo, emptyTrees["sha1"])
+	verbose, ok := read(nil, "ls-files", "-v", "-z")
+	qt.Assert(t, qt.IsTrue(ok))
+	var stage []byte
+	flags, ok := hashIndexFlags(repo, verbose, func(stdin []byte, args ...string) ([]byte, bool) {
+		out, ok := read(stdin, args...)
+		if len(args) > 1 && args[0] == "ls-files" && args[1] == "-s" {
+			stage = out
+		}
+		return out, ok
+	})
+	qt.Assert(t, qt.IsTrue(ok))
+	qt.Check(t, qt.IsFalse(flags.dirty))
+	qt.Check(t, qt.Equals(len(stagedIDs(stage)), 1))
+	qt.Check(t, qt.Not(qt.Equals(stagedIDs(stage)["a[1]"], "")))
+}
+
 // gitFixture returns a runner for fixed git commands in dir, with the
 // repository created there and skipping a machine with no usable git rather
 // than failing on it.

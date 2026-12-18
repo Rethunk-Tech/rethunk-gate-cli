@@ -416,6 +416,9 @@ func stagedGitlinks(out []byte) map[string]bool {
 	return links
 }
 
+// maxNamedFlagged bounds the paths hashIndexFlags names on one git argv.
+const maxNamedFlagged = 64
+
 // hashIndexFlags hashes skip-worktree and assume-unchanged paths whose
 // worktree bytes differ from the index, which diff-files will not name. A
 // flagged gitlink is returned in submodules, with its index id, for the caller's submodule read.
@@ -424,7 +427,16 @@ func hashIndexFlags(root string, verbose []byte, git gitRead) (flags flagRead, o
 	if len(flagged) == 0 {
 		return flagRead{}, true
 	}
-	stage, ok := git(nil, "ls-files", "-s", "-z")
+	// A few flagged paths are named to git; a sparse checkout flags most of
+	// the index, where one full listing beats pathspec matching per path.
+	args := []string{"ls-files", "-s", "-z"}
+	if len(flagged) <= maxNamedFlagged {
+		args = append(args, "--")
+		for _, p := range flagged {
+			args = append(args, ":(literal)"+p)
+		}
+	}
+	stage, ok := git(nil, args...)
 	if !ok {
 		return flagRead{}, false
 	}
