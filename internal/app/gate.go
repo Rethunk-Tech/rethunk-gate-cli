@@ -1987,8 +1987,10 @@ func pruneLogsBeyond(dir string, limit int) (removed int) {
 	}
 	if len(kept) > limit {
 		slices.SortFunc(kept, func(a, b logFile) int { return b.mod.Compare(a.mod) })
+		live := liveRunLogs()
 		for _, f := range kept[limit:] {
-			if now.Sub(f.mod) >= liveLogAge && os.Remove(filepath.Join(dir, f.name)) == nil {
+			path := filepath.Join(dir, f.name)
+			if now.Sub(f.mod) >= liveLogAge && !live[path] && os.Remove(path) == nil {
 				removed++
 			}
 		}

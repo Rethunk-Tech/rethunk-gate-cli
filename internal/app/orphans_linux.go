@@ -125,6 +125,28 @@ func procDirs() []string {
 	return dirs
 }
 
+func liveRunLogs() map[string]bool {
+	live := make(map[string]bool)
+	prefix := []byte(activeRunVar + "=")
+	var buf []byte
+	for _, dir := range procDirs() {
+		env, err := readEnviron(dir, &buf)
+		if err != nil || !bytes.Contains(env, prefix) {
+			continue
+		}
+		var entry []byte
+		for kv := range bytes.SplitSeq(env, []byte{0}) {
+			if rest, ok := bytes.CutPrefix(kv, prefix); ok {
+				entry = rest
+			}
+		}
+		if _, path, ok := bytes.Cut(entry, []byte{' '}); ok && len(path) > 0 {
+			live[string(path)] = true
+		}
+	}
+	return live
+}
+
 // readEnviron reads dir/environ into *buf, which is reused across processes so
 // a sweep of every process on the host allocates once. The result is valid
 // until the next call with the same buf.

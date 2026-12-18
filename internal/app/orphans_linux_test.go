@@ -125,6 +125,24 @@ func startSleeper(t *testing.T, entries ...string) (int, chan struct{}) {
 	return cmd.Process.Pid, done
 }
 
+func TestPruneKeepsLogNamedByLiveRun(t *testing.T) {
+	dir := t.TempDir()
+	live := filepath.Join(dir, "live.log")
+	old := filepath.Join(dir, "old.log")
+	for i, path := range []string{live, old} {
+		qt.Assert(t, qt.IsNil(os.WriteFile(path, []byte("x"), 0o600)))
+		mod := time.Now().Add(-2*liveLogAge + time.Duration(i)*time.Second)
+		qt.Assert(t, qt.IsNil(os.Chtimes(path, mod, mod)))
+	}
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, "new.log"), []byte("x"), 0o600)))
+	entry, _ := activeRunEnv(live)
+	startSleeper(t, entry)
+
+	qt.Check(t, qt.Equals(pruneLogsBeyond(dir, 1), 1))
+	qt.Check(t, qt.IsTrue(exists(live)))
+	qt.Check(t, qt.IsFalse(exists(old)))
+}
+
 func procDir(pid int) string { return filepath.Join("/proc", strconv.Itoa(pid)) }
 
 // The owner pid is only meaningful in the namespace its gate recorded: a
