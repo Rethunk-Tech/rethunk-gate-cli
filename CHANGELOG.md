@@ -6,6 +6,10 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The allowed-actions check rejects oversized or non-regular workflow and local action files instead of reading them without a bound.
+
 ### Added
 
 - A gate command that exits 77 (automake / TAP SKIP) is recorded skipped, not passed: the run still exits 0, the result is partial, and a later bare `gate` does not reuse it.

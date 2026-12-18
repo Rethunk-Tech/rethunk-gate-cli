@@ -30,6 +30,15 @@ func TestManifestMemoReadsOncePerDetect(t *testing.T) {
 	qt.Check(t, qt.IsFalse(ok))
 }
 
+func TestWorkflowUsesRejectsOversizeAction(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, ".github/workflows/ci.yml", "jobs:\n  test:\n    steps:\n      - uses: ./.github/actions/local\n")
+	testutil.Write(t, root, ".github/actions/local/action.yml", strings.Repeat("x", maxProjectFileBytes+1))
+	_, err := WorkflowUses(root)
+	qt.Check(t, qt.IsNotNil(err))
+}
+
 func TestCanonGateStaysWhenTheMakefileDoesNotRunCanonVerify(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -1,7 +1,6 @@
 package detect
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -27,7 +26,7 @@ var blockScalarKey = regexp.MustCompile(`:\s*[|>][+-]?\d*\s*(#.*)?$`)
 // WorkflowUses lists every `uses:` in root's workflows and in the local
 // composite actions they call, transitively. File is relative to root.
 func WorkflowUses(root string) ([]Use, error) {
-	return WorkflowUsesRead(root, func(path string) ([]byte, error) { return os.ReadFile(filepath.Clean(path)) })
+	return WorkflowUsesRead(root, readSmall)
 }
 
 // WorkflowUsesRead is WorkflowUses reading each file through read, so a caller
