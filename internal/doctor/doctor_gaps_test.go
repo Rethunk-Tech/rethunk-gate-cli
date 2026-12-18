@@ -10,6 +10,17 @@ import (
 	"github.com/go-quicktest/qt"
 )
 
+func TestFileReadsCachesWorkflowListings(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.Write(t, dir, ".github/workflows/ci.yml", "")
+	reads := &fileReads{}
+	first := reads.workflowFiles(dir)
+	testutil.Write(t, dir, ".github/workflows/later.yml", "")
+	qt.Check(t, qt.HasLen(first, 1))
+	qt.Check(t, qt.DeepEquals(reads.workflowFiles(dir), first))
+}
+
 // The mypy and black rows read pyproject.toml, so a project with no
 // package.json (an empty eslint haystack) is judged on them too.
 func TestSupersededToolingFlagsMypyAndBlackWithoutEslint(t *testing.T) {

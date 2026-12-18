@@ -133,7 +133,7 @@ func RunProject(ctx context.Context, proj detect.Project, cfg config.Config) []F
 	checkRustClippy(root, proj, cfg, add)
 	checkBunAudit(root, proj, cfg, add)
 	checkGoRace(root, proj, cfg, reads, add)
-	checkNoCI(proj, cfg, add)
+	checkNoCI(proj, cfg, reads, add)
 	checkWorkflows(ctx, proj, reads, add)
 	checkDependabot(proj, add)
 	checkNpxInPackageScripts(root, proj, add)
@@ -198,7 +198,10 @@ func resultWhy(reason string) string {
 // every check here is best-effort by design.
 // fileReads memoises one RunProject's reads of workflow files, which several
 // checks scan. A nil one reads straight through.
-type fileReads struct{ m map[string]string }
+type fileReads struct {
+	m         map[string]string
+	workflows map[string][]string
+}
 
 func (r *fileReads) read(path string) string {
 	if r == nil {
@@ -210,6 +213,21 @@ func (r *fileReads) read(path string) string {
 	body := readFile(path)
 	r.m[path] = body
 	return body
+}
+
+func (r *fileReads) workflowFiles(dir string) []string {
+	if r == nil {
+		return detect.WorkflowFiles(dir)
+	}
+	if files, ok := r.workflows[dir]; ok {
+		return files
+	}
+	files := detect.WorkflowFiles(dir)
+	if r.workflows == nil {
+		r.workflows = make(map[string][]string)
+	}
+	r.workflows[dir] = files
+	return files
 }
 
 func readFile(path string) string {
@@ -472,14 +490,14 @@ func checkGoRace(root string, proj detect.Project, cfg config.Config, reads *fil
 			// A .gate.toml that declares no test gate leaves the convention
 			// `go test -race` running, so it defines nothing here.
 			if name == ".gate.toml" && !declaresTest {
-				text.WriteString(readFile(filepath.Join(dir, name)))
+				text.WriteString(reads.read(filepath.Join(dir, name)))
 				text.WriteByte('\n')
 				continue
 			}
-			take(readFile(filepath.Join(dir, name)), name == ".gate.toml")
+			take(reads.read(filepath.Join(dir, name)), name == ".gate.toml")
 		}
 		take(packageScripts(dir), false)
-		for _, f := range detect.WorkflowFiles(dir) {
+		for _, f := range reads.workflowFiles(dir) {
 			take(reads.read(f), false)
 		}
 		entries, _ := os.ReadDir(filepath.Join(dir, ".azuredevops", "pipelines"))
@@ -531,7 +549,7 @@ func packageScripts(dir string) string {
 // workflow check gives up on the missing directory. That is the reading
 // ci-no-final-gate exists to condemn -- absence read as health -- applied to
 // the whole directory rather than one job.
-func checkNoCI(proj detect.Project, cfg config.Config, add func(Finding)) {
+func checkNoCI(proj detect.Project, cfg config.Config, reads *fileReads, add func(Finding)) {
 	// Nothing to run means nothing to run in CI. A repository with no gates
 	// is a document or asset repository as far as gate can tell, and telling
 	// it to add a workflow would be advice with no content. Measured: this is
@@ -554,7 +572,7 @@ func checkNoCI(proj detect.Project, cfg config.Config, add func(Finding)) {
 	// a member never has a .github of its own, so judging from proj.Root would
 	// fire on the majority shape.
 	// Azure DevOps repositories run CI from pipeline YAML, not .github.
-	if len(detect.WorkflowFiles(repo)) > 0 {
+	if len(reads.workflowFiles(repo)) > 0 {
 		return
 	}
 	for _, ci := range []string{
@@ -653,7 +671,7 @@ func checkWorkflows(ctx context.Context, proj detect.Project, reads *fileReads, 
 		return []byte(body), nil
 	})
 	good := pinTarget(ctx, uses)
-	for _, path := range detect.WorkflowFiles(root) {
+	for _, path := range reads.workflowFiles(root) {
 		body := reads.read(path)
 		if body == "" {
 			continue
