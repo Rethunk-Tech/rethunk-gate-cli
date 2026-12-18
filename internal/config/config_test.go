@@ -418,6 +418,16 @@ func loadErr(t *testing.T, root string) error {
 	return err
 }
 
+func TestWhitespaceOnlyRequiresIsRejected(t *testing.T) {
+	isolate(t)
+	root := t.TempDir()
+	testutil.Write(t, root, ProjectFile, "[gates.coverage]\nrequires = \"   \"\n")
+
+	_, err := Load(env.Env(os.Environ()), root)
+	qt.Assert(t, qt.IsNotNil(err))
+	qt.Check(t, qt.StringContains(err.Error(), "gates.coverage.requires"))
+}
+
 // A cycle is reported against the file that declares it. Naming the last file
 // read pointed a project's .gate.toml, which declares nothing, at a cycle in
 // the user-level config.
