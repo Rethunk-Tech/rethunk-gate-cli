@@ -423,9 +423,10 @@ const maxNamedFlagged = 64
 // worktree bytes differ from the index, which diff-files will not name. A
 // flagged gitlink is returned in submodules, with its index id, for the caller's submodule read.
 func hashIndexFlags(root string, verbose []byte, git gitRead) (flags flagRead, ok bool) {
-	flagged, infos := skipNonRegular(root, indexFlags(verbose))
+	flagged, missing, infos := skipNonRegular(root, indexFlags(verbose))
+	flags.blobs = missingDigest(missing)
 	if len(flagged) == 0 {
-		return flagRead{}, true
+		return flags, true
 	}
 	// A few flagged paths are named to git; a sparse checkout flags most of
 	// the index, where one full listing beats pathspec matching per path.
@@ -448,8 +449,6 @@ func hashIndexFlags(root string, verbose []byte, git gitRead) (flags flagRead, o
 	for _, p := range flagged {
 		fi := infos[p]
 		switch {
-		case fi == nil:
-			flags.blobs = fmt.Appendf(flags.blobs, "%q missing\n", p)
 		case gitlinks[p] && fi.IsDir():
 			// A directory that is not its own work tree resolves to this
 			// repository, so reading it would recurse.
@@ -703,15 +702,30 @@ func isBlocking(fi os.FileInfo) bool {
 	return fi.Mode()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeCharDevice) != 0
 }
 
-// skipNonRegular retains missing paths and each surviving Lstat for hashIndexFlags.
-func skipNonRegular(root string, paths []string) ([]string, map[string]os.FileInfo) {
-	var kept []string
-	infos := make(map[string]os.FileInfo)
+// missingDigest is one line for every flagged path with no file, so a sparse
+// checkout's many absent paths cost no git call and no memory per path, yet
+// deleting a flagged file still changes the status.
+func missingDigest(missing []string) []byte {
+	if len(missing) == 0 {
+		return nil
+	}
+	h := sha256.New()
+	for _, p := range missing {
+		h.Write([]byte(p))
+		h.Write([]byte{0})
+	}
+	return fmt.Appendf(nil, "missing %x\n", h.Sum(nil))
+}
+
+// skipNonRegular splits paths hash-object can read, with their Lstat, from
+// paths with no file at all.
+func skipNonRegular(root string, paths []string) (kept, missing []string, infos map[string]os.FileInfo) {
+	infos = make(map[string]os.FileInfo)
 	for _, p := range paths {
 		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
 		if err != nil {
 			if os.IsNotExist(err) {
-				kept = append(kept, p)
+				missing = append(missing, p)
 			}
 			continue
 		}
@@ -720,7 +734,7 @@ func skipNonRegular(root string, paths []string) ([]string, map[string]os.FileIn
 			infos[p] = fi
 		}
 	}
-	return kept, infos
+	return kept, missing, infos
 }
 
 // worktreePath is a path that stays inside the repository. hash-object reads
