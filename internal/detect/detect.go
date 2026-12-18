@@ -19,7 +19,7 @@ import (
 
 // Gate is one runnable check.
 type Gate struct {
-	// Name is the role: build, format, typecheck, lint, knip, workflows, markdown, shell, canon, test, vuln.
+	// Name is a role in gateOrder.
 	Name string
 
 	// Argv is the command, executed directly rather than through a shell.
@@ -134,9 +134,9 @@ type Install struct {
 	Argv []string
 }
 
-// gateOrder is the order gates run in. Build first because a test that needs
-// its artifact must not run before it exists; vuln last because it is advisory
-// rather than a compile-time answer.
+// gateOrder is the declaration order of gate roles, not their execution order.
+// Gates run concurrently unless explicitly sequenced by needs, serial settings,
+// or --serial.
 //
 // A role missing from this list never reaches Project.Gates, silently. Adding
 // or renaming one means editing here in the same change.

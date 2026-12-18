@@ -927,11 +927,9 @@ func (g *groupRun) cancelRest(i int, res gateResult) {
 // cancelsRest reports whether a failure can cancel the other running gates.
 func (o options) cancelsRest() bool { return o.failFast || len(o.failedBefore) > 0 }
 
-// run executes a group's gates in order. A group holds gates that were marked
-// serial, so they run in sequence and a failure stops the rest of it -- a gate
-// whose build just failed has nothing left to say. It never touches the other
-// groups, which asked for no such order -- unless fail-fast cancelled ctx,
-// which is the existing interrupt path applied to every group.
+// run executes a group's gates in declaration order. Explicit serial settings
+// or --serial sequence a group; otherwise groups run concurrently, with needs
+// dependencies awaited separately. A failure stops the rest of its group.
 func (g *groupRun) run(ctx context.Context, group []int) {
 	closed := map[int]bool{}
 	defer func() {
