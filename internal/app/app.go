@@ -904,9 +904,12 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 		return code
 	}
 
+	// One temp directory per run, installs included, removed however the run
+	// ends: a killed step cannot clean up, so where its children were pointed
+	// is the only place their leftovers land.
 	*opts = opts.withEnv(ctx)
 	opts.tempDir = newRunTemp(opts.environ())
-	defer func() { _ = removeAllWritable(opts.tempDir) }()
+	defer func() { _ = removeAllWritable(opts.tempDir) }() // "" removes nothing
 	if code := st.install(ctx, project, configured.InstallPre, stderr); code != Success {
 		return code
 	}
