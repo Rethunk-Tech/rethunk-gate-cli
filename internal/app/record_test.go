@@ -535,9 +535,26 @@ func TestCarryRecordSkipsTheWriteWhenANewerRunSaved(t *testing.T) {
 	e := env.From(testCtx(t))
 	qt.Assert(t, qt.IsNil(writeRecord(e, newer)))
 
-	carryRecord(testCtx(t), e, &carried, stored.ReadTree(testCtx(t), root), true)
+	carryRecord(testCtx(t), e, &carried, stored.ReadTree(testCtx(t), root), true, io.Discard)
 	qt.Check(t, qt.Equals(readRecord(t, root).Head, "old"))
 	qt.Check(t, qt.IsTrue(readRecord(t, root).Finished.Equal(newer.Finished)))
+}
+
+func TestCarryRecordReportsWriteError(t *testing.T) {
+	t.Parallel()
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	root := project(t, "build:\n\ttrue\n", "", true)
+	_, _, code := runGateTest(t, "-C", root, "run", "build")
+	qt.Assert(t, qt.Equals(code, Success))
+
+	carried := readRecord(t, root)
+	carried.Head = "old"
+	blocker := filepath.Join(t.TempDir(), "file")
+	qt.Assert(t, qt.IsNil(os.WriteFile(blocker, nil, 0o600)))
+	setenv(t, "XDG_STATE_HOME", filepath.Join(blocker, "state"))
+	var stderr strings.Builder
+	carryRecord(testCtx(t), env.From(testCtx(t)), &carried, stored.ReadTree(testCtx(t), root), true, &stderr)
+	qt.Check(t, qt.StringContains(stderr.String(), "gate: cannot write the result record:"))
 }
 
 // Two named passes over one tree end in one full record, and committing

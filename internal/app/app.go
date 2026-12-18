@@ -938,7 +938,7 @@ func (st *runState) listReuse(ctx context.Context, project detect.Project, comma
 	// The gates a run would judge, as dropE2E leaves them after the listing.
 	ropts := *opts
 	ropts.gates = opts.judged()
-	if r, why := findReuse(ctx, project.Root, ropts, false); why == "" {
+	if r, why := findReuse(ctx, project.Root, ropts, false, io.Discard); why == "" {
 		opts.reuse = &r
 	}
 	_, portable := gateFingerprints(ctx, ropts)
@@ -963,7 +963,7 @@ func (st *runState) lockAndSkip(ctx context.Context, dir string, project detect.
 	if bare {
 		st.opts.seen = &treeRead{}
 	}
-	if (bare && !st.opts.failed && skipUnchanged(ctx, project.Root, st.opts, stdout)) ||
+	if (bare && !st.opts.failed && skipUnchanged(ctx, project.Root, st.opts, stdout, stderr)) ||
 		(len(roles) > 0 && st.skipNamed(ctx, dir, project.Root, roles, stdout)) {
 		release()
 		return nil, Success, true

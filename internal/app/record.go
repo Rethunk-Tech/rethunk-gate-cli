@@ -329,7 +329,7 @@ func recordReuseFor(ctx context.Context, run *runState, dir string, roles []stri
 		if len(opts.gates) == 0 {
 			return false, "no gates", nil
 		}
-		_, why := findReuse(ctx, project.Root, opts, false)
+		_, why := findReuse(ctx, project.Root, opts, false, io.Discard)
 		_, portable := gateFingerprints(ctx, opts)
 		inert := map[string]string{}
 		for role, v := range planInert(ctx, opts, portable).verdicts() {
@@ -497,7 +497,7 @@ func runRecord(ctx context.Context, run *runState, dir string, roles []string, a
 			settleInertState(ctx, st.opts, &state)
 		}
 	}
-	carryRecord(ctx, env.From(ctx), &rec, state, false)
+	carryRecord(ctx, env.From(ctx), &rec, state, false, io.Discard)
 	fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
 	if asJSON {
 		reusable, why, gates := recordReuseFor(ctx, run, dir, roles, &state, stderr)
@@ -570,7 +570,7 @@ type treeRead struct {
 // passes false and so writes nothing. why is empty exactly when a pass was
 // found, and otherwise names the one check that refused it, so a read-only
 // caller can say why a run is needed.
-func findReuse(ctx context.Context, root string, opts options, persist bool) (passReuse, string) {
+func findReuse(ctx context.Context, root string, opts options, persist bool, stderr io.Writer) (passReuse, string) {
 	opts = opts.withEnv(ctx)
 	switch {
 	case root == "":
@@ -607,7 +607,7 @@ func findReuse(ctx context.Context, root string, opts options, persist bool) (pa
 			break
 		}
 		read()
-		carryRecord(ctx, opts.environ(), &rec, state, persist)
+		carryRecord(ctx, opts.environ(), &rec, state, persist, stderr)
 		fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
 		switch {
 		case !fresh:
@@ -647,9 +647,9 @@ func findReuse(ctx context.Context, root string, opts options, persist bool) (pa
 // skipUnchanged reports a stored pass that is still true of this tree, so a
 // bare gate does not run again; a borrowed pass becomes this root's record.
 // false means the caller must run.
-func skipUnchanged(ctx context.Context, root string, opts options, stdout io.Writer) bool {
+func skipUnchanged(ctx context.Context, root string, opts options, stdout, stderr io.Writer) bool {
 	opts = opts.withEnv(ctx)
-	r, why := findReuse(ctx, root, opts, true)
+	r, why := findReuse(ctx, root, opts, true, stderr)
 	if why != "" {
 		return false
 	}
@@ -1159,7 +1159,7 @@ func mergeRecord(old, rec record, roles []string, holes bool) (record, bool) {
 func loadCarried(ctx context.Context, e env.Env, root string, state stored.State) (record, error) {
 	rec, err := loadRecord(e, root)
 	if err == nil {
-		carryRecord(ctx, e, &rec, state, false)
+		carryRecord(ctx, e, &rec, state, false, io.Discard)
 	}
 	return rec, err
 }
@@ -1168,7 +1168,7 @@ func loadCarried(ctx context.Context, e env.Env, root string, state stored.State
 // very tree the run gated, as after committing it. Only a run persists the
 // move (persist); a read such as `gate record` carries in memory and leaves the
 // file alone.
-func carryRecord(ctx context.Context, e env.Env, rec *record, state stored.State, persist bool) {
+func carryRecord(ctx context.Context, e env.Env, rec *record, state stored.State, persist bool, stderr io.Writer) {
 	if !stored.Carries(ctx, rec.Root, stored.Loaded{Schema: rec.Schema, Head: rec.Head, Status: rec.Status, Tree: rec.Tree}, state) {
 		return
 	}
@@ -1180,7 +1180,9 @@ func carryRecord(ctx context.Context, e env.Env, rec *record, state stored.State
 	if cur, err := loadRecord(e, rec.Root); err == nil && !cur.Finished.Equal(rec.Finished) {
 		return
 	}
-	_ = writeRecord(e, *rec)
+	if err := writeRecord(e, *rec); err != nil {
+		fmt.Fprintf(stderr, "gate: cannot write the result record: %v\n", err)
+	}
 }
 
 // lastFailedGates names the gates whose status in this root's last record was
