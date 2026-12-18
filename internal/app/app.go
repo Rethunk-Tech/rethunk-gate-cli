@@ -904,6 +904,9 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 		return code
 	}
 
+	*opts = opts.withEnv(ctx)
+	opts.tempDir = newRunTemp(opts.environ())
+	defer func() { _ = removeAllWritable(opts.tempDir) }()
 	if code := st.install(ctx, project, configured.InstallPre, stderr); code != Success {
 		return code
 	}
@@ -1894,7 +1897,7 @@ func (st *runState) install(ctx context.Context, project detect.Project, pre str
 	if len(project.Installs) > 0 && !installsOff(ctx) {
 		st.opts.seen = nil
 	}
-	return frozenInstall(ctx, project, st.timeout, st.opts.tail, stderr)
+	return frozenInstall(ctx, project, st.timeout, st.opts.tail, st.opts.tempDir, stderr)
 }
 
 func installsOff(ctx context.Context) bool {
@@ -1914,7 +1917,7 @@ func installsOff(ctx context.Context) bool {
 // process group so a stop reaches the postinstall scripts the package manager
 // started, and it is bounded by the run's timeout, because a stalled
 // `bun install` otherwise hangs gate with no log and no limit.
-func frozenInstall(ctx context.Context, project detect.Project, timeout time.Duration, tail int, stderr io.Writer) Code {
+func frozenInstall(ctx context.Context, project detect.Project, timeout time.Duration, tail int, tempDir string, stderr io.Writer) Code {
 	if len(project.Installs) == 0 {
 		return Success
 	}
@@ -1931,7 +1934,7 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 			runCtx, cancel = withLimit(ctx, timeout)
 			defer cancel()
 		}
-		code, stopped := runInstall(runCtx, install, project.Root, tail, stderr)
+		code, stopped := runInstall(runCtx, install, project.Root, tail, tempDir, stderr)
 		switch {
 		case code == Success:
 			continue
@@ -1948,13 +1951,13 @@ func frozenInstall(ctx context.Context, project detect.Project, timeout time.Dur
 
 // runInstall runs one install, quoting its output on stderr only where it
 // failed, and returns its status and whether a stop signal ended it.
-func runInstall(ctx context.Context, install detect.Install, root string, tail int, stderr io.Writer) (code Code, stopped bool) {
+func runInstall(ctx context.Context, install detect.Install, root string, tail int, tempDir string, stderr io.Writer) (code Code, stopped bool) {
 	cmd := env.From(ctx).Command(ctx, install.Argv[0], install.Argv[1:]...)
 	finishStop := armStop(ctx, cmd)
 	cmd.Dir = install.Dir
 	// An install has no log to name; its directory keeps the entry its own.
 	runEntry, runPairs := activeRunEnv("(install in " + install.Dir + ")")
-	cmd.Env = append(markRoot(env.From(ctx), root), runPairs...)
+	cmd.Env = append(pinTempDir(env.From(ctx), tempDir, markRoot(env.From(ctx), root)), runPairs...)
 	tracker := newLineTracker(tail)
 	cmd.Stdout = tracker
 	cmd.Stderr = tracker

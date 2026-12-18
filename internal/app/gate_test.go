@@ -4045,7 +4045,7 @@ func TestInstallExitingZeroWithAChildHoldingItsOutputSucceeds(t *testing.T) {
 	root := t.TempDir()
 	proj := detect.Project{Root: root, Installs: []detect.Install{{Dir: root, Argv: []string{"sh", "-c", "(sleep 4 &); echo installed; exit 0"}}}}
 	var stderr bytes.Buffer
-	code := frozenInstall(testCtx(t), proj, time.Minute, defaultTail, &stderr)
+	code := frozenInstall(testCtx(t), proj, time.Minute, defaultTail, "", &stderr)
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr.String()))
 }
 
@@ -4058,7 +4058,7 @@ func TestInstallDeadlineDuringThePipeWaitKeepsItsFailure(t *testing.T) {
 	expireDeadlineWhen(t, exited(pidFile))
 	proj := detect.Project{Root: root, Installs: []detect.Install{{Dir: root, Argv: []string{"sh", "-c", "(sleep 20 &); echo $$ > " + pidFile + "; exit 7"}}}}
 	var stderr bytes.Buffer
-	code := frozenInstall(testCtx(t), proj, time.Minute, defaultTail, &stderr)
+	code := frozenInstall(testCtx(t), proj, time.Minute, defaultTail, "", &stderr)
 	qt.Check(t, qt.Equals(code, Code(7)), qt.Commentf("stderr = %q", stderr.String()))
 	qt.Check(t, qt.Not(qt.StringContains(stderr.String(), "killed on timeout")))
 }

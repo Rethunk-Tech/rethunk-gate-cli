@@ -658,10 +658,6 @@ func readPartialWhy(path string) []string {
 // clock" would not be. A gate the project marked allow-failure never moves
 // the aggregate, whatever its own verdict was.
 func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code {
-	// One temp directory per run, removed on the way out however the run
-	// ends. A step that is killed cannot clean up after itself, so the
-	// directory its children were pointed at is the only place their
-	// leftovers land -- and this run knows where that is.
 	opts = opts.withEnv(ctx)
 	// The sweep of what killed runs left is independent of everything read
 	// before the first gate, so it runs beside those reads; its line is held
@@ -673,10 +669,6 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	sweepEnv, quiet := opts.environ(), opts.quiet
 	before.Go(func() { sweepDeadRuns(ctx, sweepEnv, &sweepLine, quiet) })
 	defer before.Wait()
-	opts.tempDir = newRunTemp(opts.environ())
-	if opts.tempDir != "" {
-		defer func() { _ = removeAllWritable(opts.tempDir) }()
-	}
 	opts.oomBase = cgroupOOMCount(ctx)
 	if opts.partialFile = newPartialFile(opts.environ(), opts.tempDir); opts.partialFile != "" {
 		defer func() { _ = os.Remove(opts.partialFile) }()

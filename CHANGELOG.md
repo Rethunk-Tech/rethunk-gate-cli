@@ -15,6 +15,7 @@ Notable changes to `gate`. The format follows
 - Missing skip-worktree and assume-unchanged files now affect the result status hash.
 - Toolchain version probes stop after 5s, so an unavailable toolchain cannot hang fingerprint reads.
 
+- Installs use the run's private temp directory, which is removed even when an install fails.
 - Streaming gate output reuses its line buffer instead of allocating for every line.
 - The allowed-actions check rejects oversized or non-regular workflow and local action files instead of reading them without a bound.
 - Result checks ask Git's index only for the skip-worktree or assume-unchanged paths when there are few of them, instead of listing every entry.

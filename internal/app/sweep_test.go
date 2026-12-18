@@ -62,6 +62,34 @@ func TestRunGivesChildrenAPrivateTempDirAndRemovesIt(t *testing.T) {
 	qt.Check(t, qt.IsFalse(exists(dir)), qt.Commentf("the run left its temp dir behind: %q", dir))
 }
 
+func TestInstallTempDirRemovedOnFailure(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	root := t.TempDir()
+	bin := t.TempDir()
+	output := filepath.Join(t.TempDir(), "install-temp")
+	setenv(t, "GATE_TMPDIR", base)
+	setenv(t, "TMPDIR", t.TempDir())
+	setenv(t, "PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setenv(t, "INSTALL_TEMP_OUTPUT", output)
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(root, "bun.lock"), nil, 0o600)))
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(root, "Makefile"), []byte("test:\n\ttrue\n"), 0o600)))
+	// #nosec G306 -- the test command must be executable.
+	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(bin, "bun"), []byte("#!/bin/sh\nprintf '%s\\n%s\\n' \"$TMPDIR\" \"$GOTMPDIR\" > \"$INSTALL_TEMP_OUTPUT\"\nmkdir \"$TMPDIR/fixture\"\nexit 7\n"), 0o700)))
+
+	_, stderr, code := runGateTest(t, "-C", root, "--trust")
+	qt.Assert(t, qt.Equals(code, Code(7)), qt.Commentf("stderr = %q", stderr))
+	// #nosec G304 -- output is under the test's temporary directory.
+	data, err := os.ReadFile(output)
+	qt.Assert(t, qt.IsNil(err))
+	dirs := strings.Fields(string(data))
+	qt.Assert(t, qt.HasLen(dirs, 2))
+	qt.Check(t, qt.Equals(dirs[0], dirs[1]))
+	qt.Check(t, qt.Equals(filepath.Dir(dirs[0]), base))
+	qt.Check(t, qt.IsTrue(strings.HasPrefix(filepath.Base(dirs[0]), runTempPrefix)))
+	qt.Check(t, qt.IsFalse(exists(dirs[0])))
+}
+
 // A step killed by its own timeout cannot remove what it was writing, so the
 // run removes it: the litter this whole layout exists to collect is exactly
 // what a killed or timed-out step leaves behind.
