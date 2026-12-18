@@ -120,11 +120,20 @@ func writeRecord(e env.Env, rec record) error {
 }
 
 func writeRecordAt(path string, rec record) error {
-	data, err := json.MarshalIndent(rec, "", "  ")
+	data, err := json.Marshal(rec)
 	if err != nil {
 		return err
 	}
 	return stored.WriteAtomic(path, ".record-", append(data, '\n'))
+}
+
+func writeRecordAtIfChanged(path string, rec record) error {
+	old, err := readRecordAt(path)
+	if err == nil && old.Schema == rec.Schema && old.Head == rec.Head && old.Fingerprint == rec.Fingerprint &&
+		old.Exit == 0 && !old.Partial {
+		return nil
+	}
+	return writeRecordAt(path, rec)
 }
 
 func decodeRecord(data []byte) (record, error) {

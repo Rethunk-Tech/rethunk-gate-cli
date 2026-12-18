@@ -1007,6 +1007,27 @@ func mutateRepoPass(t *testing.T, root string, mutate func(*record)) {
 	qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
 }
 
+func TestWriteRecordAtIfChangedUsesCompactJSONAndKeepsSamePass(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "record.json")
+	rec := record{Schema: recordSchema, Head: "head", Fingerprint: "fingerprint"}
+	qt.Assert(t, qt.IsNil(writeRecordAt(path, rec)))
+	body := []byte(testutil.Read(t, path))
+	qt.Check(t, qt.StringContains(string(body), `{"schema":`))
+	qt.Check(t, qt.Not(qt.StringContains(string(body), `"schema": `)))
+
+	stamp := time.Unix(1, 0)
+	qt.Assert(t, qt.IsNil(os.Chtimes(path, stamp, stamp)))
+	qt.Assert(t, qt.IsNil(writeRecordAtIfChanged(path, rec)))
+	info, err := os.Stat(path)
+	qt.Assert(t, qt.IsNil(err))
+	qt.Check(t, qt.Equals(info.ModTime(), stamp))
+
+	rec.Fingerprint = "changed"
+	qt.Assert(t, qt.IsNil(writeRecordAtIfChanged(path, rec)))
+	body = []byte(testutil.Read(t, path))
+	qt.Check(t, qt.StringContains(string(body), `"fingerprint":"changed"`))
+}
+
 func commitAll(t *testing.T, root, msg string) {
 	t.Helper()
 	testutil.Git(t, root, "add", ".")

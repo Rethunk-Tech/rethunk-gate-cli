@@ -865,7 +865,7 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 	// Another worktree of the repository at this HEAD may stand on this pass.
 	if !rec.Partial && !rec.Dirty && rec.Exit == 0 {
 		if path, ok := repoPassPath(ctx, opts.root); ok {
-			if err := writeRecordAt(path, rec); err != nil {
+			if err := writeRecordAtIfChanged(path, rec); err != nil {
 				fmt.Fprintf(stderr, "gate: cannot write the repository's pass: %v\n", err)
 			}
 		}

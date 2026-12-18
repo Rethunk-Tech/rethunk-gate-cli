@@ -27,7 +27,7 @@ func writeTreePass(ctx context.Context, root string, rec record, now time.Time) 
 	if !ok || rec.Tree == "" {
 		return nil
 	}
-	if err := writeRecordAt(filepath.Join(dir, filepath.Base(rec.Tree)+".json"), rec); err != nil {
+	if err := writeRecordAtIfChanged(filepath.Join(dir, filepath.Base(rec.Tree)+".json"), rec); err != nil {
 		return err
 	}
 	entries, _ := os.ReadDir(dir)
