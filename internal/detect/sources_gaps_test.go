@@ -140,6 +140,29 @@ func TestCargoExcludesIgnoresAPackageExclude(t *testing.T) {
 	qt.Check(t, qt.HasLen(cargoExcludes(dir), 0))
 }
 
+func TestWorkspaceManifestMemoReadsParsedManifestsOnce(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.Write(t, dir, "turbo.json", `{"tasks":{"build":{"dependsOn":["lint"]}}}`)
+	testutil.Write(t, dir, "Cargo.toml", "[workspace]\nexclude = [\"old\"]\n")
+	ctx := context.WithValue(t.Context(), manifestMemoKey{}, &manifestMemo{})
+
+	tasks, ok := readTurboTasksContext(ctx, dir)
+	qt.Assert(t, qt.IsTrue(ok))
+	qt.Assert(t, qt.Equals(len(tasks), 1))
+	qt.Check(t, qt.DeepEquals(cargoExcludesContext(ctx, dir), []string{"old"}))
+	qt.Assert(t, qt.IsNil(os.Remove(filepath.Join(dir, "turbo.json"))))
+	qt.Assert(t, qt.IsNil(os.Remove(filepath.Join(dir, "Cargo.toml"))))
+
+	cachedTasks, ok := readTurboTasksContext(ctx, dir)
+	qt.Check(t, qt.IsTrue(ok))
+	qt.Check(t, qt.DeepEquals(cachedTasks, tasks))
+	qt.Check(t, qt.DeepEquals(cargoExcludesContext(ctx, dir), []string{"old"}))
+	ws, all := cargoWorkspaceFlagsContext(ctx, dir)
+	qt.Check(t, qt.DeepEquals(ws, []string{"--workspace"}))
+	qt.Check(t, qt.DeepEquals(all, []string{"--all"}))
+}
+
 func TestDotnetRepoRootsAtTheSolutionFromASubdirectory(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

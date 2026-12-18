@@ -301,6 +301,8 @@ type (
 		pkgs   map[string]pkgResult
 		makes  map[string]map[string]bool
 		hashes map[string]bool
+		turbos map[string]turboResult
+		cargos map[string]cargoResult
 	}
 	pkgResult struct {
 		pkg PackageJSON
@@ -432,7 +434,7 @@ func conventionGates(ctx context.Context, root string, proj *Project) ([]Gate, [
 	var skipped []Skip
 	for _, ladder := range []func() ([]Gate, []Skip){
 		func() ([]Gate, []Skip) { return goConventionGates(ctx, root, proj) },
-		func() ([]Gate, []Skip) { return rustConventionGates(root, proj) },
+		func() ([]Gate, []Skip) { return rustConventionGates(ctx, root, proj) },
 		func() ([]Gate, []Skip) { return dotnetConventionGates(root, proj) },
 		func() ([]Gate, []Skip) { return pythonConventionGates(root, proj) },
 		func() ([]Gate, []Skip) { return nodeConventionGates(ctx, root, proj) },
@@ -547,12 +549,12 @@ func goModTools(root string) map[string]string {
 	return tools
 }
 
-func rustConventionGates(root string, proj *Project) (gates []Gate, skipped []Skip) {
+func rustConventionGates(ctx context.Context, root string, proj *Project) (gates []Gate, skipped []Skip) {
 	if Exists(filepath.Join(root, "Cargo.toml")) {
 		// Bare cargo commands in a workspace cover only its default-members;
 		// the flag is added only where a [workspace] exists, since a package
 		// without one rejects it.
-		ws, all := cargoWorkspaceFlags(root)
+		ws, all := cargoWorkspaceFlagsContext(ctx, root)
 		gates = append(gates,
 			Gate{Name: "build", Argv: append([]string{"cargo", "build"}, ws...), Source: "convention: rust"},
 			Gate{Name: "test", Argv: append([]string{"cargo", "test"}, ws...), Source: "convention: rust"},
@@ -597,9 +599,8 @@ func rustConventionGates(root string, proj *Project) (gates []Gate, skipped []Sk
 
 // cargoWorkspaceFlags are the flags that widen a command to every member of
 // the workspace at root: --workspace for build, test and clippy, --all for fmt.
-func cargoWorkspaceFlags(root string) (ws, all []string) {
-	body, err := readSmall(filepath.Join(root, "Cargo.toml"))
-	if err != nil || !regexp.MustCompile(`(?m)^\s*\[workspace\]`).Match(body) {
+func cargoWorkspaceFlagsContext(ctx context.Context, root string) (ws, all []string) {
+	if !cargoManifestFor(ctx, root).workspace {
 		return nil, nil
 	}
 	return []string{"--workspace"}, []string{"--all"}
@@ -1311,6 +1312,11 @@ type turboTask struct {
 	DependsOn []string `json:"dependsOn"`
 }
 
+type turboResult struct {
+	tasks map[string]turboTask
+	ok    bool
+}
+
 // turboNames are the files turbo reads its tasks from, in its own order.
 var turboNames = []string{"turbo.json", "turbo.jsonc"}
 
@@ -1363,6 +1369,27 @@ func stripJSONC(data []byte) []byte {
 
 // readTurboTasks reads turbo's tasks, under either spelling turbo has used.
 func readTurboTasks(dir string) (map[string]turboTask, bool) {
+	return readTurboTasksFile(dir)
+}
+
+func readTurboTasksContext(ctx context.Context, dir string) (map[string]turboTask, bool) {
+	if memo, _ := ctx.Value(manifestMemoKey{}).(*manifestMemo); memo != nil {
+		memo.mu.Lock()
+		defer memo.mu.Unlock()
+		if result, ok := memo.turbos[dir]; ok {
+			return result.tasks, result.ok
+		}
+		tasks, ok := readTurboTasksFile(dir)
+		if memo.turbos == nil {
+			memo.turbos = map[string]turboResult{}
+		}
+		memo.turbos[dir] = turboResult{tasks: tasks, ok: ok}
+		return tasks, ok
+	}
+	return readTurboTasksFile(dir)
+}
+
+func readTurboTasksFile(dir string) (map[string]turboTask, bool) {
 	file, ok := turboFile(dir)
 	if !ok {
 		return nil, false
@@ -1388,7 +1415,7 @@ func readTurboTasks(dir string) (map[string]turboTask, bool) {
 // Turbo does orchestration, caching and concurrency itself, so running a
 // second scheduler beside it would duplicate work it already avoids.
 func turboGates(ctx context.Context, workspace string, proj *Project) []Gate {
-	tasks, ok := readTurboTasks(workspace)
+	tasks, ok := readTurboTasksContext(ctx, workspace)
 	if !ok {
 		return nil
 	}
@@ -1609,7 +1636,7 @@ func ciPackageGate(ctx context.Context, proj *Project, rel string) {
 
 func gateNestedPackage(ctx context.Context, proj *Project, rel string) {
 	dir := filepath.Join(proj.Root, rel)
-	if !nestedProject(proj.Root, dir) {
+	if !nestedProject(ctx, proj.Root, dir) {
 		return
 	}
 	name := filepath.ToSlash(rel)
@@ -1631,7 +1658,7 @@ func gateNestedPackage(ctx context.Context, proj *Project, rel string) {
 	if err != nil {
 		return
 	}
-	sub.Gates = dropRootOwnedRoles(proj.Root, dir, sub.Gates)
+	sub.Gates = dropRootOwnedRoles(ctx, proj.Root, dir, sub.Gates)
 	var parts []Gate
 	for _, g := range sub.Gates {
 		// The root's audit covers the workspace; a package's own is not CI's run.

@@ -29,7 +29,7 @@ var nestedManifests = []string{"go.mod", "pyproject.toml", "Cargo.toml"}
 // nestedSkipped.
 func nestedCandidates(ctx context.Context, root string) []string {
 	dirs := ciPackageDirs(root)
-	for _, rel := range slices.Concat(discoverNested(ctx, root), goWorkUses(root), cargoExcludes(root)) {
+	for _, rel := range slices.Concat(discoverNested(ctx, root), goWorkUses(root), cargoExcludesContext(ctx, root)) {
 		dirs = AppendUnique(dirs, rel)
 	}
 	slices.Sort(dirs)
@@ -72,34 +72,65 @@ func goWorkUses(root string) []string {
 // (a nested crate is checked for later): cargo's --workspace never reaches them.
 // Glob entries are not expanded.
 func cargoExcludes(root string) []string {
+	return cargoExcludesContext(context.Background(), root)
+}
+
+func cargoExcludesContext(ctx context.Context, root string) []string {
+	return cargoManifestFor(ctx, root).excludes
+}
+
+type cargoResult struct {
+	workspace bool
+	excludes  []string
+}
+
+func cargoManifestFor(ctx context.Context, root string) cargoResult {
+	if memo, _ := ctx.Value(manifestMemoKey{}).(*manifestMemo); memo != nil {
+		memo.mu.Lock()
+		defer memo.mu.Unlock()
+		if result, ok := memo.cargos[root]; ok {
+			return result
+		}
+		result := readCargoManifest(root)
+		if memo.cargos == nil {
+			memo.cargos = map[string]cargoResult{}
+		}
+		memo.cargos[root] = result
+		return result
+	}
+	return readCargoManifest(root)
+}
+
+func readCargoManifest(root string) cargoResult {
 	data, err := readSmall(filepath.Join(root, "Cargo.toml"))
 	if err != nil {
-		return nil
+		return cargoResult{}
 	}
+	result := cargoResult{workspace: cargoHasWorkspaceRE.Match(data)}
 	table := cargoWorkspaceRE.FindSubmatch(data)
 	if table == nil {
-		return nil
+		return result
 	}
 	m := cargoExcludeRE.FindSubmatch(table[1])
 	if m == nil {
-		return nil
+		return result
 	}
-	var dirs []string
 	for _, q := range cargoQuotedRE.FindAllSubmatch(m[1], -1) {
 		rel := filepath.ToSlash(filepath.Clean(string(q[1])))
 		if rel != "." && !strings.HasPrefix(rel, "../") && !filepath.IsAbs(rel) && nestedAllowed(rel) {
-			dirs = append(dirs, rel)
+			result.excludes = append(result.excludes, rel)
 		}
 	}
-	return dirs
+	return result
 }
 
 var (
 	// The [workspace] table ends at the next table header, so a [package]
 	// exclude below it is not the workspace's.
-	cargoWorkspaceRE = regexp.MustCompile(`(?ms)^\s*\[workspace\]\s*$(.*?)(?:^\s*\[|\z)`)
-	cargoExcludeRE   = regexp.MustCompile(`(?ms)^\s*exclude\s*=\s*\[(.*?)\]`)
-	cargoQuotedRE    = regexp.MustCompile(`["']([^"']+)["']`)
+	cargoWorkspaceRE    = regexp.MustCompile(`(?ms)^\s*\[workspace\]\s*$(.*?)(?:^\s*\[|\z)`)
+	cargoHasWorkspaceRE = regexp.MustCompile(`(?m)^\s*\[workspace\]`)
+	cargoExcludeRE      = regexp.MustCompile(`(?ms)^\s*exclude\s*=\s*\[(.*?)\]`)
+	cargoQuotedRE       = regexp.MustCompile(`["']([^"']+)["']`)
 )
 
 func discoverNested(ctx context.Context, root string) []string {
@@ -135,31 +166,31 @@ func nestedAllowed(rel string) bool {
 // gates do not already cover. A nested Python project or crate under a root
 // that is one too is taken for a workspace member, except a package.json with
 // a lockfile, which is nested only for what the package itself declares.
-func nestedProject(root, dir string) bool {
+func nestedProject(ctx context.Context, root, dir string) bool {
 	switch {
 	case Exists(filepath.Join(dir, "package.json")) && frozenInstall(dir) != nil:
-		return !rootWorkspaceMember(root, dir) || packageDeclaresJS(dir)
+		return !rootWorkspaceMember(ctx, root, dir) || packageDeclaresJS(dir)
 	case Exists(filepath.Join(dir, "go.mod")):
 		return true
 	case Exists(filepath.Join(dir, "pyproject.toml")):
 		return !Exists(filepath.Join(root, "pyproject.toml"))
 	case Exists(filepath.Join(dir, "Cargo.toml")):
 		rel, err := filepath.Rel(root, dir)
-		return !Exists(filepath.Join(root, "Cargo.toml")) || (err == nil && slices.Contains(cargoExcludes(root), filepath.ToSlash(rel)))
+		return !Exists(filepath.Join(root, "Cargo.toml")) || (err == nil && slices.Contains(cargoExcludesContext(ctx, root), filepath.ToSlash(rel)))
 	}
 	return false
 }
 
 // rootWorkspaceMember reports whether dir is a crate or Python project the
 // root already gates as a workspace member (not excluded).
-func rootWorkspaceMember(root, dir string) bool {
+func rootWorkspaceMember(ctx context.Context, root, dir string) bool {
 	rel, err := filepath.Rel(root, dir)
 	if err != nil {
 		return false
 	}
 	slash := filepath.ToSlash(rel)
 	if Exists(filepath.Join(dir, "Cargo.toml")) && Exists(filepath.Join(root, "Cargo.toml")) &&
-		!slices.Contains(cargoExcludes(root), slash) {
+		!slices.Contains(cargoExcludesContext(ctx, root), slash) {
 		return true
 	}
 	return Exists(filepath.Join(dir, "pyproject.toml")) && Exists(filepath.Join(root, "pyproject.toml"))
@@ -191,8 +222,8 @@ func packageDeclaresJS(dir string) bool {
 // dropRootOwnedRoles removes convention gates for a toolchain the root
 // workspace already runs, so a nested JS package does not duplicate cargo or
 // pytest on a shared target/ or venv.
-func dropRootOwnedRoles(root, dir string, gates []Gate) []Gate {
-	if !rootWorkspaceMember(root, dir) {
+func dropRootOwnedRoles(ctx context.Context, root, dir string, gates []Gate) []Gate {
+	if !rootWorkspaceMember(ctx, root, dir) {
 		return gates
 	}
 	var out []Gate
