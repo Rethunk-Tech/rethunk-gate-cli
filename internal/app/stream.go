@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"io"
-	"strings"
 	"sync"
 )
 
@@ -68,6 +67,7 @@ type prefixWriter struct {
 	out     *lockedWriter
 	prefix  string
 	partial bytes.Buffer
+	line    []byte
 	// chunked: the line so far was cut at maxTrackedLine, so a remainder that
 	// is only the CR of a CRLF is not a line of its own.
 	chunked bool
@@ -112,14 +112,18 @@ func (p *prefixWriter) add(b []byte) {
 }
 
 func (p *prefixWriter) flush() {
-	line := strings.TrimRight(p.partial.String(), "\r")
-	p.partial.Reset()
+	line := bytes.TrimRight(p.partial.Bytes(), "\r")
 	continued := p.chunked
 	p.chunked = false
-	if continued && line == "" {
+	if continued && len(line) == 0 {
+		p.partial.Reset()
 		return
 	}
-	p.out.writeLine([]byte(p.prefix + line + "\n"))
+	p.line = append(p.line[:0], p.prefix...)
+	p.line = append(p.line, line...)
+	p.line = append(p.line, '\n')
+	p.out.writeLine(p.line)
+	p.partial.Reset()
 }
 
 // close flushes a trailing partial line.

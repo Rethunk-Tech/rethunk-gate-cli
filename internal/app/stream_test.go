@@ -94,6 +94,16 @@ func TestPrefixWriterCRLFAfterAFullChunkIsNotABlankLine(t *testing.T) {
 	qt.Check(t, qt.Equals(out.String(), "[x] "+strings.Repeat("a", maxTrackedLine)+"\n[x] end\n"))
 }
 
+func TestPrefixWriterReusesLineBuffer(t *testing.T) {
+	pw := newPrefixWriter(&lockedWriter{w: io.Discard}, "x")
+	line := []byte("hello\r\n")
+	_, _ = pw.Write(line)
+	allocs := testing.AllocsPerRun(100, func() {
+		_, _ = pw.Write(line)
+	})
+	qt.Check(t, qt.Equals(allocs, float64(0)))
+}
+
 func TestPrefixWriterChunkState(t *testing.T) {
 	t.Parallel()
 	full := strings.Repeat("a", maxTrackedLine)
