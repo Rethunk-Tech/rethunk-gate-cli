@@ -7,8 +7,8 @@ Notable changes to `gate`. The format follows
 ## [Unreleased]
 
 ### Fixed
-- Top-level quick help lists every default quick gate.
 
+- Top-level quick help lists every default quick gate.
 - Workspace detection skips vendored directories when reading package scripts.
 - Known-good tag resolution rejects malformed commit SHAs.
 - Workflow detection recognizes bare-dash steps and their hashFiles guards.
@@ -19,12 +19,14 @@ Notable changes to `gate`. The format follows
 - Partial gate reasons are read with byte and line caps.
 - Missing skip-worktree and assume-unchanged files now affect the result status hash.
 - Toolchain version probes stop after 5s, so an unavailable toolchain cannot hang fingerprint reads.
-
 - Installs use the run's private temp directory, which is removed even when an install fails.
 - Streaming gate output reuses its line buffer instead of allocating for every line.
 - The allowed-actions check rejects oversized or non-regular workflow and local action files instead of reading them without a bound.
 - Result checks ask Git's index only for the skip-worktree or assume-unchanged paths when there are few of them, instead of listing every entry.
 - Git file-list decoding streams NUL-delimited paths instead of buffering the full listing.
+- A failing install quotes a bounded tail of its output instead of holding all of it in memory.
+- Cache-marker reading no longer allocates or runs regexps on every `go test` line.
+- Detection parses each Makefile, CI directory list and `cd` pattern once per run instead of once per nested package.
 
 ### Added
 
