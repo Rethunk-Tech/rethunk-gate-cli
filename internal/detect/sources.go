@@ -1070,30 +1070,7 @@ var scriptDirsSkipped = map[string]bool{
 	"target": true, "dist": true, "build": true, ".next": true, ".turbo": true,
 }
 
-// shellScripts lists the project's own .sh files, relative to root and sorted
-// so two runs produce the same command.
-//
-// git is asked first, because "the project's own scripts" is a question git
-// already answers exactly: the files it tracks, plus the untracked ones it
-// does not ignore. Walking the tree alone linted whatever happened to be on
-// disk -- one repository in this fleet failed its shell gate on a script
-// inside a directory its .gitignore excludes wholesale, with nothing in it
-// tracked, while both of its real scripts passed.
-//
-// This is the one place detection runs a program, and the bounds are what
-// make it safe: a fixed argv that no project can influence, core.fsmonitor
-// disabled so a repository cannot name a program for git to run, and a
-// deadline so a wedged git cannot hang a gate. Not a repository, no git, or
-// any error at all falls back to the walk.
-//
-// Paths are relative because the whole list is the gate's argv. The summary
-// on screen is a count; --list prints the command in full.
-func shellScripts(ctx context.Context, root string) []string {
-	scripts, _ := shellScriptList(ctx, root)
-	return scripts
-}
-
-// shellScriptList is shellScripts that also reports a listing cut short.
+// shellScriptList lists project scripts and reports whether the listing was cut short.
 func shellScriptList(ctx context.Context, root string) (scripts []string, cut bool) {
 	r := listProject(ctx, root)
 	// git already left out what the project ignores, so a build/ it lists is

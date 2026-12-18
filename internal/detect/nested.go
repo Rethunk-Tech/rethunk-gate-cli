@@ -71,13 +71,6 @@ func goWorkUses(root string) []string {
 	return dirs
 }
 
-// cargoExcludes are the directories the root Cargo.toml's [workspace] excludes
-// (a nested crate is checked for later): cargo's --workspace never reaches them.
-// Glob entries are not expanded.
-func cargoExcludes(root string) []string {
-	return cargoExcludesContext(context.Background(), root)
-}
-
 func cargoExcludesContext(ctx context.Context, root string) []string {
 	return cargoManifestFor(ctx, root).excludes
 }

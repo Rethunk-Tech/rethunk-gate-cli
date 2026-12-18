@@ -135,9 +135,9 @@ func TestCargoExcludesIgnoresAPackageExclude(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	testutil.Write(t, dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/m\"]\nexclude = [\"old\"]\n\n[package]\nname = \"x\"\nexclude = [\"docs\"]\n")
-	qt.Check(t, qt.DeepEquals(cargoExcludes(dir), []string{"old"}))
+	qt.Check(t, qt.DeepEquals(cargoExcludesContext(t.Context(), dir), []string{"old"}))
 	testutil.Write(t, dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/m\"]\n\n[package]\nexclude = [\"docs\"]\n")
-	qt.Check(t, qt.HasLen(cargoExcludes(dir), 0))
+	qt.Check(t, qt.HasLen(cargoExcludesContext(t.Context(), dir), 0))
 }
 
 func TestWorkspaceManifestMemoReadsParsedManifestsOnce(t *testing.T) {
