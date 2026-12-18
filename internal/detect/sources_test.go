@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -18,13 +19,19 @@ func TestListGitFilesStreamsNULSeparatedPaths(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	gitRepo(t, root)
-	for _, name := range []string{"z.sh", "line\nbreak.sh", "alpha.sh", "space name.sh"} {
+	names := []string{"alpha.sh", "space name.sh", "z.sh"}
+	// Windows refuses a newline in a file name.
+	if runtime.GOOS != "windows" {
+		names = append(names, "line\nbreak.sh")
+	}
+	for _, name := range names {
 		testutil.Write(t, root, name, "")
 	}
 
 	files, ok := listGitFiles(t.Context(), root)
 	qt.Check(t, qt.IsTrue(ok))
-	qt.Check(t, qt.DeepEquals(files, []string{"alpha.sh", "line\nbreak.sh", "space name.sh", "z.sh"}))
+	slices.Sort(names)
+	qt.Check(t, qt.DeepEquals(files, names))
 
 	files, ok = listGitFiles(t.Context(), t.TempDir())
 	qt.Check(t, qt.IsFalse(ok))
