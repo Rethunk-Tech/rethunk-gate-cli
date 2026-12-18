@@ -21,10 +21,9 @@ reads the log's bytes for turbo / `go test` / `make` markers, then a label and
 an NDJSON `cache` field. It never sets a `Code`, never moves the aggregate, and
 is silent on unrecognised output. See cache.go's doc comment.
 
-Reserved words: **`doctor`**, **`run`**, **`fix`**, **`record`**, **`limits`**, **`quick`**, **`completion`**, **`man`**, **`help`**, **`version`** and **`list`** (refused alone with a pointer to the flag; `gate -- help` runs the program), the hidden **`actions-allowed`** (the workflows gate's body: actionlint, then every `uses:` against the repo's allowed-actions settings), and the hidden **`isolate-env`** (the cache variables `--isolate` passes through, as JSON, for sandboxes that bind the same paths). A bare word
-cannot name a gate. Those programs: `gate -- run x` (and the same for the
-others). An unknown `gate run` name fails the whole run. `completion` and `man`
-are hidden: they are not in `--help`.
+Reserved words and their routing are in `reservedWords` in `internal/app/app.go`.
+Use `gate -- run x` to run a program whose name gate claims. An unknown
+`gate run` name fails the whole run.
 
 ## Invariants in the capture path
 

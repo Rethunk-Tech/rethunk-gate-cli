@@ -46,7 +46,49 @@ const (
 	e2eBudget     = 2 * time.Minute
 )
 
-var gateHelp = strings.Replace(gateHelpText, "{roles}", strings.Join(detect.Roles(), ", "), 1)
+var reservedWords = []struct {
+	name                                  string
+	peelJSON, refuseRun, flagOnly, inHelp bool
+}{
+	{name: "run", peelJSON: true, inHelp: true},
+	{name: "quick", peelJSON: true, inHelp: true},
+	{name: "doctor", peelJSON: true, inHelp: true},
+	{name: "fix", peelJSON: true, inHelp: true},
+	{name: "record", peelJSON: true, inHelp: true},
+	{name: "limits", peelJSON: true, inHelp: true},
+	{name: "completion", refuseRun: true, inHelp: true},
+	{name: "man", refuseRun: true, inHelp: true},
+	{name: "isolate-env", refuseRun: true},
+	{name: "actions-allowed"},
+	{name: "list", flagOnly: true},
+	{name: "help", flagOnly: true},
+	{name: "version", flagOnly: true},
+}
+
+func reservedWord(name string) (peelJSON, refuseRun, flagOnly bool) {
+	for _, word := range reservedWords {
+		if word.name == name {
+			return word.peelJSON, word.refuseRun, word.flagOnly
+		}
+	}
+	return false, false, false
+}
+
+func peelsJSON(name string) bool {
+	peel, _, _ := reservedWord(name)
+	return peel
+}
+
+var gateHelp = func() string {
+	var names []string
+	for _, word := range reservedWords {
+		if word.inHelp {
+			names = append(names, word.name)
+		}
+	}
+	help := strings.Replace(gateHelpText, "{roles}", strings.Join(detect.Roles(), ", "), 1)
+	return strings.Replace(help, "{reserved}", strings.Join(names[:len(names)-1], ", ")+" or\n"+names[len(names)-1], 1)
+}()
 
 const gateHelpText = `usage: gate [-C <path>] [flags] [<command> [args...]]
        gate [-C <path>] [flags] run <name>...
@@ -151,8 +193,7 @@ The first non-flag argument begins the command, and everything after it --
 including its own flags -- belongs to the command. 'gate test' runs the
 program, not the gate; 'gate run test' runs the gate. Use -- when the
 command's first token would otherwise look like a flag to gate, or when you
-mean a program named run, quick, doctor, fix, record, limits, completion or
-man: 'gate -- run x' runs a program called run.
+mean a program named {reserved}: 'gate -- run x' runs a program called run.
 
 Run 'gate doctor --help' for what doctor checks, 'gate fix --help' for apply,
 'gate quick --help' for the fast post-edit run.
@@ -415,11 +456,7 @@ func (st *runState) finalizeFlags(stderr io.Writer) (code Code, ok bool) {
 	return Success, true
 }
 
-// runVerb serves the words gate claims as its own rather than as a command:
-// "doctor", "fix", "record", "limits", "completion", "man" and the hidden "actions-allowed" and "isolate-env". A real program by any of
-// those names is still reachable as `gate -- doctor`, which is what -- is for.
-// completion and man are hidden: they are not in --help. handled is false
-// when args name no verb.
+// runVerb handles reservedWords; handled is false when args name no verb.
 func (st *runState) runVerb(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) (code Code, handled bool) {
 	opts := st.opts
 	// --ndjson and --profile describe a run, and a verb is not one.
@@ -440,7 +477,8 @@ func (st *runState) runVerb(ctx context.Context, dir string, args []string, stdo
 		return refuse([]string{"--ndjson streams a run; " + verb + " is not a run"}, "--profile reports a run; "+verb+" is not a run")
 	}
 	word := args[0]
-	if slices.Contains([]string{"completion", "man", "isolate-env"}, word) && (word != "isolate-env" || len(args) == 1) && refuseNotRun(word) {
+	_, refuseRun, flagOnly := reservedWord(word)
+	if refuseRun && (word != "isolate-env" || len(args) == 1) && refuseNotRun(word) {
 		return InvalidUsage, true
 	}
 	switch {
@@ -489,7 +527,7 @@ func (st *runState) runVerb(ctx context.Context, dir string, args []string, stdo
 		fmt.Fprintln(stderr, verbFlagRefusal(args[1], word))
 		fmt.Fprintf(stderr, "gate: a program named %s is `gate -- %s`\n", word, word)
 		return InvalidUsage, true
-	case len(args) == 1 && slices.Contains([]string{"list", "help", "version"}, word):
+	case len(args) == 1 && flagOnly:
 		fmt.Fprintf(stderr, "gate: %s is a flag: gate --%s\n", word, word)
 		fmt.Fprintf(stderr, "gate: a program named %s is `gate -- %s`\n", word, word)
 		return InvalidUsage, true
@@ -821,7 +859,7 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	// `gate --json doctor`. Only the words gate claims are scanned: a
 	// wrapped command keeps its own flags, and `gate -- doctor --json`
 	// still runs a program called doctor.
-	if !explicit && len(args) > 0 && slices.Contains([]string{"doctor", "fix", "record", "limits", "run", "quick"}, args[0]) {
+	if !explicit && len(args) > 0 && peelsJSON(args[0]) {
 		args = peelJSON(args, &opts.jsonList)
 	}
 
