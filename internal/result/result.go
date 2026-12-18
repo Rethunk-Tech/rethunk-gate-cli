@@ -448,6 +448,8 @@ func hashIndexFlags(root string, verbose []byte, git gitRead) (flags flagRead, o
 	for _, p := range flagged {
 		fi := infos[p]
 		switch {
+		case fi == nil:
+			flags.blobs = fmt.Appendf(flags.blobs, "%q missing\n", p)
 		case gitlinks[p] && fi.IsDir():
 			// A directory that is not its own work tree resolves to this
 			// repository, so reading it would recurse.
@@ -701,13 +703,16 @@ func isBlocking(fi os.FileInfo) bool {
 	return fi.Mode()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeCharDevice) != 0
 }
 
-// skipNonRegular drops unreadable paths and retains each surviving Lstat for hashIndexFlags.
+// skipNonRegular retains missing paths and each surviving Lstat for hashIndexFlags.
 func skipNonRegular(root string, paths []string) ([]string, map[string]os.FileInfo) {
 	var kept []string
 	infos := make(map[string]os.FileInfo)
 	for _, p := range paths {
 		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
 		if err != nil {
+			if os.IsNotExist(err) {
+				kept = append(kept, p)
+			}
 			continue
 		}
 		if !blocksHash(root, p) {

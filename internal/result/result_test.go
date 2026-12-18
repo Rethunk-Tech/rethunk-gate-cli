@@ -86,6 +86,22 @@ func TestReadTreeHashesSkipWorktreeAndAssumeUnchanged(t *testing.T) {
 	qt.Check(t, qt.IsTrue(assumed.Dirty), qt.Commentf("an assume-unchanged edit left dirty false"))
 }
 
+func TestReadTreeHashesMissingFlaggedPaths(t *testing.T) {
+	t.Parallel()
+	for _, flag := range []string{"--skip-worktree", "--assume-unchanged"} {
+		t.Run(flag, func(t *testing.T) {
+			t.Parallel()
+			repo, git := committedFixture(t, map[string]string{"a.txt": "a\n"})
+			git("update-index", flag, "a.txt")
+			before := readTreeOK(t, repo)
+			qt.Assert(t, qt.IsNil(os.Remove(filepath.Join(repo, "a.txt"))))
+			missing := readTreeOK(t, repo)
+			qt.Check(t, qt.Not(qt.Equals(missing.Status, before.Status)))
+			qt.Check(t, qt.Equals(readTreeOK(t, repo).Status, missing.Status))
+		})
+	}
+}
+
 // A flagged symlink compares by the blob id of its target text, and a flagged
 // gitlink by its checked-out head and tree: neither makes a clean tree dirty,
 // and a retargeted link or a moved or edited submodule does.
