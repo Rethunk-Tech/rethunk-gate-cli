@@ -1,10 +1,12 @@
 package detect
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -1163,17 +1165,34 @@ func listGitFiles(ctx context.Context, root string) ([]string, bool) {
 	defer cancel()
 	e := env.From(ctx)
 	cmd := e.GitCommand(ctx, "", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*")
-	out, err := cmd.Output()
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, false
 	}
+	if err := cmd.Start(); err != nil {
+		return nil, false
+	}
 	var found []string
-	for name := range strings.SplitSeq(string(out), "\x00") {
-		slash := filepath.ToSlash(name)
-		if !repoPath(slash) {
-			continue
+	reader := bufio.NewReader(stdout)
+	for {
+		name, err := reader.ReadString('\x00')
+		if len(name) > 0 {
+			name = strings.TrimSuffix(name, "\x00")
+			slash := filepath.ToSlash(name)
+			if repoPath(slash) {
+				found = append(found, slash)
+			}
 		}
-		found = append(found, slash)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			_ = cmd.Wait()
+			return nil, false
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		return nil, false
 	}
 	slices.Sort(found)
 	return found, true

@@ -9,6 +9,7 @@ Notable changes to `gate`. The format follows
 ### Fixed
 
 - The allowed-actions check rejects oversized or non-regular workflow and local action files instead of reading them without a bound.
+- Git file-list decoding streams NUL-delimited paths instead of buffering the full listing.
 
 ### Added
 
