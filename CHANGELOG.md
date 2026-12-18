@@ -7,6 +7,7 @@ Notable changes to `gate`. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Top-level quick help lists every default quick gate.
 
 - Workspace detection skips vendored directories when reading package scripts.
 - Known-good tag resolution rejects malformed commit SHAs.

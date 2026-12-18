@@ -87,6 +87,7 @@ var gateHelp = func() string {
 		}
 	}
 	help := strings.Replace(gateHelpText, "{roles}", strings.Join(detect.Roles(), ", "), 1)
+	help = strings.Replace(help, "{quick}", quickRoleWords(defaultQuickGates), 1)
 	return strings.Replace(help, "{reserved}", strings.Join(names[:len(names)-1], ", ")+" or\n"+names[len(names)-1], 1)
 }()
 
@@ -111,7 +112,7 @@ runs one by name.
 Commands:
   <command>     run that command as a gate
   run NAME...   run the named gates: {roles}, and any others .gate.toml declares
-  quick         format, lint and typecheck, files changed vs HEAD
+  quick         {quick}, files changed vs HEAD
                 (--all for the whole project; skips test, build, knip, vuln, e2e)
   doctor        report what is cheap to fix here (read-only)
   fix           apply doctor findings that name a closed mechanical remedy

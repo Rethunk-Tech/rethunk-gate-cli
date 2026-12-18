@@ -163,6 +163,7 @@ func TestQuickListOmitsTestBuildKnip(t *testing.T) {
 
 func TestQuickHelpAndUnknownArg(t *testing.T) {
 	t.Parallel()
+	qt.Check(t, qt.StringContains(gateHelp, "quick         format, lint, typecheck, shell, workflows or markdown, files changed vs HEAD"))
 	stdout, stderr, code := runGateTest(t, "quick", "--help")
 	qt.Assert(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.Equals(stdout, quickHelp))

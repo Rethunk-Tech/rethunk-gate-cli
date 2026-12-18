@@ -297,7 +297,7 @@ type options struct {
 	// is lifetime, so only a rise is this run's kill.
 	oomBase uint64
 
-	// quick is `gate quick`: format, lint, typecheck, files changed vs HEAD.
+	// quick is `gate quick`: the default quick gates, scoped to files changed vs HEAD.
 	// quickAll drops the path scoping.
 	quick    bool
 	quickAll bool
