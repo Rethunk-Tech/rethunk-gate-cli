@@ -1105,7 +1105,7 @@ func projectFiles(ctx context.Context, root string) []string {
 func listProject(ctx context.Context, root string) filesResult {
 	list := func() filesResult {
 		if files, ok := listGitFiles(ctx, root); ok {
-			return filesResult{files: files, ok: true}
+			return filesResult{files: files}
 		}
 		files, cut := walkProject(ctx, root)
 		return filesResult{files: files, cut: cut}
@@ -1130,7 +1130,6 @@ type filesMemo struct {
 
 type filesResult struct {
 	files []string
-	ok    bool
 	cut   bool
 }
 
