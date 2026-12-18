@@ -753,6 +753,8 @@ var (
 	toolVersionCache = map[string]string{}
 )
 
+var toolVersionTimeout = 5 * time.Second
+
 // toolchainVersions returns the version output of each toolchain the gates
 // invoke, probed once per process.
 func toolchainVersions(ctx context.Context, gates []gateSpec) map[string]string {
@@ -776,8 +778,16 @@ func toolchainVersions(ctx context.Context, gates []gateSpec) map[string]string 
 			v, seen := toolVersionCache[name]
 			toolVersionMu.Unlock()
 			if !seen {
-				b, _ := env.From(ctx).Command(ctx, argv[0], argv[1:]...).CombinedOutput()
-				v = strings.TrimSpace(string(b))
+				probeCtx, cancel := context.WithTimeout(ctx, toolVersionTimeout)
+				defer cancel()
+				cmd := env.From(ctx).Command(probeCtx, argv[0], argv[1:]...)
+				cmd.WaitDelay = 100 * time.Millisecond // Bound CombinedOutput if a probe leaves descendants holding its pipes.
+				b, _ := cmd.CombinedOutput()
+				if probeCtx.Err() != nil {
+					v = ""
+				} else {
+					v = strings.TrimSpace(string(b))
+				}
 				toolVersionMu.Lock()
 				toolVersionCache[name] = v
 				toolVersionMu.Unlock()

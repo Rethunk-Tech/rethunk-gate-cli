@@ -68,6 +68,45 @@ func TestToolchainVersionsCoverOnlyDetectedTools(t *testing.T) {
 	qt.Check(t, qt.StringContains(got["go"], "go version"))
 }
 
+func TestToolchainProbeTimesOut(t *testing.T) {
+	oldTimeout := toolVersionTimeout
+	timeout := 50 * time.Millisecond
+	toolVersionTimeout = timeout
+	t.Cleanup(func() { toolVersionTimeout = oldTimeout })
+
+	oldArgv, hadArgv := toolVersionArgv["go"]
+	toolVersionArgv["go"] = []string{"sh", "-c", "exec sleep 30"}
+	t.Cleanup(func() {
+		if hadArgv {
+			toolVersionArgv["go"] = oldArgv
+		} else {
+			delete(toolVersionArgv, "go")
+		}
+	})
+
+	toolVersionMu.Lock()
+	oldVersion, hadVersion := toolVersionCache["go"]
+	delete(toolVersionCache, "go")
+	toolVersionMu.Unlock()
+	t.Cleanup(func() {
+		toolVersionMu.Lock()
+		if hadVersion {
+			toolVersionCache["go"] = oldVersion
+		} else {
+			delete(toolVersionCache, "go")
+		}
+		toolVersionMu.Unlock()
+	})
+
+	started := time.Now()
+	got := toolchainVersions(testCtx(t), []gateSpec{{argv: []string{"go", "version"}}})
+	elapsed := time.Since(started)
+	qt.Check(t, qt.Equals(got["go"], ""))
+	if elapsed < timeout || elapsed > 2*time.Second {
+		t.Fatalf("probe took %s, want between %s and %s", elapsed, timeout, 2*time.Second)
+	}
+}
+
 // Detection resolves a linter to its path, and an in-place upgrade (go
 // install, brew) keeps that path while changing what the gate reports.
 func TestFingerprintMovesWhenTheGateBinaryIsReplaced(t *testing.T) {
