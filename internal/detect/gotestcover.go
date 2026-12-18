@@ -165,7 +165,7 @@ func goModulePath(root string) (module string, ok bool) {
 			module = strings.Trim(fields[1], "\"`")
 		}
 		for i, f := range fields[:max(len(fields)-1, 0)] {
-			target := strings.Trim(fields[i+1], "\"`")
+			target := unquote(fields[i+1])
 			if f == "=>" && (strings.HasPrefix(target, ".") || strings.HasPrefix(target, "/") || filepath.IsAbs(target)) {
 				return "", false
 			}

@@ -14,6 +14,7 @@ Notable changes to `gate`. The format follows
 - Workflow detection recognizes bare-dash steps and their hashFiles guards.
 - Temp and isolated-home sweeps preserve runs from other PID namespaces.
 - Count-cap log pruning keeps logs named by live Linux gate runs.
+- Workspace path parsing uses consistent quote handling.
 - Carried result records report write failures instead of silently dropping them.
 - Partial gate reasons are read with byte and line caps.
 - Missing skip-worktree and assume-unchanged files now affect the result status hash.

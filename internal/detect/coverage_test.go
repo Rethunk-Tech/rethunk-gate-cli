@@ -137,6 +137,14 @@ func TestCIGapsWorkspaceGlobsSpanAndExclude(t *testing.T) {
 	qt.Check(t, qt.HasLen(CIGaps(t.Context(), root, turbo), 0))
 }
 
+func TestWorkspaceGlobsPreservesQuotesInsideQuotedScalar(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, "pnpm-workspace.yaml", "packages:\n  - \"'packages/*'\"\n")
+
+	qt.Check(t, qt.DeepEquals(workspaceGlobs(root), []string{"'packages/*'"}))
+}
+
 // The global-ai-alliance shape: osv-scanner and govulncheck run in CI only.
 func TestCIGapsNamesScannersNoGateRuns(t *testing.T) {
 	t.Parallel()

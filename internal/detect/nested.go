@@ -63,7 +63,7 @@ func goWorkUses(root string) []string {
 		case strings.HasPrefix(line, "use "):
 			arg = strings.TrimSpace(strings.TrimPrefix(line, "use"))
 		}
-		rel := filepath.ToSlash(filepath.Clean(strings.Trim(arg, "\"`")))
+		rel := filepath.ToSlash(filepath.Clean(unquote(arg)))
 		if arg != "" && rel != "." && !strings.HasPrefix(rel, "../") && !filepath.IsAbs(rel) && nestedAllowed(rel) {
 			dirs = append(dirs, rel)
 		}
