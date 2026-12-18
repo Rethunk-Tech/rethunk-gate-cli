@@ -493,6 +493,9 @@ func jobSteps(lines []string, job int, where string, workflowEnv map[string]stri
 func scriptStepOf(lines []string, where, blocked string, jobEnv map[string]string) (ciStep, bool) {
 	step := slices.Clone(lines)
 	step[0] = strings.Replace(step[0], "- ", "  ", 1)
+	if strings.TrimSpace(step[0]) == "-" {
+		step[0] = ""
+	}
 	st := ciStep{where: where, blocked: blocked, env: map[string]string{}}
 	skip := false
 	for key, i := range children(append([]string{""}, step...), 0) {
@@ -578,6 +581,48 @@ func topLevel(lines []string, key string) (int, bool) {
 // Indent is the count of leading spaces on a YAML line.
 func Indent(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }
 
+// YAMLStep is the line range of the workflow step containing line i.
+func YAMLStep(lines []string, i int) (start, end int, ok bool) {
+	start = i
+	var di int
+	// A deeper dash belongs to a nested list or block scalar.
+	lineIndent := Indent(lines[i])
+	for start >= 0 {
+		if ind, isDash := yamlDash(lines[start]); isDash && ind <= lineIndent {
+			di = ind
+			break
+		}
+		start--
+	}
+	if start < 0 {
+		return 0, 0, false
+	}
+	end = start + 1
+	for end < len(lines) {
+		line := lines[end]
+		if IsBlankOrComment(line) {
+			end++
+			continue
+		}
+		if ind, isDash := yamlDash(line); isDash && ind <= di {
+			break
+		}
+		if Indent(line) <= di {
+			break
+		}
+		end++
+	}
+	return start, end, true
+}
+
+func yamlDash(line string) (int, bool) {
+	s := strings.TrimLeft(line, " ")
+	if !strings.HasPrefix(s, "- ") && s != "-" {
+		return 0, false
+	}
+	return len(line) - len(s), true
+}
+
 // IsBlankOrComment reports whether a line is empty or only a comment.
 func IsBlankOrComment(line string) bool {
 	t := strings.TrimSpace(line)
@@ -639,7 +684,7 @@ func children(lines []string, i int) func(func(string, int) bool) {
 func listItems(lines []string, i, end int) [][2]int {
 	var items [][2]int
 	for j := range entries(lines, i, end) {
-		if strings.HasPrefix(strings.TrimSpace(lines[j]), "- ") {
+		if _, ok := yamlDash(lines[j]); ok {
 			if n := len(items); n > 0 {
 				items[n-1][1] = j
 			}

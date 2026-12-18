@@ -19,22 +19,14 @@ var (
 // guarded by an `if:` made only of hashFiles(...) comparisons against ” that
 // the repository at root proves false. Anything else is not decided here.
 func stepNeverRuns(ctx context.Context, root string, lines []string, i int) bool {
-	isItem := func(j int) bool { return strings.HasPrefix(strings.TrimSpace(lines[j]), "- ") }
-	// The step's keys sit one level in from its `- ` marker.
-	keys := Indent(lines[i])
-	if isItem(i) {
-		keys += 2
+	start, end, ok := YAMLStep(lines, i)
+	if !ok {
+		return false
 	}
-	start := i
-	for start > 0 && !isItem(start) {
-		start--
-	}
-	for j := start; j < len(lines); j++ {
+	keys := Indent(lines[start]) + 2
+	for j := start; j < end; j++ {
 		if IsBlankOrComment(lines[j]) {
 			continue
-		}
-		if j > start && Indent(lines[j]) < keys {
-			break
 		}
 		if m := ifKey.FindStringSubmatch(strings.TrimSpace(lines[j])); m != nil && (j == start || Indent(lines[j]) == keys) {
 			return hashFilesGuardFalse(ctx, root, stripComment(strings.TrimSpace(m[1])))

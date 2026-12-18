@@ -955,7 +955,7 @@ func SetupMarkers(action string) []string { return setupMarkers[action] }
 // StepHasProject is stepHasProject for the one step whose uses: is on line i.
 func StepHasProject(lines []string, i int, bases, markers []string) bool {
 	wd := ""
-	if start, end, ok := YAMLStep(lines, i); ok {
+	if start, end, ok := detect.YAMLStep(lines, i); ok {
 		for _, l := range lines[start:end] {
 			if strings.HasPrefix(strings.TrimSpace(l), "working-directory:") {
 				wd = yamlScalar(l, "working-directory:")
@@ -978,7 +978,7 @@ func StepHasProject(lines []string, i int, bases, markers []string) bool {
 func stepMentionsInput(body, action, input string) bool {
 	lines := strings.Split(body, "\n")
 	for _, i := range UsesLines(body, action) {
-		start, end, ok := YAMLStep(lines, i)
+		start, end, ok := detect.YAMLStep(lines, i)
 		if !ok {
 			start, end = i, i+1
 		}
@@ -1041,49 +1041,6 @@ func UsesLines(body, action string) []int {
 		}
 	}
 	return at
-}
-
-// YAMLStep is the line range of the workflow step containing line i.
-func YAMLStep(lines []string, i int) (start, end int, ok bool) {
-	start = i
-	var di int
-	// A dash deeper than line i is a nested list or a block scalar line, not
-	// the step's own.
-	lineIndent := detect.Indent(lines[i])
-	for start >= 0 {
-		if ind, isDash := yamlDash(lines[start]); isDash && ind <= lineIndent {
-			di = ind
-			break
-		}
-		start--
-	}
-	if start < 0 {
-		return 0, 0, false
-	}
-	end = start + 1
-	for end < len(lines) {
-		line := lines[end]
-		if detect.IsBlankOrComment(line) {
-			end++
-			continue
-		}
-		if ind, isDash := yamlDash(line); isDash && ind <= di {
-			break
-		}
-		if detect.Indent(line) <= di {
-			break
-		}
-		end++
-	}
-	return start, end, true
-}
-
-func yamlDash(line string) (int, bool) {
-	s := strings.TrimLeft(line, " ")
-	if !strings.HasPrefix(s, "- ") && s != "-" {
-		return 0, false
-	}
-	return len(line) - len(s), true
 }
 
 // actionRef is one Rethunk-Tech/gh-actions use: the ref exactly as written,

@@ -25,3 +25,21 @@ func TestHashFilesGuardMemoKeepsTheFirstMatchResult(t *testing.T) {
 		t.Fatal("guard result was not reused")
 	}
 }
+
+func TestBareDashStepGuard(t *testing.T) {
+	lines := []string{
+		"steps:",
+		"  - name: previous",
+		"    run: echo previous",
+		"  -",
+		"    if: hashFiles('missing.txt') != ''",
+		"    run: dotnet test",
+	}
+	items := listItems(lines, 0, len(lines))
+	if len(items) != 2 || items[1][0] != 3 {
+		t.Errorf("listItems = %v, want two steps with second at 3", items)
+	}
+	if !stepNeverRuns(t.Context(), t.TempDir(), lines, 5) {
+		t.Error("bare-dash step's false guard was missed")
+	}
+}

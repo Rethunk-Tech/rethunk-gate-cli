@@ -435,7 +435,7 @@ func addWorkflowInput(lines []string, usesAt int, input string) ([]string, []str
 		return nil, nil, false
 	}
 	quoted := input + `: "true"`
-	start, end, ok := doctor.YAMLStep(lines, usesAt)
+	start, end, ok := detect.YAMLStep(lines, usesAt)
 	if !ok {
 		return nil, nil, false
 	}
@@ -581,7 +581,7 @@ func dropCorepack(body string, roots ...string) (string, string) {
 			if !isCorepackEnable(lines[i]) {
 				continue
 			}
-			start, end, ok := doctor.YAMLStep(lines, i)
+			start, end, ok := detect.YAMLStep(lines, i)
 			if !ok {
 				return body, "corepack enable is not a step that can be dropped"
 			}
