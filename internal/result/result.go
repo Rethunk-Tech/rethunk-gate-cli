@@ -423,7 +423,7 @@ const maxNamedFlagged = 64
 // worktree bytes differ from the index, which diff-files will not name. A
 // flagged gitlink is returned in submodules, with its index id, for the caller's submodule read.
 func hashIndexFlags(root string, verbose []byte, git gitRead) (flags flagRead, ok bool) {
-	flagged := skipNonRegular(root, indexFlags(verbose))
+	flagged, infos := skipNonRegular(root, indexFlags(verbose))
 	if len(flagged) == 0 {
 		return flagRead{}, true
 	}
@@ -446,9 +446,8 @@ func hashIndexFlags(root string, verbose []byte, git gitRead) (flags flagRead, o
 	var files, argvFiles []string
 	hashes := make(map[string]string)
 	for _, p := range flagged {
-		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
+		fi := infos[p]
 		switch {
-		case err != nil:
 		case gitlinks[p] && fi.IsDir():
 			// A directory that is not its own work tree resolves to this
 			// repository, so reading it would recurse.
@@ -702,21 +701,21 @@ func isBlocking(fi os.FileInfo) bool {
 	return fi.Mode()&(os.ModeNamedPipe|os.ModeSocket|os.ModeDevice|os.ModeCharDevice) != 0
 }
 
-// skipNonRegular drops what hash-object cannot read: a path that would block,
-// and one with no file at all. A sparse checkout leaves its excluded paths
-// skip-worktree and absent, and hash-object fails on the first of them, which
-// left a 761k-path repository with no result record.
-func skipNonRegular(root string, paths []string) []string {
+// skipNonRegular drops unreadable paths and retains each surviving Lstat for hashIndexFlags.
+func skipNonRegular(root string, paths []string) ([]string, map[string]os.FileInfo) {
 	var kept []string
+	infos := make(map[string]os.FileInfo)
 	for _, p := range paths {
-		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p))); err != nil {
+		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
+		if err != nil {
 			continue
 		}
 		if !blocksHash(root, p) {
 			kept = append(kept, p)
+			infos[p] = fi
 		}
 	}
-	return kept
+	return kept, infos
 }
 
 // worktreePath is a path that stays inside the repository. hash-object reads
