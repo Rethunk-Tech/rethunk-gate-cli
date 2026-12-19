@@ -76,12 +76,10 @@ func TestInstallTempDirRemovedOnFailure(t *testing.T) {
 	setenv(t, "INSTALL_TEMP_OUTPUT", output)
 	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(root, "bun.lock"), nil, 0o600)))
 	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(root, "Makefile"), []byte("test:\n\ttrue\n"), 0o600)))
-	// #nosec G306 -- the test command must be executable.
 	qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(bin, "bun"), []byte("#!/bin/sh\nprintf '%s\\n%s\\n' \"$TMPDIR\" \"$GOTMPDIR\" > \"$INSTALL_TEMP_OUTPUT\"\nmkdir \"$TMPDIR/fixture\"\nexit 7\n"), 0o700)))
 
 	_, stderr, code := runGateTest(t, "-C", root, "--trust")
 	qt.Assert(t, qt.Equals(code, Code(7)), qt.Commentf("stderr = %q", stderr))
-	// #nosec G304 -- output is under the test's temporary directory.
 	data, err := os.ReadFile(output)
 	qt.Assert(t, qt.IsNil(err))
 	dirs := strings.Fields(string(data))

@@ -21,7 +21,7 @@ func TestWriteAtomicRemovesTempWhenRenameFails(t *testing.T) {
 		t.Fatal("WriteAtomic succeeded replacing a non-empty directory")
 	}
 
-	got, err := os.ReadFile(marker) // #nosec G304 -- marker is created under t.TempDir.
+	got, err := os.ReadFile(marker)
 	if err != nil {
 		t.Fatal(err)
 	}

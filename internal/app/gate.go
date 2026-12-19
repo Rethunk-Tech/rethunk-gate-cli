@@ -1885,7 +1885,7 @@ func openLog(e env.Env, res *gateResult, spec gateSpec) (*os.File, error) {
 	if res.logPath != "" {
 		// A path the caller chose with --log: create it, but do not impose
 		// gate's own privacy on a location it does not own.
-		if err := os.MkdirAll(filepath.Dir(res.logPath), 0o755); err != nil { //nolint:gosec // caller-owned --log directories keep their sharing policy
+		if err := os.MkdirAll(filepath.Dir(res.logPath), 0o755); err != nil {
 			return nil, fmt.Errorf("cannot create log directory: %w", err)
 		}
 		f, err := openLogFile(res.logPath)
