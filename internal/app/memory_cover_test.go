@@ -55,7 +55,9 @@ func TestUserSystemdAvailableRejectsMissingBus(t *testing.T) {
 	qt.Assert(t, qt.IsFalse(userSystemdAvailable(env.Env(os.Environ()))))
 
 	qt.Assert(t, qt.IsNil(os.Remove(private)))
-	ln, err := new(net.ListenConfig).Listen(t.Context(), "unix", private)
+	// bound by a relative name: the test-named temp path can pass the 108-byte sun_path limit
+	t.Chdir(privateDir)
+	ln, err := new(net.ListenConfig).Listen(t.Context(), "unix", "private")
 	qt.Assert(t, qt.IsNil(err))
 	t.Cleanup(func() { _ = ln.Close() })
 	qt.Assert(t, qt.IsTrue(userSystemdAvailable(env.Env(os.Environ()))))
