@@ -175,7 +175,7 @@ func TestKillDeadRunOrphansSkipsOtherPIDNamespaces(t *testing.T) {
 	unshare := needUserPIDNS(t)
 	dead := deadPID(t)
 	entry := activeRunVar + "=" + strconv.Itoa(dead) + " /tmp/" + t.Name() + ".log"
-	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, "sleep", "300")...) //nolint:gosec // fixed argv
+	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, "sleep", "300")...)
 	// Only the process in the new namespace carries a run entry: unshare
 	// itself is in this namespace and would be swept as an orphan. A
 	// namespace record inherited from an enclosing gate would make the
@@ -220,7 +220,7 @@ func TestKillDeadRunOrphansKillsANamespacedChildOfADeadOwner(t *testing.T) {
 	dead := deadPID(t)
 	entry := activeRunVar + "=" + strconv.Itoa(dead) + " /tmp/" + t.Name() + ".log"
 	ns := activeRunNSVar + "=" + pidNamespace()
-	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, ns, "sleep", "300")...) //nolint:gosec // fixed argv
+	cmd := exec.CommandContext(testCtx(t), "unshare", append(unshare, "env", entry, ns, "sleep", "300")...)
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, activeRunVar+"=") || strings.HasPrefix(kv, activeRunNSVar+"=")
 	})
@@ -266,7 +266,7 @@ func foreignEntryDir(entry string) string {
 func needUserPIDNS(t *testing.T) []string {
 	t.Helper()
 	unshare := []string{"--user", "--map-root-user", "--pid", "--fork", "--kill-child", "--mount-proc"}
-	if err := exec.CommandContext(testCtx(t), "unshare", append(unshare, "true")...).Run(); err != nil { //nolint:gosec // fixed argv
+	if err := exec.CommandContext(testCtx(t), "unshare", append(unshare, "true")...).Run(); err != nil {
 		t.Skipf("no unprivileged pid namespaces: %v", err)
 	}
 	return unshare

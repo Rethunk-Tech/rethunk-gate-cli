@@ -291,11 +291,11 @@ func TestTreeHashDistinguishesDirtyTrees(t *testing.T) {
 	qt.Check(t, qt.Equals(one.Head, clean.Head))
 	qt.Check(t, qt.Equals(one.Status, specStatus(t, root)))
 	qt.Check(t, qt.Not(qt.Equals(one.Status, emptyTreeStatus)))
-	idCmd := exec.CommandContext(testCtx(t), "git", "-C", root, "-c", "core.fsmonitor=", "hash-object", "--", "note") //nolint:gosec // fixed git arguments against the temp repo
+	idCmd := exec.CommandContext(testCtx(t), "git", "-C", root, "-c", "core.fsmonitor=", "hash-object", "--", "note")
 	idCmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	idOut, err := idCmd.Output()
 	qt.Assert(t, qt.IsNil(err))
-	absent := exec.CommandContext(testCtx(t), "git", "-C", root, "cat-file", "-e", strings.TrimSpace(string(idOut))) //nolint:gosec // fixed git arguments against the temp repo
+	absent := exec.CommandContext(testCtx(t), "git", "-C", root, "cat-file", "-e", strings.TrimSpace(string(idOut)))
 	absent.Env = idCmd.Env
 	qt.Check(t, qt.IsNotNil(absent.Run()), qt.Commentf("hash-object -w wrote the untracked blob"))
 
@@ -324,7 +324,7 @@ func specStatus(t *testing.T, root string) string {
 	t.Helper()
 	git := func(args ...string) []byte {
 		t.Helper()
-		cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-C", root, "-c", "core.fsmonitor="}, args...)...) //nolint:gosec // test repository commands are fixed git operations
+		cmd := exec.CommandContext(testCtx(t), "git", append([]string{"-C", root, "-c", "core.fsmonitor="}, args...)...)
 		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 		out, err := cmd.Output()
 		qt.Assert(t, qt.IsNil(err))
@@ -1334,14 +1334,14 @@ func TestRecordCommandDoesNotRewriteTheRecord(t *testing.T) {
 
 	path, err := stored.Path(env.From(testCtx(t)), stored.Canonical(root))
 	qt.Assert(t, qt.IsNil(err))
-	before, err := os.ReadFile(path) //nolint:gosec // the record path the test just derived
+	before, err := os.ReadFile(path)
 	qt.Assert(t, qt.IsNil(err))
 	infoBefore, err := os.Stat(path)
 	qt.Assert(t, qt.IsNil(err))
 
 	_, stderr, _ := runGateTest(t, "-C", root, "record")
 	qt.Check(t, qt.Not(qt.StringContains(stderr, "stale")))
-	after, err := os.ReadFile(path) //nolint:gosec // the record path the test just derived
+	after, err := os.ReadFile(path)
 	qt.Assert(t, qt.IsNil(err))
 	infoAfter, err := os.Stat(path)
 	qt.Assert(t, qt.IsNil(err))

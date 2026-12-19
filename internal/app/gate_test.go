@@ -1326,7 +1326,7 @@ func TestAnInterruptedGateIsStoppedNotFailedAndKeepsItsLog(t *testing.T) {
 		qt.Commentf("an interrupt was reported as a failure: %q", stderr))
 
 	qt.Assert(t, qt.IsTrue(exists(started)), qt.Commentf("the background child never ran, so nothing here is proven"))
-	raw, err := os.ReadFile(started) //nolint:gosec // path under t.TempDir()
+	raw, err := os.ReadFile(started)
 	qt.Assert(t, qt.IsNil(err))
 	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
 	qt.Assert(t, qt.IsNil(err))

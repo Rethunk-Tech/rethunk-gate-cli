@@ -80,7 +80,7 @@ func (r *inertRepo) commit(file, body string) {
 }
 
 func (r *inertRepo) runs(gate string) int {
-	data, _ := os.ReadFile(filepath.Join(r.logs, gate)) //nolint:gosec // a fixture log under t.TempDir
+	data, _ := os.ReadFile(filepath.Join(r.logs, gate))
 	return strings.Count(string(data), "x")
 }
 

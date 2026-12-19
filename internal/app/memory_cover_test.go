@@ -40,7 +40,7 @@ func TestUserSystemdAvailableRejectsMissingBus(t *testing.T) {
 	bin := t.TempDir()
 	run := filepath.Join(bin, "systemd-run")
 	qt.Assert(t, qt.IsNil(os.WriteFile(run, []byte("#!/bin/sh\n"), 0o600)))
-	err := os.Chmod(run, 0o755) //nolint:gosec // LookPath only accepts an executable stub
+	err := os.Chmod(run, 0o755)
 	qt.Assert(t, qt.IsNil(err))
 	t.Setenv("PATH", bin)
 

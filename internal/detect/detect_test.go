@@ -1774,7 +1774,7 @@ func TestUnreadableDirectoryDoesNotHideTheWalk(t *testing.T) {
 	testutil.Write(t, dir, "aa/a.sh", "true\n")
 	testutil.Write(t, dir, "zz/z.sh", "true\n")
 	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(dir, "aa"), 0)))
-	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "aa"), 0o700) }) //nolint:gosec // a directory needs the execute bit
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "aa"), 0o700) })
 	proj := detect(t, dir)
 	qt.Check(t, qt.DeepEquals(gateNamed(t, proj, "shell").Argv[2:], []string{"--", "zz/z.sh"}))
 }

@@ -140,7 +140,7 @@ func TestFullRunsInTwoWorktreesTakeTurns(t *testing.T) {
 	qt.Check(t, qt.Equals(code, Success), qt.Commentf("stderr = %q", stderr))
 	qt.Check(t, qt.Matches(stderr, `(?s).*gate: waiting for `+regexp.QuoteMeta(lockHolder(t, root))+`\n.*`))
 	qt.Check(t, qt.Matches(stderr, `(?s).*gate: waited \d+s for `+regexp.QuoteMeta(lockHolder(t, root))+`\n.*`))
-	data, err := os.ReadFile(events) //nolint:gosec // the test's own file
+	data, err := os.ReadFile(events)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(string(data), "start\nend\nstart\nend\n"), qt.Commentf("the two runs' gates overlapped"))
 }
@@ -298,7 +298,7 @@ func TestLockKeyAsksGitOncePerDirectory(t *testing.T) {
 	top, common := lockKey(ctx, root, "worktree"), lockKey(ctx, root, "repo")
 	qt.Check(t, qt.Equals(top, lockKey(ctx, root, "worktree")))
 	qt.Check(t, qt.Equals(common, filepath.Join(top, ".git")))
-	made, err := os.ReadFile(calls) //nolint:gosec // a path this test made
+	made, err := os.ReadFile(calls)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(string(made), "x\n"))
 }
@@ -341,7 +341,7 @@ func TestPruneLocksSkipsHeldAndYoung(t *testing.T) {
 		return p
 	}
 	idle, held, young := mk("idle.lock", old), mk("held.lock", old), mk("young.lock", time.Now())
-	f, err := os.Open(held) //nolint:gosec // a file this test just made
+	f, err := os.Open(held)
 	qt.Assert(t, qt.IsNil(err))
 	defer func() { _ = f.Close() }()
 	ok, err := tryLock(f)
@@ -371,7 +371,7 @@ func TestDueRunsOncePerInterval(t *testing.T) {
 	link := filepath.Join(t.TempDir(), ".s")
 	qt.Assert(t, qt.IsNil(os.Symlink(victim, link)))
 	qt.Check(t, qt.IsTrue(due(link, time.Hour)))
-	data, err := os.ReadFile(victim) //nolint:gosec // the test's own file
+	data, err := os.ReadFile(victim)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(string(data), "keep"))
 }
@@ -382,12 +382,12 @@ func TestPruneDoesNotRemoveAHeldReplacement(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "k.lock")
 	qt.Assert(t, qt.IsNil(os.WriteFile(path, nil, 0o600)))
-	stale, err := os.Open(path) //nolint:gosec // a file this test just made
+	stale, err := os.Open(path)
 	qt.Assert(t, qt.IsNil(err))
 	defer func() { _ = stale.Close() }()
 	qt.Assert(t, qt.IsNil(os.Remove(path)))
 	qt.Assert(t, qt.IsNil(os.WriteFile(path, nil, 0o600)))
-	held, err := os.Open(path) //nolint:gosec // a file this test just made
+	held, err := os.Open(path)
 	qt.Assert(t, qt.IsNil(err))
 	defer func() { _ = held.Close() }()
 	ok, err := tryLock(held)
@@ -428,7 +428,7 @@ func TestAcquireReopensALockFileUnlinkedUnderIt(t *testing.T) {
 	path, err := lockPath(testEnv(t), lockKey(testCtx(t), root, ""))
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(os.WriteFile(path, nil, 0o600)))
-	holder, err := os.Open(path) //nolint:gosec // a file this test just made
+	holder, err := os.Open(path)
 	qt.Assert(t, qt.IsNil(err))
 	defer func() { _ = holder.Close() }()
 	locked, err := tryLock(holder)
@@ -455,7 +455,7 @@ func TestAcquireReopensALockFileUnlinkedUnderIt(t *testing.T) {
 	res := <-done
 	qt.Assert(t, qt.IsTrue(res.ok))
 	defer res.release()
-	data, err := os.ReadFile(path) //nolint:gosec // the lock path
+	data, err := os.ReadFile(path)
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("the winner holds an unlinked file"))
 	qt.Check(t, qt.StringContains(string(data), strconv.Itoa(os.Getpid())))
 }

@@ -18,7 +18,7 @@ func TestReadSmallRefusesOversizeAndNonRegular(t *testing.T) {
 	qt.Check(t, qt.Equals(string(data), "ok"))
 
 	exact := filepath.Join(dir, "exact")
-	f, err := os.Create(exact) //nolint:gosec // test-created temp path
+	f, err := os.Create(exact)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(f.Truncate(MaxFileBytes)))
 	qt.Assert(t, qt.IsNil(f.Close()))
@@ -27,7 +27,7 @@ func TestReadSmallRefusesOversizeAndNonRegular(t *testing.T) {
 	qt.Check(t, qt.Equals(len(data), int(MaxFileBytes)))
 
 	big := filepath.Join(dir, "big")
-	f, err = os.Create(big) //nolint:gosec // test-created temp path
+	f, err = os.Create(big)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(f.Truncate(MaxFileBytes+1)))
 	qt.Assert(t, qt.IsNil(f.Close()))

@@ -206,7 +206,7 @@ func TestChangedFilesSkipsDeletedAndIsRelativeToTheProject(t *testing.T) {
 	marker := filepath.Join(root, "..", "fsmonitor-ran")
 	hook := filepath.Join(t.TempDir(), "hook.sh")
 	hook = testutil.WriteScript(t, filepath.Dir(hook), filepath.Base(hook), "#!/bin/sh\ntouch "+marker+"\n")
-	out, err := exec.CommandContext(testCtx(t), "git", "-C", root, "config", "core.fsmonitor", hook).CombinedOutput() //nolint:gosec // fixture paths
+	out, err := exec.CommandContext(testCtx(t), "git", "-C", root, "config", "core.fsmonitor", hook).CombinedOutput()
 	qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
 	got, err := changedFiles(testCtx(t), filepath.Join(root, "svc"))
 	qt.Assert(t, qt.IsNil(err))

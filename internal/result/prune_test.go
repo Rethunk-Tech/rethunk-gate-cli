@@ -75,7 +75,7 @@ func TestPruneRemovesOldRecordsOfGoneRoots(t *testing.T) {
 	qt.Assert(t, qt.IsNil(os.Mkdir(locked, 0o700)))
 	agedRecord(t, dir, "unreadable.json", filepath.Join(locked, "repo"), 2*time.Hour)
 	qt.Assert(t, qt.IsNil(os.Chmod(locked, 0)))
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // let TempDir cleanup remove it
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
 	if _, err := os.Stat(filepath.Join(locked, "repo")); !os.IsPermission(err) {
 		t.Skip("stat under a mode 000 directory does not fail (running as root)")
 	}

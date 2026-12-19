@@ -21,7 +21,7 @@ func TestFingerprintSkipsAFIFODotenv(t *testing.T) {
 	fifo := filepath.Join(root, ".env")
 	qt.Assert(t, qt.IsNil(syscall.Mkfifo(fifo, 0o600)))
 	t.Cleanup(func() {
-		if f, err := os.OpenFile(fifo, os.O_RDWR, 0); err == nil { //nolint:gosec // test fixture path
+		if f, err := os.OpenFile(fifo, os.O_RDWR, 0); err == nil {
 			_ = f.Close() // releases a reader a regression left blocked
 		}
 	})

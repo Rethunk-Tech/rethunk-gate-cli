@@ -63,11 +63,11 @@ func TestFuzzScriptReachesAPackageDirWithAQuote(t *testing.T) {
 	argv := gates[0].Argv
 	qt.Assert(t, qt.Equals(argv[1], "-c"))
 	// The stdin form is what Windows runs; it runs everywhere so Linux covers it too.
-	stdin := exec.CommandContext(t.Context(), argv[0], "-s") //nolint:gosec // the argv is the gate under test, run in a temp dir
+	stdin := exec.CommandContext(t.Context(), argv[0], "-s")
 	stdin.Stdin = strings.NewReader(StdinScript(argv))
 	cmds := []*exec.Cmd{stdin}
 	if runtime.GOOS != "windows" {
-		cmds = append(cmds, exec.CommandContext(t.Context(), argv[0], argv[1:]...)) //nolint:gosec // the argv is the gate under test, run in a temp dir
+		cmds = append(cmds, exec.CommandContext(t.Context(), argv[0], argv[1:]...))
 	}
 	for _, cmd := range cmds {
 		cmd.Dir = root

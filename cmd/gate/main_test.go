@@ -49,7 +49,7 @@ func TestSIGTERMEndsGateWith143AndALogTrailer(t *testing.T) {
 	started := filepath.Join(dir, "started")
 	logPath := filepath.Join(dir, "gate.log")
 	resultPath := filepath.Join(dir, "result.json")
-	cmd := exec.CommandContext(t.Context(), bin, "--log", logPath, "--result", resultPath, "sh", "-c", "touch "+started+"; sleep 30") //nolint:gosec // binary built above from this package
+	cmd := exec.CommandContext(t.Context(), bin, "--log", logPath, "--result", resultPath, "sh", "-c", "touch "+started+"; sleep 30")
 	qt.Assert(t, qt.IsNil(cmd.Start()))
 
 	deadline := time.Now().Add(10 * time.Second)
@@ -87,7 +87,7 @@ func TestASecondSIGINTEndsGateWhileTheChildIgnoresTheFirst(t *testing.T) {
 	bin := gateBinary(t)
 
 	started := filepath.Join(dir, "started")
-	cmd := exec.CommandContext(t.Context(), bin, "--log", filepath.Join(dir, "gate.log"), "sh", "-c", "trap '' INT; touch "+started+"; sleep 6") //nolint:gosec // binary built above from this package
+	cmd := exec.CommandContext(t.Context(), bin, "--log", filepath.Join(dir, "gate.log"), "sh", "-c", "trap '' INT; touch "+started+"; sleep 6")
 	qt.Assert(t, qt.IsNil(cmd.Start()))
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if _, err := os.Stat(started); err == nil {
@@ -115,7 +115,7 @@ func TestSIGHUPStopsTheGatedCommandsGroup(t *testing.T) {
 	bin := gateBinary(t)
 
 	pidFile := filepath.Join(dir, "pid")
-	cmd := exec.CommandContext(t.Context(), bin, "--log", filepath.Join(dir, "gate.log"), "sh", "-c", "sh -c 'echo $$ > "+pidFile+"; exec sleep 30'") //nolint:gosec // binary built above from this package
+	cmd := exec.CommandContext(t.Context(), bin, "--log", filepath.Join(dir, "gate.log"), "sh", "-c", "sh -c 'echo $$ > "+pidFile+"; exec sleep 30'")
 	qt.Assert(t, qt.IsNil(cmd.Start()))
 
 	var pid int
@@ -153,7 +153,7 @@ func TestAReaderThatClosesEarlyStillGetsALogWithATrailer(t *testing.T) {
 
 	logPath := filepath.Join(dir, "gate.log")
 	script := "i=0; while [ $i -lt 8 ]; do echo line-$i; i=$((i+1)); sleep 0.01; done; exit 0"
-	cmd := exec.CommandContext(t.Context(), bin, "--stream", "--log", logPath, "sh", "-c", script) //nolint:gosec // binary built above from this package
+	cmd := exec.CommandContext(t.Context(), bin, "--stream", "--log", logPath, "sh", "-c", script)
 	stdout, err := cmd.StdoutPipe()
 	qt.Assert(t, qt.IsNil(err))
 	qt.Assert(t, qt.IsNil(cmd.Start()))
@@ -182,7 +182,7 @@ func TestGateAsTheCommandOfAScopeStillRuns(t *testing.T) {
 	}
 	dir := t.TempDir()
 	bin := gateBinary(t)
-	out, err := exec.CommandContext(t.Context(), "systemd-run", "--user", "--scope", "-q", "--collect", "--", bin, "-C", dir, "--log", filepath.Join(dir, "g.log"), "--", "true").CombinedOutput() //nolint:gosec // binary built above
+	out, err := exec.CommandContext(t.Context(), "systemd-run", "--user", "--scope", "-q", "--collect", "--", bin, "-C", dir, "--log", filepath.Join(dir, "g.log"), "--", "true").CombinedOutput()
 	qt.Check(t, qt.IsNil(err), qt.Commentf("%s", out))
 }
 
@@ -221,7 +221,7 @@ func gateBinary(t *testing.T) string {
 			return
 		}
 		binPath = filepath.Join(binDir, "gate")
-		out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binPath, ".").CombinedOutput() //nolint:gosec // binPath is under a fresh temp dir
+		out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binPath, ".").CombinedOutput()
 		if err != nil {
 			binErr = &buildError{err: err, out: out}
 		}

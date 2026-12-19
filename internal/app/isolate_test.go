@@ -141,7 +141,7 @@ func TestProcArgvReadsTheParentOfAProcessNamedWithAParenthesis(t *testing.T) {
 	// a just-written file fails with ETXTBSY while a parallel test forks.
 	bin := filepath.Join(t.TempDir(), "a) S 7 x")
 	qt.Assert(t, qt.IsNil(os.Symlink(sleep, bin)))
-	cmd := exec.CommandContext(testCtx(t), bin, "30") //nolint:gosec // fixture binary
+	cmd := exec.CommandContext(testCtx(t), bin, "30")
 	qt.Assert(t, qt.IsNil(cmd.Start()))
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
 
@@ -198,7 +198,7 @@ func TestWalkForPrePushHookFindsARealAncestor(t *testing.T) {
 	case "parent":
 		exe, err := os.Executable()
 		qt.Assert(t, qt.IsNil(err))
-		child := exec.CommandContext(t.Context(), exe, "-test.run=^TestWalkForPrePushHookFindsARealAncestor$") //nolint:gosec // this test binary
+		child := exec.CommandContext(t.Context(), exe, "-test.run=^TestWalkForPrePushHookFindsARealAncestor$")
 		child.Env = append(os.Environ(), walkHelperEnv+"=child", "GORACE=atexit_sleep_ms=0")
 		out, err := child.CombinedOutput()
 		qt.Assert(t, qt.IsNil(err), qt.Commentf("%s", out))
@@ -211,7 +211,7 @@ func TestWalkForPrePushHookFindsARealAncestor(t *testing.T) {
 	qt.Assert(t, qt.IsNil(err))
 	link := filepath.Join(t.TempDir(), "git")
 	qt.Assert(t, qt.IsNil(os.Symlink(exe, link)))
-	cmd := exec.CommandContext(t.Context(), link, "-test.run=^TestWalkForPrePushHookFindsARealAncestor$", "push") //nolint:gosec // symlink to this test binary
+	cmd := exec.CommandContext(t.Context(), link, "-test.run=^TestWalkForPrePushHookFindsARealAncestor$", "push")
 	// Each re-exec of a -race binary would otherwise sleep a second on exit.
 	cmd.Env = append(os.Environ(), walkHelperEnv+"=parent", "GORACE=atexit_sleep_ms=0")
 	out, err := cmd.CombinedOutput()

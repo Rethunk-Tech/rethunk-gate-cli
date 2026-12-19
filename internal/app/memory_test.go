@@ -184,13 +184,13 @@ func TestCgroupCappedWalksAncestors(t *testing.T) {
 	leaf := filepath.Join(root, "app.slice", "run.scope")
 	qt.Assert(t, qt.IsNil(os.MkdirAll(leaf, 0o750)))
 	proc := filepath.Join(t.TempDir(), "cgroup")
-	qt.Assert(t, qt.IsNil(os.WriteFile(proc, []byte("0::/app.slice/run.scope\n"), 0o644))) //nolint:gosec // fake cgroup file
+	qt.Assert(t, qt.IsNil(os.WriteFile(proc, []byte("0::/app.slice/run.scope\n"), 0o644)))
 	probeChange(t, func(p *memProbes) { p.selfPath, p.cgroupFS = proc, root })
 	probe := probes(testCtx(t))
 
 	capped := func() bool { _, c := probe.cgroupLimit(); return c }
 	write := func(dir, v string) {
-		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, "memory.max"), []byte(v+"\n"), 0o644))) //nolint:gosec // fake cgroup file
+		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, "memory.max"), []byte(v+"\n"), 0o644)))
 	}
 	qt.Check(t, qt.IsTrue(capped()), qt.Commentf("no memory.max anywhere: a scope cannot be told apart, never re-exec"))
 	write(leaf, "max")

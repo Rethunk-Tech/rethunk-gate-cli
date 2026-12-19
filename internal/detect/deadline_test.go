@@ -26,7 +26,7 @@ func TestHungGitIsCutOffAtTheDeadline(t *testing.T) {
 	testutil.Write(t, root, "go.mod", "module x\n\ngo 1.22\n")
 	shim := t.TempDir()
 	testutil.Write(t, shim, "git", "#!/bin/sh\nexec sleep 600\n")
-	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(shim, "git"), 0o755))) //nolint:gosec // fixture program must be executable
+	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(shim, "git"), 0o755)))
 	ctx := env.With(t.Context(), env.Env{"PATH=" + shim + string(os.PathListSeparator) + "/usr/bin:/bin", "HOME=" + t.TempDir()})
 
 	start := time.Now()

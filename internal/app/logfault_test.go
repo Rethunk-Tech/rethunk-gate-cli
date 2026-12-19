@@ -64,7 +64,7 @@ func TestLogAndPipeFaultsAreReported(t *testing.T) {
 			qt.Check(t, qt.ErrorMatches(res.fatalErr, ".*cannot make a pipe.*may be incomplete.*"), qt.Commentf(name))
 		}
 		qt.Check(t, qt.IsTrue(f.closed), qt.Commentf(name))
-		b, err := os.ReadFile(log) //nolint:gosec // test-created temp path
+		b, err := os.ReadFile(log)
 		qt.Assert(t, qt.IsNil(err))
 		if !f.failTrailer {
 			qt.Check(t, qt.StringContains(string(b), trailerPrefix), qt.Commentf(name))

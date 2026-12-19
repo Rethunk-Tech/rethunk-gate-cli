@@ -298,7 +298,7 @@ func TestReadTreeHashesTheExecutableBitOfAnUntrackedFile(t *testing.T) {
 	testutil.Write(t, repo, "run.sh", "#!/bin/sh\n")
 	before := ReadTree(t.Context(), repo)
 	qt.Assert(t, qt.IsTrue(before.OK))
-	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(repo, "run.sh"), 0o755))) //nolint:gosec // the executable bit is what is under test
+	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(repo, "run.sh"), 0o755)))
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, before.Status)))
 }
 
@@ -805,7 +805,7 @@ func TestReadTreeSurvivesNestedReposAndDanglingSymlinks(t *testing.T) {
 	if err := os.Mkdir(nested, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := exec.CommandContext(t.Context(), "git", "-C", nested, "init", "--quiet").Run(); err != nil { //nolint:gosec // fixed argv, temp dir
+	if err := exec.CommandContext(t.Context(), "git", "-C", nested, "init", "--quiet").Run(); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("missing", filepath.Join(dir, "dangling")); err != nil {
@@ -844,7 +844,7 @@ func TestReadTreeIgnoresAStatOnlyChange(t *testing.T) {
 	git := gitFixture(t, repo)
 	testutil.Write(t, repo, "f", "a\n")
 	testutil.Write(t, repo, "x.sh", "a\n")
-	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(repo, "x.sh"), 0o755))) //nolint:gosec // an executable file is the case under test
+	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(repo, "x.sh"), 0o755)))
 	git("add", "f", "x.sh")
 	git("commit", "--quiet", "-m", "first")
 	clean := ReadTree(t.Context(), repo)
@@ -877,7 +877,7 @@ func TestReadTreeCountsAChmodWithUnchangedBytes(t *testing.T) {
 	clean := ReadTree(t.Context(), repo)
 	qt.Assert(t, qt.IsTrue(clean.OK))
 
-	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(repo, "f"), 0o755))) //nolint:gosec // the exec bit is the change under test
+	qt.Assert(t, qt.IsNil(os.Chmod(filepath.Join(repo, "f"), 0o755)))
 	qt.Check(t, qt.Not(qt.Equals(ReadTree(t.Context(), repo).Status, clean.Status)))
 }
 

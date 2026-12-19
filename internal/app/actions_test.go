@@ -116,7 +116,7 @@ func TestReportPartialWritesToTheParentsFile(t *testing.T) {
 	offline := func(string) ([]byte, error) { return nil, errors.New("not logged in") }
 	var stderr bytes.Buffer
 	qt.Check(t, qt.Equals(checkAllowedActions(testCtx(t), dir, offline, "2026-11-21", &stderr), Success))
-	data, err := os.ReadFile(file) //nolint:gosec // test temp file
+	data, err := os.ReadFile(file)
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.StringContains(string(data), "allowed-actions check skipped"))
 }
@@ -161,7 +161,7 @@ func TestActionsAllowedFailsWhenAWorkflowCannotBeRead(t *testing.T) {
 	wf := filepath.Join(dir, ".github/workflows/ci.yml")
 	qt.Assert(t, qt.IsNil(os.Chmod(wf, 0o000)))
 	t.Cleanup(func() { _ = os.Chmod(wf, 0o600) })
-	if f, err := os.Open(wf); err == nil { //nolint:gosec // test fixture path
+	if f, err := os.Open(wf); err == nil {
 		_ = f.Close()
 		t.Skip("file permissions are not enforced")
 	}

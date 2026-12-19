@@ -16,7 +16,7 @@ func TestLookPathCachesHitsOnly(t *testing.T) {
 	_, err := e.LookPath("gate-lookpath-probe")
 	qt.Assert(t, qt.IsNotNil(err))
 	tool := filepath.Join(dir, "gate-lookpath-probe")
-	qt.Assert(t, qt.IsNil(os.WriteFile(tool, []byte("#!/bin/sh\n"), 0o755))) //nolint:gosec // test executable
+	qt.Assert(t, qt.IsNil(os.WriteFile(tool, []byte("#!/bin/sh\n"), 0o755)))
 	got, err := e.LookPath("gate-lookpath-probe")
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.Equals(got, tool))
