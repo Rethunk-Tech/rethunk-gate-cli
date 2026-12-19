@@ -4,6 +4,7 @@ version: "2"
 linters:
   # canon go-golangci-lint-00002
   default: standard
+  disable: []
   enable:
     - asasalint
     - bidichk
@@ -58,14 +59,18 @@ linters:
     - zerologlint
   # canon go-golangci-lint-00014
   exclusions:
-    rules:
-      - path: _test\.go
-        linters: [gocognit]
-      # G703 names a path an attacker controls; in a test it is the fixture's own path under t.TempDir().
-      - path: _test\.go
-        linters: [gosec]
-        text: G703
     generated: lax
+    rules:
+      # canon go-golangci-lint-00017
+      - path: _test\.go
+        linters:
+          - gocognit
+          - gosec
+      # canon go-golangci-lint-00018
+      - path: ^[^/]+\.go$
+        linters:
+          - gosec
+        text: ^G703
   settings:
     # canon go-golangci-lint-00008
     govet:
@@ -89,8 +94,11 @@ linters:
     # canon go-golangci-lint-00011
     gomoddirectives:
       replace-local: true
+      replace-allow-list:
+        - github.com/wailsapp/wails/v3
     # canon go-golangci-lint-00009
     gocritic:
+      disabled-checks: []
       disabled-tags:
         - experimental
         - opinionated
@@ -102,6 +110,8 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
+        - (*database/sql.Tx).Rollback
+        - (github.com/jackc/pgx/v5.Tx).Rollback
     # canon go-golangci-lint-00017
     gocognit:
       min-complexity: 30
@@ -116,6 +126,10 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
+
+# canon go-golangci-lint-00002
+run:
+  tests: true
 
 # canon go-golangci-lint-00003
 issues:

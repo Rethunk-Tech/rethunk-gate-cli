@@ -1,2 +1,0 @@
-[deviations]
-'go-golangci-lint-00014 rules:_test\.go:gosec' = "test paths are t.TempDir() fixtures, not attacker input"
