@@ -47,11 +47,19 @@ func newRunTempDir(base string) (string, error) {
 }
 
 func runDirPrefix(prefix string) string {
+	return prefix + strconv.FormatInt(int64(os.Getpid()), 36) + "-" + namespaceTag() + "-"
+}
+
+// namespaceTag is the pid namespace's inode in base 36: the raw link
+// "pid:[N]" puts ':' and brackets into TMPDIR, which tools read as a
+// transport prefix (skopeo) or a glob class.
+func namespaceTag() string {
 	ns := pidNamespace()
-	if ns == "" {
-		ns = "unknown"
+	inode, err := strconv.ParseUint(strings.TrimSuffix(strings.TrimPrefix(ns, "pid:["), "]"), 10, 64)
+	if err != nil {
+		return "unknown"
 	}
-	return prefix + strconv.FormatInt(int64(os.Getpid()), 36) + "-" + ns + "-"
+	return strconv.FormatUint(inode, 36)
 }
 
 func sameRunNamespace(name, prefix string) bool {
@@ -64,8 +72,8 @@ func sameRunNamespace(name, prefix string) bool {
 	if !tagged {
 		return true
 	}
-	ours := pidNamespace()
-	return ours != "" && ns == ours
+	ours := namespaceTag()
+	return ours != "unknown" && ns == ours
 }
 
 // sweepOrphans removes what killed runs left behind and reports how many

@@ -59,6 +59,8 @@ func TestRunGivesChildrenAPrivateTempDirAndRemovesIt(t *testing.T) {
 	qt.Check(t, qt.Equals(filepath.Dir(dir), base), qt.Commentf("temp dir %q is not under %q", dir, base))
 	qt.Check(t, qt.IsTrue(strings.HasPrefix(filepath.Base(dir), runTempPrefix)),
 		qt.Commentf("temp dir %q does not carry %q", dir, runTempPrefix))
+	// a ':' reads as a transport prefix to skopeo, brackets as a glob class
+	qt.Check(t, qt.IsFalse(strings.ContainsAny(filepath.Base(dir), ":[]")), qt.Commentf("temp dir %q", dir))
 	qt.Check(t, qt.IsFalse(exists(dir)), qt.Commentf("the run left its temp dir behind: %q", dir))
 }
 
@@ -174,13 +176,13 @@ func TestSweepRemovesADeadRunsTempDirAndKeepsALiveOne(t *testing.T) {
 }
 
 func TestSweepRespectsPIDNamespaces(t *testing.T) {
-	ns := pidNamespace()
-	if ns == "" {
+	ns := namespaceTag()
+	if ns == "unknown" {
 		t.Skip("pid namespace unavailable")
 	}
-	other := "pid:[0]"
+	other := "0"
 	if other == ns {
-		other = "pid:[1]"
+		other = "1"
 	}
 	for _, prefix := range []string{runTempPrefix, isolatedHomePrefix} {
 		t.Run(prefix, func(t *testing.T) {
