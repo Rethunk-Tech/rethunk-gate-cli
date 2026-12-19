@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-quicktest/qt"
 
+	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/env"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
@@ -491,4 +492,55 @@ func TestAcquireSkipsTheLockWhenItsDirectoryIsUnusable(t *testing.T) {
 func lockHolder(t *testing.T, root string) string {
 	t.Helper()
 	return "another gate in " + lockRepo(lockKey(testCtx(t), root, "")) + " (pid " + strconv.Itoa(os.Getpid()) + ")"
+}
+
+// pingWriter signals when written to.
+type pingWriter struct{ ch chan struct{} }
+
+func (w pingWriter) Write(p []byte) (int, error) {
+	select {
+	case w.ch <- struct{}{}:
+	default:
+	}
+	return len(p), nil
+}
+
+func TestWaitersAcquireInArrivalOrderAndSkipDeadTickets(t *testing.T) {
+	t.Parallel()
+	ctx := testCtx(t)
+	root := lockTestRepo(t, "true")
+	release := holdLock(t, ctx, root)
+	// A killed waiter leaves a ticket nobody holds.
+	path, err := lockPath(env.From(ctx), lockKey(ctx, root, ""))
+	qt.Assert(t, qt.IsNil(err))
+	qt.Assert(t, qt.IsNil(os.MkdirAll(path+".q", 0o700)))
+	stale := filepath.Join(path+".q", "00000000000000000001-1")
+	qt.Assert(t, qt.IsNil(os.WriteFile(stale, nil, 0o600)))
+
+	got := make(chan int, 3)
+	var rels [3]func()
+	for i := range 3 {
+		w := pingWriter{make(chan struct{}, 1)}
+		go func() {
+			r, ok := acquireWorkspaceLock(ctx, root, "", w)
+			if ok {
+				rels[i] = r
+				got <- i
+			}
+		}()
+		// The waiting line comes after the ticket is taken.
+		<-w.ch
+	}
+	release()
+	for want := range 3 {
+		select {
+		case i := <-got:
+			qt.Assert(t, qt.Equals(i, want))
+			rels[i]()
+		case <-time.After(20 * time.Second):
+			t.Fatal("waiter never acquired")
+		}
+	}
+	_, err = os.Stat(stale)
+	qt.Check(t, qt.IsNotNil(err))
 }

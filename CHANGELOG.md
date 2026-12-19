@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- Gates waiting on a workspace lock run in arrival order instead of starving.
 - Top-level quick help lists every default quick gate.
 - Workspace detection skips vendored directories when reading package scripts.
 - Known-good tag resolution rejects malformed commit SHAs.

@@ -138,6 +138,10 @@ func acquireWorkspaceLock(ctx context.Context, dir, scope string, stderr io.Writ
 	var f *os.File
 	var waitStart time.Time
 	holder := ""
+	q := joinQueue(path)
+	if q != nil {
+		defer q.leave()
+	}
 open:
 	for {
 		f, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // path is built from the user cache dir and a hash
@@ -145,10 +149,16 @@ open:
 			return func() {}, true
 		}
 		for {
-			locked, err := tryLock(f)
-			if err != nil {
-				_ = f.Close()
-				return func() {}, true
+			// Only the oldest live ticket may try, so waiters run in
+			// arrival order instead of whoever polls first after a release.
+			locked := false
+			if q == nil || q.myTurn() {
+				var err error
+				locked, err = tryLock(f)
+				if err != nil {
+					_ = f.Close()
+					return func() {}, true
+				}
 			}
 			if locked {
 				break
@@ -178,6 +188,80 @@ open:
 		fmt.Fprintf(stderr, "gate: waited %s for another gate in %s%s\n", time.Since(waitStart).Round(time.Second), lockRepo(own), holder)
 	}
 	return func() { _ = f.Close() }, true
+}
+
+// queue is a waiter's place in line: a file in <lock>.q named by arrival time
+// and pid, flocked by its owner so a killed waiter's ticket reads as dead.
+type queue struct {
+	dir, name string
+	f         *os.File
+}
+
+// joinQueue takes a ticket, or returns nil (no fairness, the lock still
+// works) when the queue directory cannot be used.
+func joinQueue(lockFile string) *queue {
+	dir := lockFile + ".q"
+	if os.MkdirAll(dir, 0o700) != nil {
+		return nil
+	}
+	// Lock under a temp name, then rename: the ticket is never visible
+	// unlocked, which a peer would take for a dead one.
+	tmp := filepath.Join(dir, ".tmp-"+strconv.Itoa(os.Getpid())+"-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	f, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // under the user cache dir
+	if err != nil {
+		return nil
+	}
+	if ok, err := tryLock(f); !ok || err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return nil
+	}
+	name := fmt.Sprintf("%020d-%d", time.Now().UnixNano(), os.Getpid())
+	if os.Rename(tmp, filepath.Join(dir, name)) != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return nil
+	}
+	return &queue{dir: dir, name: name, f: f}
+}
+
+// myTurn reports whether every older ticket is dead, removing those.
+func (q *queue) myTurn() bool {
+	entries, err := os.ReadDir(q.dir)
+	if err != nil {
+		return true
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	slices.Sort(names)
+	for _, n := range names {
+		if n == q.name {
+			return true
+		}
+		p := filepath.Join(q.dir, n)
+		f, err := os.Open(p) //nolint:gosec // a name read from the queue dir
+		if err != nil {
+			continue
+		}
+		dead, _ := tryLock(f)
+		if dead {
+			_ = os.Remove(p)
+		}
+		_ = f.Close()
+		if !dead {
+			return false
+		}
+	}
+	return true
+}
+
+func (q *queue) leave() {
+	_ = os.Remove(filepath.Join(q.dir, q.name))
+	_ = q.f.Close()
 }
 
 // lockRepo names a lock key for a person: the worktree a common dir `.git`
