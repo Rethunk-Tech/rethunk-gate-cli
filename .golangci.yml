@@ -62,7 +62,7 @@ linters:
     generated: lax
     rules:
       # canon go-golangci-lint-00017
-      - path: _test\.go
+      - path: (_test\.go$|(^|/)\w*test\w*/)
         linters:
           - gocognit
           - gosec
@@ -71,6 +71,11 @@ linters:
         linters:
           - gosec
         text: ^G703
+      # canon go-golangci-lint-00019
+      - path: _(windows|linux)\.go$
+        linters:
+          - gosec
+        text: ^G103
   settings:
     # canon go-golangci-lint-00008
     govet:

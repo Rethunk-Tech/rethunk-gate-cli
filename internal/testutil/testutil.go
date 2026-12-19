@@ -153,7 +153,7 @@ func awaitForks() {
 func Git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	full := append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-c", "maintenance.auto=false"}, args...)
-	cmd := exec.CommandContext(t.Context(), "git", full...) //nolint:gosec // fixed git operations on a test repository
+	cmd := exec.CommandContext(t.Context(), "git", full...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	out, err := cmd.CombinedOutput()
