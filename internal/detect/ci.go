@@ -321,15 +321,7 @@ func azureScriptSteps(root string) []ciStep {
 			if strings.TrimSpace(line) != "steps:" {
 				continue
 			}
-			end := i + 1
-			for ; end < len(lines); end++ {
-				l := lines[end]
-				if IsBlankOrComment(l) || Indent(l) > Indent(line) || (Indent(l) == Indent(line) && strings.HasPrefix(l[Indent(l):], "- ")) {
-					continue
-				}
-				break
-			}
-			for _, item := range listItems(lines, i, end) {
+			for _, item := range listItems(lines, i, blockEnd(lines, i)) {
 				step := slices.Clone(lines[item[0]:item[1]])
 				for k := range step {
 					step[k] = azureStepKey.ReplaceAllString(step[k], "${1}run:")
@@ -635,11 +627,16 @@ func IsCommentLine(line string) bool {
 }
 
 // blockEnd is the index just past everything nested under the key on line i.
+// YAML lets a key's list items sit at the key's own indent, so those count as nested.
 func blockEnd(lines []string, i int) int {
 	base := Indent(lines[i])
+	_, inItem := yamlDash(lines[i])
 	j := i + 1
 	for ; j < len(lines); j++ {
-		if !IsBlankOrComment(lines[j]) && Indent(lines[j]) <= base {
+		if IsBlankOrComment(lines[j]) || Indent(lines[j]) > base {
+			continue
+		}
+		if ind, dash := yamlDash(lines[j]); inItem || !dash || ind != base {
 			break
 		}
 	}

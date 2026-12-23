@@ -335,3 +335,26 @@ func TestCargoWorkspaceExcludedCrateIsGatedAsNested(t *testing.T) {
 	qt.Check(t, qt.IsFalse(hasGate(proj, "a")))
 	qt.Check(t, qt.IsFalse(hasGate(proj, "gone")))
 }
+
+// YAML allows a list's dashes at the indent of the key that holds it.
+func TestCIStepsAtTheIndentOfTheirKeyAreRead(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testutil.Write(t, root, "package.json", `{"scripts":{"specs":"node specs.js","last":"node last.js"}}`)
+	testutil.Write(t, root, ".github/workflows/ci.yml", `on:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Specs
+      run: npm run specs
+    - run: npm run last
+    timeout-minutes: 5
+`)
+
+	proj := detect(t, root)
+	qt.Check(t, qt.IsTrue(hasGate(proj, "specs")))
+	qt.Check(t, qt.IsTrue(hasGate(proj, "last")))
+}
