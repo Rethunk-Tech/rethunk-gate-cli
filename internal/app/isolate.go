@@ -186,6 +186,8 @@ func isolateCaches(lookup func(string) string, callerHome string) [][2]string {
 		{"UV_CACHE_DIR", pick("UV_CACHE_DIR", filepath.Join(xdgCache, "uv"))},
 		{"GOLANGCI_LINT_CACHE", pick("GOLANGCI_LINT_CACHE", filepath.Join(xdgCache, "golangci-lint"))},
 		{"PLAYWRIGHT_BROWSERS_PATH", pick("PLAYWRIGHT_BROWSERS_PATH", filepath.Join(xdgCache, "ms-playwright"))},
+		// Corepack keeps the pnpm and yarn a repository pins here; under the fresh HOME it downloads them again.
+		{"COREPACK_HOME", pick("COREPACK_HOME", filepath.Join(xdgCache, "node/corepack"))},
 		// rustup finds its toolchains and default through these; under the fresh HOME it would report none.
 		{"RUSTUP_HOME", pick("RUSTUP_HOME", filepath.Join(callerHome, ".rustup"))},
 		{"CARGO_HOME", pick("CARGO_HOME", filepath.Join(callerHome, ".cargo"))},
