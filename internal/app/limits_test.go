@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -110,10 +111,13 @@ func TestLimitsReportsAnEnclosingCapLowerThanTheConfiguredOne(t *testing.T) {
 	qt.Check(t, qt.StringContains(got.Reason, "2G"))
 }
 
-// --mem beats the config files, and an unrequested default under an enclosing
-// cap says it adds no scope rather than that the cap is "lower".
+// --mem beats the config files, and an unrequested default inside another
+// gate's scope says it adds no scope rather than that the cap is "lower".
 func TestLimitsHonoursMemAndNamesTheDefaultReason(t *testing.T) {
 	holdProbes(t, true, 40<<30, "", "", true)
+	self := filepath.Join(t.TempDir(), "cgroup")
+	qt.Assert(t, qt.IsNil(os.WriteFile(self, []byte("0::/gate-1-0badcafe.scope\n"), 0o600)))
+	probeChange(t, func(p *memProbes) { p.selfPath = self })
 	root := limitsFixture(t, "")
 
 	def := limitsJSON(t, root)

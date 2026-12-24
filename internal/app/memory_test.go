@@ -231,11 +231,25 @@ func TestScopeRunUnderEnclosingCap(t *testing.T) {
 			qt.Check(t, qt.Equals(enclosingLowerNote(testCtx(t), tc.size), tc.note))
 		})
 	}
-	t.Run("not requested", func(t *testing.T) {
-		t.Parallel()
-		probeChange(t, func(p *memProbes) { p.limit = func() (uint64, bool) { return 40 * g, true } })
-		qt.Check(t, qt.IsFalse(shouldScopeRun(testCtx(t), "4G", false, nil)))
-	})
+	for name, tc := range map[string]struct {
+		cgroup, size string
+		want         bool
+	}{
+		"default under a session's larger cap":  {"/user.slice/session-cap.scope", "4G", true},
+		"default under a session's smaller cap": {"/user.slice/session-cap.scope", "64G", false},
+		"default inside another gate's scope":   {"/user.slice/gate-12-0badcafe.scope/child", "4G", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			self := filepath.Join(t.TempDir(), "cgroup")
+			qt.Assert(t, qt.IsNil(os.WriteFile(self, []byte("0::"+tc.cgroup+"\n"), 0o600)))
+			probeChange(t, func(p *memProbes) {
+				p.limit = func() (uint64, bool) { return 40 * g, true }
+				p.selfPath = self
+			})
+			qt.Check(t, qt.Equals(shouldScopeRun(testCtx(t), tc.size, false, nil), tc.want))
+		})
+	}
 }
 
 func TestMemoryNoteNamesWhyTheCapIsNotTheRequestedOne(t *testing.T) {

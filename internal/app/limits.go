@@ -123,8 +123,8 @@ func limitsScope(ctx context.Context, size string, explicit bool, e env.Env) (sc
 	if limit == 0 {
 		return "inherit", "no cgroup memory controller is visible"
 	}
-	if !explicit {
-		return "inherit", "already under a " + formatSize(limit) + " cap; the default " + size + " adds no scope"
+	if want, err := config.ParseSizeBytes(size); err == nil && want < limit {
+		return "inherit", "already under another gate's " + formatSize(limit) + " cap; the default " + size + " adds no scope"
 	}
 	return "inherit", "an enclosing " + formatSize(limit) + " cap is lower than " + size
 }

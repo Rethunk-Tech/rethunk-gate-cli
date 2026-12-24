@@ -869,11 +869,11 @@ started directly in a systemd service's cgroup is not re-exec'd, so
 `systemctl stop` still reaches it, and says so.
 
 Under an existing memory cap on
-the process's cgroup or an ancestor, gate adds no scope for the default, and prints a note when an explicit `--mem`
-(on a wrapped command too) or `[limits] memory` differs from the cap in force
-(the default stays silent). An explicit size below the enclosing cap gets its
-own scope, carrying the enclosing CPU quota and task limit; an explicit size at
-or above it is not applied. Where no cgroup memory controller is
+the process's cgroup or an ancestor, a size below that cap gets its own scope, carrying the enclosing CPU quota and
+task limit, so a run that fills its cap does not take the session around it down.
+A size at or above it is not applied. The default size also adds no scope inside
+another gate's scope. gate prints a note when an explicit `--mem` (on a wrapped
+command too) or `[limits] memory` is not the cap in force; the default stays silent. Where no cgroup memory controller is
 visible (no cgroup v2, or a container that hides it) it prints `gate: memory
 cap <SIZE> unused: no cgroup memory controller visible`.
 

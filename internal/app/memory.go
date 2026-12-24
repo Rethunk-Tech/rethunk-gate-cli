@@ -243,9 +243,11 @@ func enclosingLowerNote(ctx context.Context, size string) string {
 
 // shouldScopeRun is whether this process must re-exec itself under a memory
 // scope: wrapping on, cap enabled, not started by a systemd unit, a user
-// systemd to open one, and either no enclosing memory.max at all or, for a
-// size the caller asked for, one above it. systemd-run --scope opens a sibling
-// unit, so the scope carries the enclosing cpu and pids limits itself.
+// systemd to open one, and either no enclosing memory.max at all or one above
+// size. A larger cap belongs to a whole session, and a run that fills it takes
+// the session down. The default size leaves a cap another gate opened alone:
+// that run chose it. systemd-run --scope opens a sibling unit, so the scope
+// carries the enclosing cpu and pids limits itself.
 func shouldScopeRun(ctx context.Context, size string, explicit bool, e env.Env) bool {
 	p := probes(ctx)
 	if !p.wrap || !memoryOn(size) || p.startedByUnit() || !p.systemdAvailable(e) {
@@ -257,7 +259,17 @@ func shouldScopeRun(ctx context.Context, size string, explicit bool, e env.Env) 
 	}
 	want, err := config.ParseSizeBytes(size)
 	ok := err == nil
-	return explicit && ok && limit > 0 && want < limit
+	return ok && limit > 0 && want < limit && (explicit || !p.inGateScope())
+}
+
+// inGateScope is whether a scope gate itself opened encloses this process.
+func (p memProbes) inGateScope() bool {
+	for dir := range p.cgroupLevels() {
+		if name := filepath.Base(dir); strings.HasPrefix(name, scopePrefix) && strings.HasSuffix(name, ".scope") {
+			return true
+		}
+	}
+	return false
 }
 
 // scopeRun re-execs gate under one systemd scope for the whole run. Gates run
@@ -296,8 +308,10 @@ func scopeRun(ctx context.Context, size string, explicit bool, e env.Env) {
 	_ = p.execReplace(path, argv, e.Environ())
 }
 
+const scopePrefix = "gate-"
+
 func scopeUnitName() string {
-	return fmt.Sprintf("gate-%d-%08x", os.Getpid(), rand.Uint32()) //nolint:gosec // a unit name, not a secret
+	return fmt.Sprintf(scopePrefix+"%d-%08x", os.Getpid(), rand.Uint32()) //nolint:gosec // a unit name, not a secret
 }
 
 // cgroupDir is this process's cgroup v2 directory.

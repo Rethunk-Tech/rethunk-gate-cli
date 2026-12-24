@@ -13,6 +13,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- The default memory cap applies inside a session with a larger cap, so a runaway check no longer takes the session down.
 - CI steps whose dashes sit at the indent of `steps:` are read; before, such a workflow gave no CI gates.
 - Gates waiting on a workspace lock run in arrival order instead of starving.
 - Top-level quick help lists every default quick gate.
