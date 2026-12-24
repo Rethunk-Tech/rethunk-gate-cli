@@ -152,7 +152,7 @@ func Roles() []string { return slices.Clone(gateOrder) }
 
 // Detect inspects dir and everything above it, and reports the gates it can
 // run. It never executes a program the project chose. The one spawn is git
-// ls-files for the shell gate: a fixed argv, with core.fsmonitor emptied so a
+// ls-files, for the shell gate and a tracked canon.toml: a fixed argv, with core.fsmonitor emptied so a
 // repository cannot name a program for git to run.
 func Detect(ctx context.Context, dir string) (Project, error) {
 	ctx = context.WithValue(ctx, filesMemoKey{}, &filesMemo{m: map[string]filesResult{}})

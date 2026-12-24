@@ -3,6 +3,7 @@ package detect
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -1535,8 +1536,8 @@ func TestMarkdownGateFollowsTheConfig(t *testing.T) {
 }
 
 // canon verify is a PATH tool with no project file of its own, so it is
-// inferred in every repository that has the binary, and nowhere that does
-// not -- a skip note on the latter would fire on almost every machine.
+// inferred in every repository on a machine that has the binary. Without it,
+// only a tracked canon.toml earns a skip note.
 func TestCanonVerifyGateWhenCanonIsOnPath(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -1562,6 +1563,22 @@ func TestCanonVerifyGateIsSilentWhenCanonIsAbsent(t *testing.T) {
 	proj := detectCtx(ctx, t, dir)
 	qt.Check(t, qt.IsFalse(hasGate(proj, "canon")), qt.Commentf("gates = %v", proj.Gates))
 	qt.Check(t, qt.IsFalse(hasNote(proj, "canon")), qt.Commentf("notes = %v", proj.Notes))
+
+	// Git alone on PATH: the note depends on what the index holds.
+	gitBin, err := exec.LookPath("git")
+	qt.Assert(t, qt.IsNil(err))
+	bin := t.TempDir()
+	qt.Assert(t, qt.IsNil(os.Symlink(gitBin, filepath.Join(bin, "git"))))
+	ctx = withPath(t, bin)
+	testutil.Write(t, dir, "canon.toml", "")
+	testutil.Git(t, dir, "init", "--quiet")
+	proj = detectCtx(ctx, t, dir)
+	qt.Check(t, qt.IsFalse(hasNote(proj, "canon")), qt.Commentf("untracked: notes = %v", proj.Notes))
+
+	testutil.Git(t, dir, "add", "canon.toml")
+	proj = detectCtx(ctx, t, dir)
+	qt.Check(t, qt.IsFalse(hasGate(proj, "canon")), qt.Commentf("gates = %v", proj.Gates))
+	qt.Check(t, qt.IsTrue(hasNote(proj, "bun add -g @rethunk/canon")), qt.Commentf("notes = %v", proj.Notes))
 }
 
 // Rethunk-Tech/canon already runs `canon verify` as one of its own gates.

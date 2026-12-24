@@ -357,7 +357,7 @@ file a test opened) than it saves. Top-level `go-test-cache = true` in
    `markdownlint-cli2` where a `.markdownlint-cli2.*` config exists and no
    package script already runs it (bare when the config sets `globs`, else over
    `**/*.md`); `shellcheck` over the project's `.sh` files; `canon verify .`
-   when `canon` is on PATH (absent: silent); `gitleaks git --redact --no-banner
+   when `canon` is on PATH (absent: see [The canon gate](#the-canon-gate)); `gitleaks git --redact --no-banner
    --log-level warn` where `.gitleaks.toml` exists and `gitleaks` is on PATH
    (absent: silent; scans only the commits since the head of the last record
    that passed it, the whole history when there is none, that head is no
@@ -502,8 +502,9 @@ convention losing to a declaration is silent.
 
 ### The canon gate
 
-`canon verify .` wherever `canon` is on PATH, in every repository. Absent:
-silent, never a note. A declared command that already runs `canon verify`
+`canon verify .` wherever `canon` is on PATH, in every repository. Absent: a
+skip note naming the install (`bun add -g @rethunk/canon`) where the root has a
+tracked `canon.toml`, else silent. A declared command that already runs `canon verify`
 (Makefile, package script, or `.gate.toml`) suppresses the convention, so
 Rethunk-Tech/canon does not run the check twice. `[detect] exclude =
 ["canon"]` turns it off. `canon verify` exits non-zero on ERROR only; WARN

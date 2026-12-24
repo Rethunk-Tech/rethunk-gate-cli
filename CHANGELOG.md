@@ -8,6 +8,7 @@ Notable changes to `gate`. The format follows
 
 ### Changed
 
+- A tracked `canon.toml` with no `canon` installed gives a skip note instead of silence.
 - The default time budget is 30s (was 45s).
 
 ### Fixed

@@ -894,9 +894,9 @@ func shellConventionGates(ctx context.Context, root string, proj *Project) (gate
 }
 
 // canonConventionGates runs `canon verify .` wherever the binary is on PATH.
-// Absent is silence, not a note: unlike actionlint or govulncheck, most
-// machines will not have this tool, and a skip note on every one of them
-// would be noise nobody acts on.
+// Absent is a note only where a tracked canon.toml says the project is held to
+// the standard, so a run without the check does not read as a full pass.
+// Elsewhere it is silence: most machines will not have this tool.
 //
 // A project that already runs `canon verify` under a name of its own
 // (Rethunk-Tech/canon does) must not get a second copy. Detection never
@@ -911,6 +911,9 @@ func canonConventionGates(ctx context.Context, root string, proj *Project) ([]Ga
 			Argv:   []string{bin, "verify", "."},
 			Source: "convention: canon",
 		}}, nil
+	}
+	if Exists(filepath.Join(root, "canon.toml")) && gitTracks(ctx, root, "canon.toml") {
+		return nil, []Skip{{Role: "canon", Gate: "canon", Note: "canon not installed; skipping the canon gate (bun add -g @rethunk/canon)"}}
 	}
 	return nil, nil
 }
@@ -1146,6 +1149,13 @@ func (m *filesMemo) get(root string, list func() filesResult) filesResult {
 	r := list()
 	m.m[root] = r
 	return r
+}
+
+// gitTracks reports whether name is in root's index.
+func gitTracks(ctx context.Context, root, name string) bool {
+	ctx, cancel := context.WithTimeout(ctx, gitDeadline)
+	defer cancel()
+	return env.From(ctx).GitCommand(ctx, "", root, "ls-files", "--error-unmatch", "--", name).Run() == nil
 }
 
 func listGitFiles(ctx context.Context, root string) ([]string, bool) {
