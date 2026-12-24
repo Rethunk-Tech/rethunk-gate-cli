@@ -594,6 +594,7 @@ func TestIndependentGatesOverlap(t *testing.T) {
 // with N=2 must never have three pid files in the active dir at once.
 func TestJobsCapsConcurrency(t *testing.T) {
 	t.Parallel()
+	setenv(t, "GATE_JOBS", "") // the caller's own cap beats a config jobs key
 
 	for _, value := range []string{"0", "-1", "many"} {
 		_, stderr, code := runGateTest(t, "--jobs", value, "--log", tempLog(t), "true")
