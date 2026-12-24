@@ -1567,8 +1567,11 @@ func TestCanonVerifyGateIsSilentWhenCanonIsAbsent(t *testing.T) {
 	// Git alone on PATH: the note depends on what the index holds.
 	gitBin, err := exec.LookPath("git")
 	qt.Assert(t, qt.IsNil(err))
-	bin := t.TempDir()
-	qt.Assert(t, qt.IsNil(os.Symlink(gitBin, filepath.Join(bin, "git"))))
+	bin := filepath.Dir(gitBin) // Git for Windows finds its install from its own path, so no link there
+	if runtime.GOOS != "windows" {
+		bin = t.TempDir()
+		qt.Assert(t, qt.IsNil(os.Symlink(gitBin, filepath.Join(bin, "git"))))
+	}
 	ctx = withPath(t, bin)
 	testutil.Write(t, dir, "canon.toml", "")
 	testutil.Git(t, dir, "init", "--quiet")
