@@ -12,7 +12,7 @@ import (
 var playwrightTest = regexp.MustCompile(`(?:^|[\s/])playwright\s+test\b`)
 
 // IsE2E reports whether a gate is a browser end-to-end suite, which a default
-// run leaves out: the fleet's local budget is 10s warm, and one Playwright
+// run leaves out: the fleet's local budget is 30s warm, and one Playwright
 // suite alone measures minutes.
 //
 // A gate is e2e when its name has an `e2e` segment (`e2e`, `test:e2e`,

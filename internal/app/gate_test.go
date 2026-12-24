@@ -3770,7 +3770,7 @@ func TestBudgetWarnsOnASlowPassOnly(t *testing.T) {
 	_, stderr, _ = runGateTest(t, "-C", root)
 	qt.Check(t, qt.StringContains(stderr, "over the 1ms budget"), qt.Commentf("stderr = %q", stderr))
 	// 0 silences a budget the file set: a 0 that fell back to a default
-	// would pass unnoticed against the 45s one.
+	// would pass unnoticed against the 30s one.
 	_, stderr, _ = runGateTest(t, "-C", root, "--budget", "0")
 	qt.Check(t, qt.Not(qt.StringContains(stderr, "budget")), qt.Commentf("stderr = %q", stderr))
 

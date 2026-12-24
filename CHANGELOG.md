@@ -6,6 +6,10 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The default time budget is 30s (was 45s).
+
 ### Fixed
 
 - CI steps whose dashes sit at the indent of `steps:` are read; before, such a workflow gave no CI gates.
