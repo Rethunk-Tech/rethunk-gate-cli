@@ -824,6 +824,10 @@ The setup-step inputs are added only to block-form steps. A flow-mapping step (`
 
 A program named `fix` is `gate -- fix`.
 
+## Failure output
+
+A `FAIL` line ends with the gate's log path. Above the quoted tail, `gate` shows up to 3 earlier lines that head a failure (`(fail)`, `panicked`, `E `, `FAIL`, `--- FAIL`, `error`, `×`), each with its log line number. They are extracts and never change the verdict. A timeout also says how long the command had been quiet and its last line, or that it printed nothing.
+
 ## Timeouts
 
 Default one minute per gate. Overrun is **killed, not failed** — exit 124.
@@ -832,6 +836,7 @@ Windows: killed outright. Why SIGINT: [AGENTS.md](../AGENTS.md#interrupts).
 
 ```console
 gate: TIMEOUT after 1m0s  test  make test  (killed, not failed)
+gate: last output 41.2s before the kill: === RUN   TestSlow
 gate: raise it for that gate alone: .gate.toml [gates.test] timeout = "2m"
 ```
 

@@ -4069,3 +4069,23 @@ func TestDoctorHelpStaysShorterThanTopLevelHelp(t *testing.T) {
 	qt.Check(t, qt.IsTrue(strings.Count(doctorHelp, "\n") < strings.Count(gateHelp, "\n")),
 		qt.Commentf("doctorHelp outgrew the top-level help"))
 }
+
+func TestAFailureQuotesTheMarkersItsTailMissedAndATimeoutItsLastLine(t *testing.T) {
+	t.Parallel()
+	root := timeoutProject(t, "[gates.fails]\nrun = \"echo ok; echo '--- FAIL: TestX'; seq 5; echo FAIL; exit 1\"\n")
+	_, stderr, code := runGateTest(t, "-C", root, "--tail", "2")
+	qt.Assert(t, qt.Equals(code, Code(1)), qt.Commentf("stderr = %q", stderr))
+	// Line 8 is in the tail already, so only line 2 is added.
+	qt.Check(t, qt.StringContains(stderr, "--- failure markers above the tail (log line: text) ---\n2: --- FAIL: TestX\n--- last 2 line(s) ---\n"))
+	qt.Check(t, qt.Matches(stderr, `(?s).*gate: FAIL exit 1 [^\n]*\.log\n.*`))
+
+	for run, want := range map[string]string{
+		"echo building; printf 'step 2'; sleep 10": "before the kill: step 2\n",
+		"sleep 10": "gate: the command printed nothing\n",
+	} {
+		root := timeoutProject(t, "[gates.slow]\nrun = \""+run+"\"\ntimeout = \"500ms\"\n")
+		_, stderr, code := runGateTest(t, "-C", root)
+		qt.Assert(t, qt.Equals(code, TimedOut), qt.Commentf("stderr = %q", stderr))
+		qt.Check(t, qt.StringContains(stderr, want))
+	}
+}

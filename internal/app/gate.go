@@ -1380,6 +1380,7 @@ func reportOutcome(res gateResult, opts options, quote func(io.Writer, *lineTrac
 		}
 		fmt.Fprintf(stderr, "gate: TIMEOUT after %s  %s  (killed, not failed%s)\n",
 			res.spec.timeout, res.spec.verdictName(res.spec.short()), allowed)
+		writeLastOutput(stderr, res.tracker)
 		quote(stderr, res.tracker)
 		fmt.Fprintf(stderr, "gate: partial log  %s\n", res.logPath)
 		return TimedOut
@@ -1427,13 +1428,13 @@ func reportRan(res gateResult, opts options, quote func(io.Writer, *lineTracker)
 		allowed = " (allowed)"
 	}
 	if res.oom {
-		fmt.Fprintf(stderr, "gate: FAIL%s %s  %s  %s\n",
-			allowed, "killed: memory cap "+res.memory, res.spec.verdictName(res.spec.short()), res.elapsed.Round(time.Millisecond))
+		fmt.Fprintf(stderr, "gate: FAIL%s %s  %s  %s  %s\n",
+			allowed, "killed: memory cap "+res.memory, res.spec.verdictName(res.spec.short()), res.elapsed.Round(time.Millisecond), res.logPath)
 		quote(stderr, res.tracker)
 		return
 	}
-	fmt.Fprintf(stderr, "gate: FAIL%s exit %d  %s  %s\n",
-		allowed, int(res.code), res.spec.verdictName(res.spec.short()), res.elapsed.Round(time.Millisecond))
+	fmt.Fprintf(stderr, "gate: FAIL%s exit %d  %s  %s  %s\n",
+		allowed, int(res.code), res.spec.verdictName(res.spec.short()), res.elapsed.Round(time.Millisecond), res.logPath)
 	quote(stderr, res.tracker)
 }
 
@@ -1695,6 +1696,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 		var cancel context.CancelFunc
 		runCtx, cancel = withLimit(ctx, spec.timeout)
 		defer cancel()
+		res.tracker.cutoff, _ = runCtx.Deadline()
 	}
 
 	argv0, argvRest, fuzzStdin := fuzzShell(spec)
@@ -2027,6 +2029,26 @@ func writeTrailer(w io.Writer, res gateResult, danglingLine bool) error {
 	return err
 }
 
+// writeLastOutput says where a killed command had got to: how long it had
+// been quiet when its limit passed, and the last thing it said.
+func writeLastOutput(w io.Writer, tracker *lineTracker) {
+	switch {
+	case tracker == nil:
+	case tracker.lastAt.IsZero():
+		fmt.Fprintln(w, "gate: the command printed nothing")
+	default:
+		end := tracker.cutoff
+		if end.IsZero() {
+			end = time.Now()
+		}
+		last := "(blank lines only)"
+		if len(tracker.last) > 0 {
+			last = string(tracker.last)
+		}
+		fmt.Fprintf(w, "gate: last output %s before the kill: %s\n", end.Sub(tracker.lastAt).Round(time.Millisecond), last)
+	}
+}
+
 // writeFailureRegion quotes the part of the output worth reading. It is a
 // display decision only: the complete output is already on disk, and the exit
 // status has already decided the verdict, so quoting too little here can cost
@@ -2047,6 +2069,12 @@ func writeFailureRegion(w io.Writer, tracker *lineTracker) {
 			fmt.Fprintln(w, "--- no output ---")
 		}
 		return
+	}
+	if marks := tracker.marksAbove(); len(marks) > 0 {
+		fmt.Fprintln(w, "--- failure markers above the tail (log line: text) ---")
+		for _, m := range marks {
+			fmt.Fprintf(w, "%d: %s\n", m.n, m.text)
+		}
 	}
 	fmt.Fprintf(w, "--- last %d line(s) ---\n", len(tail))
 	for _, line := range tail {
