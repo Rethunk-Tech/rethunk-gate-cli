@@ -1251,7 +1251,8 @@ func report(results []gateResult, opts options, stdout, stderr io.Writer) Code {
 		// leaves a verdict the command itself produced alone.
 		if res.fatalErr != nil {
 			fmt.Fprintf(stderr, "gate: %v\n", res.fatalErr)
-			if code == Success {
+			// A lost log is not the command's verdict, so it is never excused.
+			if code == Success || res.excused() {
 				code = Fatal
 			}
 		}
@@ -1264,7 +1265,7 @@ func report(results []gateResult, opts options, stdout, stderr io.Writer) Code {
 		// An allowed gate never moves the aggregate: the project said this
 		// failure is not a verdict on the run. Everything else about it is
 		// still reported above, so allowing is never hiding.
-		if aggregate == Success && !res.excused() {
+		if aggregate == Success && (res.fatalErr != nil || !res.excused()) {
 			if ignoreInterrupt && res.outcome() == outcomeInterrupted {
 				continue
 			}

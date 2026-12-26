@@ -71,3 +71,13 @@ func TestLogAndPipeFaultsAreReported(t *testing.T) {
 		}
 	}
 }
+
+// allow-failure excuses the command's verdict, never a lost log.
+func TestLostLogFailsAnExcusedGate(t *testing.T) {
+	t.Parallel()
+	res := gateResult{
+		spec: gateSpec{role: "x", allowFailure: true}, started: true, code: Code(3),
+		tracker: newLineTracker(0), fatalErr: errors.New("log may be incomplete"),
+	}
+	qt.Check(t, qt.Equals(report([]gateResult{res}, options{quiet: true}, io.Discard, io.Discard), Fatal))
+}

@@ -13,6 +13,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A log-write failure on a failing `allow-failure` gate fails the run instead of exiting 0.
 - `--log`, `--profile` and `--serial` run the gates instead of answering from a stored pass.
 - A `needs` naming a gate that was merged or dropped as a duplicate now waits for the gate running its steps.
 - `--isolate` keeps Corepack's cache (`COREPACK_HOME`), so a pnpm or yarn gate runs offline.
