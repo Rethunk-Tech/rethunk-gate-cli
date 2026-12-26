@@ -46,7 +46,7 @@ func gitleaksSince(ctx context.Context, e env.Env, root, version string, rec rec
 		return "", false
 	}
 	cmd := e.Command(ctx, "git", "-C", root, "merge-base", "--is-ancestor", rec.Head, "HEAD")
-	cmd.Env = e.Git("")
+	cmd.Env = e.Git(root, "")
 	if cmd.Run() != nil {
 		return "", false
 	}

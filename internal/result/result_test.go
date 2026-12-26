@@ -957,3 +957,17 @@ func TestTreeIDDirtySeesARacilyCleanEdit(t *testing.T) {
 	git("commit", "--quiet", "-m", "second")
 	qt.Check(t, qt.Equals(dirty, git("rev-parse", "HEAD^{tree}")))
 }
+
+// A GIT_DIR naming another repository does not decide what gate records.
+func TestReadTreeIgnoresAnotherRepositorysGitDir(t *testing.T) {
+	t.Parallel()
+	repos := make([]string, 2)
+	for i := range repos {
+		repos[i] = t.TempDir()
+		testutil.Git(t, repos[i], "init", "--quiet")
+		testutil.Git(t, repos[i], "commit", "--quiet", "--allow-empty", "-m", strconv.Itoa(i))
+	}
+	ctx := env.With(t.Context(), append(env.Env(os.Environ()),
+		"GIT_DIR="+filepath.Join(repos[1], ".git"), "GIT_WORK_TREE="+repos[1]))
+	qt.Check(t, qt.Equals(ReadTree(ctx, repos[0]).Head, testutil.Git(t, repos[0], "rev-parse", "HEAD")))
+}

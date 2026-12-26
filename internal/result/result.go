@@ -125,7 +125,7 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 	root = top
 	list := e.Command(ctx, "git", slices.Concat([]string{"-C", root, "-c", "core.fsmonitor="}, add,
 		[]string{"ls-files", "-z", "--modified", "--deleted", "--others", "--exclude-standard"})...)
-	list.Env = append(e.Git(""), withIndex...)
+	list.Env = append(e.Git(root, ""), withIndex...)
 	paths, err := list.Output()
 	if err != nil {
 		return ""
@@ -134,7 +134,7 @@ func TreeID(ctx context.Context, root string, dirty bool) string {
 	// without compressing its bytes into an object nobody reads.
 	update := e.Command(ctx, "git", slices.Concat([]string{"-C", root, "-c", "core.fsmonitor="}, add,
 		[]string{"update-index", "--add", "--remove", "--info-only", "-z", "--stdin"})...)
-	update.Env = append(e.Git(""), withIndex...)
+	update.Env = append(e.Git(root, ""), withIndex...)
 	// An untracked repository is listed with a trailing slash, which
 	// update-index does not take.
 	update.Stdin = bytes.NewReader(bytes.ReplaceAll(paths, []byte("/\x00"), []byte("\x00")))
@@ -167,7 +167,7 @@ func ReadTree(ctx context.Context, root string) State {
 	// it fails after the first two, which is the unrecorded state.
 	e := env.From(ctx)
 	cmd := e.Command(ctx, "git", "-C", root, "rev-parse", "--show-object-format", "--show-toplevel", "--verify", "--quiet", "HEAD")
-	cmd.Env = e.Git("")
+	cmd.Env = e.Git(root, "")
 	out, err := cmd.Output()
 	lines := strings.Split(strings.TrimRight(string(out), "\r\n"), "\n")
 	if err != nil || len(lines) != 3 {
