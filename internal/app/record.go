@@ -809,9 +809,14 @@ func toolchainVersions(ctx context.Context, gates []gateSpec) map[string]string 
 
 // gateBinaries is the file each gate's program resolves to, with its size and
 // modification time: detection resolves a linter to its path, and an in-place
-// upgrade keeps that path while changing what the gate reports.
-func gateBinaries(e env.Env, gates []gateSpec) map[string]string {
+// upgrade keeps that path while changing what the gate reports. A program
+// inside the root (node_modules/.bin) is stamped by its content instead: each
+// worktree installs its own copy, whose time never matches another's.
+func gateBinaries(e env.Env, root string, gates []gateSpec) map[string]string {
 	out := map[string]string{}
+	if root != "" {
+		root = stored.Canonical(root) + string(filepath.Separator)
+	}
 	for _, g := range gates {
 		if len(g.argv) == 0 {
 			continue
@@ -825,6 +830,12 @@ func gateBinaries(e env.Env, gates []gateSpec) map[string]string {
 			continue
 		}
 		path = stored.Canonical(path)
+		if root != "" && strings.HasPrefix(path, root) {
+			if b, err := os.ReadFile(path); err == nil { //nolint:gosec // the program this gate runs
+				out[g.argv[0]] = fmt.Sprintf("%s %x", path, sha256.Sum256(b))
+				continue
+			}
+		}
 		if info, err := os.Stat(path); err == nil {
 			out[g.argv[0]] = fmt.Sprintf("%s %d %d", path, info.Size(), info.ModTime().UnixNano())
 		}
@@ -1022,7 +1033,7 @@ func gateFingerprints(ctx context.Context, opts options) (exact, portable string
 	wg.Go(func() { dotenvs = dotenvFiles(ctx, gates, opts.root, opts.ignored) })
 	wg.Wait()
 	_ = enc.Encode(versions)
-	_ = enc.Encode(gateBinaries(opts.environ(), gates))
+	_ = enc.Encode(gateBinaries(opts.environ(), opts.root, gates))
 	_ = enc.Encode(dotenvs)
 	_ = enc.Encode(buildEnv(opts.environ()))
 	_ = enc.Encode(opts.memory)

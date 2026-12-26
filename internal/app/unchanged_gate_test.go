@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-quicktest/qt"
 
+	stored "github.com/Rethunk-Tech/rethunk-gate-cli/internal/result"
 	"github.com/Rethunk-Tech/rethunk-gate-cli/internal/testutil"
 )
 
@@ -122,6 +123,24 @@ func TestFingerprintMovesWhenTheGateBinaryIsReplaced(t *testing.T) {
 		qt.Check(t, qt.Not(qt.Equals(gatesFingerprint(testCtx(t), options{gates: gates}), before)), qt.Commentf("argv[0] %s", argv0))
 		testutil.Write(t, dir, "lint", "#!/bin/sh\nexit 0\n")
 	}
+}
+
+// Each worktree installs its own node_modules, so a program there differs in
+// time from main's copy and only its content can say it is another program.
+func TestPortableFingerprintReadsAProgramInTheRootByContent(t *testing.T) {
+	t.Parallel()
+	portable := func(body string, at time.Time) string {
+		root := stored.Canonical(t.TempDir())
+		bin := testutil.WriteExecutable(t, root, "lint")
+		testutil.Write(t, root, "lint", body)
+		qt.Assert(t, qt.IsNil(os.Chtimes(bin, at, at)))
+		_, p := gateFingerprints(testCtx(t), options{root: root, gates: []gateSpec{{argv: []string{bin, "run"}, dir: root}}})
+		return p
+	}
+	now := time.Now()
+	first := portable("#!/bin/sh\nexit 0\n", now)
+	qt.Check(t, qt.Equals(portable("#!/bin/sh\nexit 0\n", now.Add(-time.Hour)), first))
+	qt.Check(t, qt.Not(qt.Equals(portable("#!/bin/sh\nexit 1\n", now), first)))
 }
 
 // The fingerprint is of what the run started with, like the tree: an input

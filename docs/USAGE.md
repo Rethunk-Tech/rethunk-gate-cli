@@ -42,7 +42,7 @@ the gates:
   the toolchain each manifest in the root names, so a gate behind `make` or
   `sh -c` is covered
 - the path, size and modification time of the file each gate's program
-  resolves to
+  resolves to, or its path and content when it is inside the root
 - the content of the `.env*` files, `go.work` and `go.work.sum` in the root,
   in each gate's directory, and anywhere beneath the root that git ignores
   (the tree hash misses those)
