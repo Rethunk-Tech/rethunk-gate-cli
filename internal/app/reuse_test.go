@@ -184,3 +184,19 @@ func TestListingReportsAReusablePass(t *testing.T) {
 	_, err := loadRecord(testEnv(t), stored.Canonical(root))
 	qt.Check(t, qt.IsNotNil(err), qt.Commentf("the listing wrote a record"))
 }
+
+// A flag that asks for something only a run produces is not answered from the
+// stored pass.
+func TestLogProfileAndSerialRunAgain(t *testing.T) {
+	t.Parallel()
+	root, marker := unchangedSkipRepo(t)
+	runPassed(t, root)
+	log := tempLog(t)
+	runs := 1
+	for _, args := range [][]string{{"--log", log}, {"--profile"}, {"--serial"}, {"--serial", "run", "g0"}} {
+		runPassed(t, root, args...)
+		runs++
+		qt.Check(t, qt.Equals(markerHits(t, marker, "ran"), runs), qt.Commentf("%v was skipped", args))
+	}
+	qt.Check(t, qt.IsTrue(exists(log)))
+}

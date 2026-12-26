@@ -398,7 +398,7 @@ func coveringPass(ctx context.Context, full *runState, dir, root string, opts op
 // skipUnchanged does for a bare one. false means the caller must run.
 func (st *runState) skipNamed(ctx context.Context, dir, root string, roles []string, stdout io.Writer) bool {
 	opts := st.opts.withEnv(ctx)
-	if root == "" || opts.force || opts.ndjson || opts.e2e || opts.forceCache || opts.failed || opts.quick {
+	if root == "" || opts.force || opts.ndjson || opts.e2e || opts.forceCache || opts.failed || opts.quick || opts.wantsRun() {
 		return false
 	}
 	full := *st
@@ -412,6 +412,12 @@ func (st *runState) skipNamed(ctx context.Context, dir, root string, roles []str
 		fmt.Fprintf(stdout, "gate: ok (unchanged since %s)\n", rec.Finished.Local().Format("15:04:05"))
 	}
 	return true
+}
+
+// wantsRun reports a flag asking for what only a run produces: its log, its
+// profile, or gates one at a time. quick sets serial itself.
+func (o options) wantsRun() bool {
+	return o.logPath != "" || o.profile || (o.serial && !o.quick)
 }
 
 // readTree is root's tree state: the one the caller handed in, else git's.
@@ -577,7 +583,7 @@ func findReuse(ctx context.Context, root string, opts options, persist bool, std
 		return passReuse{}, "no project"
 	case opts.force:
 		return passReuse{}, "forced"
-	case opts.ndjson || opts.e2e || opts.forceCache || opts.partial:
+	case opts.ndjson || opts.e2e || opts.forceCache || opts.partial || opts.wantsRun():
 		return passReuse{}, "not a bare run"
 	}
 	canon := stored.Canonical(root)
