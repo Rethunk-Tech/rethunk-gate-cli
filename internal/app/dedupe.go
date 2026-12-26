@@ -33,7 +33,58 @@ import (
 // scripts/gate.sh -- cannot be split, so it is the other way round: each step
 // of another gate that the script's own lines run stays in the script, and
 // that gate is split or dropped. What the script never names still runs.
-func dedupe(gates []gateSpec) ([]gateSpec, []string) {
+//
+// A need of a gate that was merged away or dropped moves to the gates running
+// its steps. Where that would leave a run that was satisfiable as written
+// waiting on itself, in the order serial and include give it, gates are left
+// whole instead: they run twice rather than out of order.
+func dedupe(gates []gateSpec, serial bool, include []string) ([]gateSpec, []string) {
+	sound := func(g []gateSpec) bool {
+		if len(include) > 0 {
+			g = orderGates(g, include)
+		}
+		return checkNeedsOrder(g, serial) == nil
+	}
+	whole := map[int]bool{}
+	out, notes := dedupeExcept(gates, whole)
+	if sound(out) || !sound(gates) {
+		return out, notes
+	}
+	for {
+		next := wholeCandidates(gates, whole)
+		for _, i := range next {
+			whole[i] = true
+			if out, notes = dedupeExcept(gates, whole); sound(out) {
+				return out, notes
+			}
+			delete(whole, i)
+		}
+		// No one gate is enough; with every gate whole the run is as written.
+		whole[next[0]] = true
+		if out, notes = dedupeExcept(gates, whole); sound(out) {
+			return out, notes
+		}
+	}
+}
+
+// wholeCandidates is the gates not yet left whole, needed ones first.
+func wholeCandidates(gates []gateSpec, whole map[int]bool) []int {
+	var needed, rest []int
+	for i, g := range gates {
+		switch {
+		case whole[i]:
+		case slices.ContainsFunc(gates, func(o gateSpec) bool { return slices.Contains(o.needs, g.role) }):
+			needed = append(needed, i)
+		default:
+			rest = append(rest, i)
+		}
+	}
+	return append(needed, rest...)
+}
+
+// dedupeExcept is one pass of dedupe that leaves the gates in whole as they are.
+func dedupeExcept(gates []gateSpec, whole map[int]bool) ([]gateSpec, []string) {
+	gates = slices.Clone(gates)
 	work := make([][]detect.Step, len(gates))
 	for i, g := range gates {
 		work[i] = detect.Work(g.dir, gateCommand(g))
@@ -44,6 +95,9 @@ func dedupe(gates []gateSpec) ([]gateSpec, []string) {
 		alive[i] = gates[i].role != ""
 	}
 	pinned := pinDifferentContext(gates, work, alive)
+	for i := range whole {
+		pinned[i], alive[i] = true, false
+	}
 	// moved names, for a gate merged away or dropped, the gates now running
 	// its steps, so that a need naming it still waits for them.
 	moved := map[string][]string{}

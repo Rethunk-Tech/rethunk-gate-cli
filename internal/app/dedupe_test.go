@@ -381,7 +381,7 @@ func TestDedupeKeepsSameStepsInOtherDirsAndRolelessGates(t *testing.T) {
 	spec := func(role, dir string) gateSpec {
 		return gateSpec{role: role, dir: dir, display: "go test ./...", argv: shellArgv("go test ./...")}
 	}
-	out, notes := dedupe([]gateSpec{spec("a", t.TempDir()), spec("b", t.TempDir()), spec("", t.TempDir())})
+	out, notes := dedupe([]gateSpec{spec("a", t.TempDir()), spec("b", t.TempDir()), spec("", t.TempDir())}, false, nil)
 	qt.Check(t, qt.HasLen(out, 3))
 	qt.Check(t, qt.HasLen(notes, 0))
 }
@@ -464,7 +464,52 @@ func TestDedupeMovesNeedsToTheCoveringGate(t *testing.T) {
 		gate("test", nil, "go", "test", "./..."),
 		gate("race", nil, "go", "test", "-race", "./..."),
 		gate("after", []string{"lint", "test"}, "tool-b"),
-	})
+	}, false, nil)
 	i := slices.IndexFunc(out, func(g gateSpec) bool { return g.role == "after" })
 	qt.Check(t, qt.DeepEquals(out[i].needs, []string{"lint:all", "race"}))
+}
+
+// Where moving a need would leave gates waiting on each other, the needed gate
+// runs as well as the one covering it.
+func TestDedupeKeepsAGateRatherThanLoopItsNeed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	gate := func(role string, needs []string, argv ...string) gateSpec {
+		return gateSpec{role: role, dir: dir, argv: argv, needs: needs}
+	}
+	for name, gates := range map[string][]gateSpec{
+		"need sits before its cover": {
+			gate("test", nil, "go", "test", "./..."),
+			gate("after", []string{"test"}, "tool-b"),
+			gate("race", nil, "go", "test", "-race", "./..."),
+		},
+		"cover needs what needs the covered": {
+			gate("test", nil, "go", "test", "./..."),
+			gate("build", []string{"test"}, "tool-b"),
+			gate("race", []string{"build"}, "go", "test", "-race", "./..."),
+		},
+		"merge around a third": {
+			gate("first", nil, "tool-a"),
+			gate("mid", []string{"first"}, "tool-b"),
+			gate("second", []string{"mid"}, "tool-a"),
+		},
+	} {
+		for _, serial := range []bool{false, true} {
+			out, _ := dedupe(gates, serial, nil)
+			qt.Check(t, qt.IsNil(checkNeedsOrder(out, serial)), qt.Commentf("%s serial=%v", name, serial))
+			// A parallel run has no chain, so only a need loop keeps a gate.
+			if serial || name != "need sits before its cover" {
+				qt.Check(t, qt.HasLen(out, 3), qt.Commentf("%s serial=%v", name, serial))
+				for i, g := range out {
+					qt.Check(t, qt.DeepEquals(g.needs, gates[i].needs), qt.Commentf("%s serial=%v %s", name, serial, g.role))
+				}
+			} else {
+				qt.Check(t, qt.HasLen(out, 2), qt.Commentf(name))
+				qt.Check(t, qt.DeepEquals(out[0].needs, []string{"race"}), qt.Commentf(name))
+			}
+		}
+	}
+	loop := []gateSpec{gate("a", []string{"b"}, "tool-a"), gate("b", []string{"a"}, "tool-b")}
+	out, _ := dedupe(loop, false, nil)
+	qt.Check(t, qt.IsNotNil(checkNeedsOrder(out, false)))
 }

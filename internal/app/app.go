@@ -1479,7 +1479,7 @@ func (st *runState) buildGates(ctx context.Context, proj detect.Project, cfg con
 	// After the names asked for are checked, so `gate run test test:unit`
 	// finds both before they become one.
 	var merged []string
-	opts.gates, merged = dedupe(opts.gates)
+	opts.gates, merged = dedupe(opts.gates, opts.serial, include)
 	project.Notes = append(project.Notes, merged...)
 	if len(roles) > 0 {
 		opts.gates = orderGates(opts.gates, include)
