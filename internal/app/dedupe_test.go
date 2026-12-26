@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -448,4 +449,22 @@ run = "bun run all"
 	out := listDedupe(t, root)
 	qt.Check(t, qt.Not(qt.StringContains(out, "all:e2e")))
 	qt.Check(t, qt.StringContains(out, "playwright test"))
+}
+
+// A need naming a gate that was merged away or dropped follows its steps.
+func TestDedupeMovesNeedsToTheCoveringGate(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	gate := func(role string, needs []string, argv ...string) gateSpec {
+		return gateSpec{role: role, dir: dir, argv: argv, needs: needs}
+	}
+	out, _ := dedupe([]gateSpec{
+		gate("lint", nil, "tool-a"),
+		gate("lint:all", nil, "tool-a"),
+		gate("test", nil, "go", "test", "./..."),
+		gate("race", nil, "go", "test", "-race", "./..."),
+		gate("after", []string{"lint", "test"}, "tool-b"),
+	})
+	i := slices.IndexFunc(out, func(g gateSpec) bool { return g.role == "after" })
+	qt.Check(t, qt.DeepEquals(out[i].needs, []string{"lint:all", "race"}))
 }

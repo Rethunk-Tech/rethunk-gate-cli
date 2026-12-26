@@ -44,7 +44,10 @@ func dedupe(gates []gateSpec) ([]gateSpec, []string) {
 		alive[i] = gates[i].role != ""
 	}
 	pinned := pinDifferentContext(gates, work, alive)
-	notes := mergeSameWork(gates, work, alive)
+	// moved names, for a gate merged away or dropped, the gates now running
+	// its steps, so that a need naming it still waits for them.
+	moved := map[string][]string{}
+	notes := mergeSameWork(gates, work, alive, moved)
 
 	p := dedupePlan{gates: gates, work: work, claims: scriptClaims(gates, work, alive)}
 	p.holders = p.stepHolders(alive)
@@ -61,7 +64,7 @@ func dedupe(gates []gateSpec) ([]gateSpec, []string) {
 			}
 			continue
 		}
-		g, keep, note := p.resolve(i)
+		g, keep, covered, note := p.resolve(i)
 		if note != "" {
 			notes = append(notes, note)
 		}
@@ -71,14 +74,17 @@ func dedupe(gates []gateSpec) ([]gateSpec, []string) {
 			if ok {
 				out = append(out, e2e)
 			}
+		} else {
+			moved[g.role] = covered
 		}
 	}
+	moveNeeds(out, moved)
 	return out, notes
 }
 
 // mergeSameWork folds gates whose steps are the same in the same directory
 // into the more specific one, clearing alive for the one merged away.
-func mergeSameWork(gates []gateSpec, work [][]detect.Step, alive []bool) []string {
+func mergeSameWork(gates []gateSpec, work [][]detect.Step, alive []bool, moved map[string][]string) []string {
 	var notes []string
 	for i := range gates {
 		for j := i + 1; j < len(gates) && alive[i]; j++ {
@@ -90,11 +96,38 @@ func mergeSameWork(gates []gateSpec, work [][]detect.Step, alive []bool) []strin
 				keep, lose = lose, keep
 			}
 			gates[i], alive[j] = merge(keep, lose), false
+			moved[lose.role] = []string{keep.role}
 			notes = append(notes, "merged "+lose.role+" into "+keep.role+
 				": both run `"+keep.display+"` in the same directory")
 		}
 	}
 	return notes
+}
+
+// moveNeeds points every need naming a gate that is no longer scheduled at the
+// gates in moved.
+func moveNeeds(gates []gateSpec, moved map[string][]string) {
+	for _, g := range gates {
+		delete(moved, g.role)
+	}
+	for i, g := range gates {
+		var needs []string
+		var add func(name string)
+		add = func(name string) {
+			to, ok := moved[name]
+			if !ok {
+				needs = detect.AppendUnique(needs, name)
+				return
+			}
+			for _, role := range to {
+				add(role)
+			}
+		}
+		for _, name := range g.needs {
+			add(name)
+		}
+		gates[i].needs = needs
+	}
 }
 
 // pinDifferentContext takes out of the plan every gate that shares its steps
@@ -229,9 +262,8 @@ func (p *dedupePlan) excused(i, j int) bool {
 
 // resolve decides what becomes of gate i: kept whole, dropped, or split to
 // the steps no other gate runs. note is empty when nothing changed.
-func (p *dedupePlan) resolve(i int) (g gateSpec, keep bool, note string) {
+func (p *dedupePlan) resolve(i int) (g gateSpec, keep bool, covered []string, note string) {
 	var kept []detect.Step
-	var covered []string
 	var before []string
 	var need []string
 	instrumented := ""
@@ -257,11 +289,11 @@ func (p *dedupePlan) resolve(i int) (g gateSpec, keep bool, note string) {
 	g = p.gates[i]
 	switch {
 	case len(covered) == 0:
-		return g, true, ""
+		return g, true, nil, ""
 	case len(kept) == 0 && instrumented != "" && len(covered) == 1:
-		return g, false, "dropped " + g.role + " (`" + g.display + "`): " + covered[0] + " runs the same suite with " + instrumented
+		return g, false, covered, "dropped " + g.role + " (`" + g.display + "`): " + covered[0] + " runs the same suite with " + instrumented
 	case len(kept) == 0:
-		return g, false, "dropped " + g.role + " (`" + g.display + "`): " + already(covered) + " everything it does"
+		return g, false, covered, "dropped " + g.role + " (`" + g.display + "`): " + already(covered) + " everything it does"
 	}
 	texts := make([]string, len(kept))
 	for n, s := range kept {
@@ -276,7 +308,7 @@ func (p *dedupePlan) resolve(i int) (g gateSpec, keep bool, note string) {
 			g.needs = detect.AppendUnique(g.needs, role)
 		}
 	}
-	return g, true, "split " + g.role + " to `" + g.display + "`: " + already(covered) + " the rest"
+	return g, true, covered, "split " + g.role + " to `" + g.display + "`: " + already(covered) + " the rest"
 }
 
 // splitE2E separates a split aggregate's browser steps from the rest, so the
