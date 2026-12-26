@@ -905,7 +905,8 @@ func canonConventionGates(ctx context.Context, root string, proj *Project) ([]Ga
 	if projectDeclaresCanonVerify(ctx, root) {
 		return nil, nil
 	}
-	if bin := resolve(root, proj, "canon"); bin != "" {
+	pkg, _ := ReadPackageJSON(filepath.Join(root, "package.json"))
+	if bin := nodeTool(root, proj, pkg, "canon", "@rethunk/canon"); bin != "" {
 		return []Gate{{
 			Name:   "canon",
 			Argv:   []string{bin, "verify", "."},
@@ -2002,9 +2003,11 @@ func shellJoin(argv []string) string {
 }
 
 // nodeTool is name's resolved path, or where it will be once the frozen
-// install has run, when package.json declares dep and an install is due.
+// install has run, when package.json declares dep and an install is due: a
+// machine's own copy may be another version than the one the install brings.
 func nodeTool(root string, proj *Project, pkg PackageJSON, name, dep string) string {
-	if bin := resolve(root, proj, name); bin != "" {
+	bin := resolve(root, proj, name)
+	if strings.Contains(filepath.ToSlash(bin), "/node_modules/.bin/") {
 		return bin
 	}
 	_, inDeps := pkg.Dependencies[dep]
@@ -2014,7 +2017,7 @@ func nodeTool(root string, proj *Project, pkg PackageJSON, name, dep string) str
 	if (inDeps || inDev) && len(proj.Installs) > 0 && proj.Installs[0].Argv[0] != "uv" {
 		return filepath.Join(proj.Installs[0].Dir, "node_modules", ".bin", name)
 	}
-	return ""
+	return bin
 }
 
 // siblingTsconfigs are the tsconfig.<name>.json files beside the root

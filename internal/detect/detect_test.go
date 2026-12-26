@@ -1554,6 +1554,25 @@ func TestCanonVerifyGateWhenCanonIsOnPath(t *testing.T) {
 	qt.Check(t, qt.Equals(g.Source, "convention: canon"))
 }
 
+// A new checkout has no node_modules yet: the copy its install brings is the
+// one to run, or its pass is of another canon than main's.
+func TestCanonIsTheDeclaredCopyBeforeTheInstall(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.Write(t, dir, "package.json", `{"devDependencies":{"@rethunk/canon":"^1.0.0"}}`)
+	testutil.Write(t, dir, "bun.lock", "{}\n")
+	name := "canon"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	bins := t.TempDir()
+	testutil.WriteExecutable(t, bins, name)
+	testutil.WriteExecutable(t, bins, strings.Replace(name, "canon", "bun", 1))
+
+	g := gateNamed(t, detectCtx(withPath(t, bins), t, dir), "canon")
+	qt.Check(t, qt.Equals(g.Argv[0], filepath.Join(dir, "node_modules", ".bin", "canon")))
+}
+
 func TestCanonVerifyGateIsSilentWhenCanonIsAbsent(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
