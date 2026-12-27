@@ -6,6 +6,8 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-27
+
 ### Changed
 
 - A failure's `FAIL` line names its log, and quotes up to 3 failure-marker lines above the tail with their log line numbers; a timeout says when the command last printed and what.
