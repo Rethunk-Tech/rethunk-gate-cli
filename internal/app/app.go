@@ -88,7 +88,7 @@ var gateHelp = func() string {
 	}
 	help := strings.Replace(gateHelpText, "{roles}", strings.Join(detect.Roles(), ", "), 1)
 	help = strings.Replace(help, "{quick}", quickRoleWords(defaultQuickGates), 1)
-	return strings.Replace(help, "{reserved}", strings.Join(names[:len(names)-1], ", ")+" or\n"+names[len(names)-1], 1)
+	return strings.Replace(help, "{reserved}", strings.Join(names[:len(names)-1], ", ")+" or "+names[len(names)-1], 1)
 }()
 
 const gateHelpText = `usage: gate [-C <path>] [flags] [<command> [args...]]
@@ -99,105 +99,53 @@ const gateHelpText = `usage: gate [-C <path>] [flags] [<command> [args...]]
        gate [-C <path>] [--json] record [GATE...]
        gate [-C <path>] [--json] limits
 
-gate runs a project's gates, keeps their complete output in a log, and prints
-one line. The command's exit status is the verdict, passed through unchanged --
-unlike a pipe through tail, which replaces it with its own. Exit 77 (automake
-SKIP) is the exception: that gate is recorded skipped, the pass is partial, and
-the run still exits 0, so a later bare gate does not reuse it as a full pass.
-
-With no command, gate detects the project's gates and runs them, except
-browser e2e suites, which are opt-in: --e2e adds them, and 'gate run <name>'
-runs one by name.
+Run a project's gates, or one command, keep the full output in a log and print one line.
+The exit status is the command's own. With no command: every gate found here, except e2e and fuzz.
 
 Commands:
-  <command>     run that command as a gate
+  <command>     run that command as a gate; -- first if its name is {reserved}
   run NAME...   run the named gates: {roles}, and any others .gate.toml declares
   quick         {quick}, files changed vs HEAD
-                (--all for the whole project; skips test, build, knip, vuln, e2e)
+                (--all: the whole project)
   doctor        report what is cheap to fix here (read-only)
-  fix           apply doctor findings that name a closed mechanical remedy
-  record        print the last result record, and whether it is still true
-  limits        print the memory cap, cgroup ceilings and scope a run would take
+  fix           apply doctor's mechanical fixes
+  record        print the last result and whether it still holds
+  limits        print the memory cap and scope a run would take
 
-Global flags (before everything else):
-  -C <path>     run as if gate had been started in <path>
+Which gates run:
+  --failed      only those that did not pass last time
+  --skip NAME   leave one out (repeatable)
+  --e2e         also the e2e gates
+  --fuzz        also the fuzz gate
+  --force       even when the last pass still holds
+  --force-cache re-run what turbo, go test or make would serve from cache
+  --list        print the gates and run nothing (--json: as JSON)
 
-Flags:
-  --serial      run every gate in order and stop at the first failure
-                (gates run concurrently unless this, or .gate.toml, says not to)
-  --fail-fast   interrupt every still-running gate when one fails
-                (default off; allow-failure does not trigger it;
-                .gate.toml: fail-fast = true; this flag wins)
-  -j, --jobs N  run at most N gates at once (GATE_JOBS; default: no cap, or
-                nproc/2 when 1-minute loadavg exceeds nproc; N>=1;
-                .gate.toml: jobs = N; this flag wins)
-  --skip NAME   leave the named gate out of a bare run (repeatable); the pass
-                is partial, and an unknown name exits 129
-  --failed      re-run only the gates that failed, timed out, errored, were cancelled or interrupted, or
-                were not found last time
-                (reads this root's result record; a stale record runs what it recorded as
-                failed; missing, or no failed gate: exit 129)
-  --e2e         also run the e2e gates a default run skips
-  --fuzz        also run the fuzz gate a local run skips (GATE_FUZZ=1; a pre-push hook
-                and CI always run it)
-  --force       run even when a fresh result record would skip; each gate
-                gets GATE_FORCE=1 so one with its own skip runs too
-  --list        print the gates that would run, and run nothing
-                (e2e gates are shown, marked skipped unless --e2e; a gate
-                repeating another's work is merged, dropped or split, noted)
-  --json        the same listing as JSON, for a program to read
-                (with doctor, fix, record, or limits, that report as JSON)
-  --ndjson      stream one JSON line per gate as it finishes, and run them
-  --stream      print each gate's output live, prefixed [name] (default in CI:
-                CI set and not false/0, or GITHUB_ACTIONS=true); logs unchanged
-  --no-stream   never stream, even in CI (streaming is off under --json/--ndjson)
-  --profile     after the run, print wall time, summed gate time, and slowest gates
-  --budget D    warn when a passing run takes longer than D (default 30s, 0
-                disables; 2m when e2e gates run; .gate.toml: budget = "15s")
-  --force-cache re-run turbo, go test, and make targets rather than serve them
-                from their own cache (also sets TURBO_FORCE=1, GOFLAGS=-count=1,
-                MAKEFLAGS=-B, including inside a shell-string run gate)
-  --trust       run a bare or role gate in a repo that has no .gate.toml and
-                whose origin is not a trusted org (installs run dependency
-                scripts); orgs: trusted-orgs in ~/.config/gate/config.toml
-  --no-load-wait  run gates without first waiting (up to 2m, then running
-                anyway) while the 1-minute loadavg exceeds 3x the CPU count,
-                then one "waited for load" line (also GATE_NO_LOAD_WAIT=1;
-                max-load / max-load-wait in ~/.config/gate/config.toml, or
-                GATE_MAX_LOAD / GATE_MAX_LOAD_WAIT, change the two)
-  --no-lock     do not wait for another bare or role gate in this repository
-                (any worktree) to finish first (also GATE_NO_LOCK=1)
-  --isolate     give every gate a throwaway HOME, no global git config, and no
-                XDG directories, as CI has; on by itself inside a pre-push hook
-                (also .gate.toml: isolate = false for one gate)
-  --no-isolate  never isolate, even inside a pre-push hook
-  --timeout D   kill a gate that runs longer than D (default 1m, 0 disables;
-                .gate.toml can set it per gate, and this beats that)
-  --mem SIZE    cap the whole run at SIZE (default 24G, swap 0, 0 disables;
-                .gate.toml: [limits] memory = "16G"; unused where
-                systemd-run --user is not available)
-  --tail N      trailing lines to quote on failure (default 40)
-  --log PATH    write this one file instead of the default location
-                (refused when several gates run; set TMPDIR for those)
-  --result FILE write one JSON object about this invocation to FILE, on every
-                exit path: code, root, head, tree, error, each gate's status
-                (docs/USAGE.md)
-  -q, --quiet   print nothing when the gates pass
-  --version     print the version, the built-in defaults and any flags given, then exit
-  -h, --help    show this help and exit
+How they run:
+  --serial      one at a time, stopping at the first failure
+  --fail-fast   stop the rest when one fails
+  -j, --jobs N  at most N at once
+  --timeout D   per gate (default 1m, 0 disables)
+  --mem SIZE    for the whole run (default 24G, 0 disables)
+  --isolate     throwaway HOME and no global git config, as in CI (default in pre-push)
+  --no-isolate
+  --trust       allow a repo with no .gate.toml from an untrusted org
+  --no-load-wait  do not wait for a busy machine
+  --no-lock     do not wait for another gate in this repository
 
-On GitHub Actions (GITHUB_ACTIONS=true), a gate that does not pass also
-prints one ::error workflow command from its name, status, code and log
-path. Off under --json and --ndjson.
+Output:
+  --tail N      lines quoted on failure (default 40)
+  -q, --quiet   nothing on a pass
+  --stream      live output (default in CI)
+  --no-stream
+  --ndjson      one JSON line per gate as it finishes
+  --profile     time per gate
+  --budget D    warn when a pass takes longer (default 30s, 0 disables)
+  --log PATH    log file, for a single gate
+  --result FILE write a JSON summary to FILE
+  --version
+  -h, --help
 
-The first non-flag argument begins the command, and everything after it --
-including its own flags -- belongs to the command. 'gate test' runs the
-program, not the gate; 'gate run test' runs the gate. Use -- when the
-command's first token would otherwise look like a flag to gate, or when you
-mean a program named {reserved}: 'gate -- run x' runs a program called run.
-
-Run 'gate doctor --help' for what doctor checks, 'gate fix --help' for apply,
-'gate quick --help' for the fast post-edit run.
 Full reference: docs/USAGE.md
 `
 

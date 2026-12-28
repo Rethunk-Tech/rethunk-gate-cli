@@ -6,6 +6,9 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+### Changed
+- `gate --help` is shorter and groups its flags. `docs/USAGE.md` keeps the detail.
+
 ## [0.14.0] - 2026-12-28
 
 ### Changed
