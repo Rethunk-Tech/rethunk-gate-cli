@@ -194,19 +194,14 @@ func sweepDeadRuns(ctx context.Context, e env.Env, w io.Writer, quiet bool) {
 	reportSweep(e, w, quiet)
 }
 
-// newRunTemp makes this run's own temp directory and returns its path (empty
-// when there is no base to make one under). It is the other end of the sweep's
-// rule: this run clears the last one's leftovers and leaves none of its own.
-func newRunTemp(e env.Env) string {
-	base := childTempDir(e)
-	if base == "" {
-		return ""
-	}
+// randomRunTemp is a temp directory of this run's own under base, with its
+// removal; both are empty when none can be made.
+func randomRunTemp(base string) (string, func()) {
 	dir, err := newRunTempDir(base)
 	if err != nil {
-		return ""
+		return "", func() {}
 	}
-	return dir
+	return dir, func() { _ = removeAllWritable(dir) }
 }
 
 // sweepTemp removes dead runs' temp directories and stale go-build ones under
@@ -233,6 +228,12 @@ func sweepTemp(base string) (runs, builds int) {
 			if pid, ok := pidFromName(name, runTempPrefix); !ok || pidAlive(pid) {
 				continue
 			}
+		case strings.HasPrefix(name, tempSlotPrefix):
+			// A killed run's slot whose project never ran again.
+			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) >= orphanRunAge && sweepSlot(filepath.Join(base, name)) {
+				runs++
+			}
+			continue
 		case !isGoWorkDir(name):
 			continue
 		}

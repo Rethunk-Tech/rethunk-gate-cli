@@ -143,7 +143,7 @@ Logs: `$TMPDIR` or `/var/tmp` — never `/tmp` on unix (`logDir` is
 build-tagged). `run` strings: `sh -c` vs `cmd /c`. 0600 in 0700. Sweep own
 directory >1 day, and beyond 20000 logs (never one written within the hour). `--log` paths are never swept.
 
-Temp: one `/var/tmp/gr-<pid>-<random>` per run (parent: `GATE_TMPDIR`),
+Temp: one `/var/tmp/gs-<project>-<slot>` per run (parent: `GATE_TMPDIR`),
 named `TMPDIR`/`GOTMPDIR` for every child and removed when the run ends.
 `GOCACHE` stays shared. A run sweeps first: `gr-*` with a dead pid past
 an hour, loose `go-build*` past a day, its own logs past a day — one stderr

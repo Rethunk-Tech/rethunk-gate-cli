@@ -86,7 +86,7 @@ func TestInstallTempDirRemovedOnFailure(t *testing.T) {
 	qt.Assert(t, qt.HasLen(dirs, 2))
 	qt.Check(t, qt.Equals(dirs[0], dirs[1]))
 	qt.Check(t, qt.Equals(filepath.Dir(dirs[0]), base))
-	qt.Check(t, qt.IsTrue(strings.HasPrefix(filepath.Base(dirs[0]), runTempPrefix)))
+	qt.Check(t, qt.IsTrue(strings.HasPrefix(filepath.Base(dirs[0]), tempSlotPrefix)))
 	qt.Check(t, qt.IsFalse(exists(dirs[0])))
 }
 

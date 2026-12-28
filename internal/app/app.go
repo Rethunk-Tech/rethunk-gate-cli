@@ -947,8 +947,9 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	// ends: a killed step cannot clean up, so where its children were pointed
 	// is the only place their leftovers land.
 	*opts = opts.withEnv(ctx)
-	opts.tempDir = newRunTemp(opts.environ())
-	defer func() { _ = removeAllWritable(opts.tempDir) }() // "" removes nothing
+	tempDir, removeTemp := newRunTemp(opts.environ(), project.Root)
+	opts.tempDir = tempDir
+	defer removeTemp()
 	if code := st.install(ctx, project, configured.InstallPre, stderr); code != Success {
 		return code
 	}

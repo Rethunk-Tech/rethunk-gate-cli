@@ -57,9 +57,8 @@ func activeRoots(e env.Env) []string {
 // later still, and activeRootsVar is appended last so neither config nor CI
 // can displace it.
 //
-// It is per run rather than a fixed path: whatever a killed or timed-out step
-// leaves in it -- go-build trees, fixture directories -- is then this run's to
-// delete in one go. GOCACHE is untouched, so a warm build stays warm.
+// A run holds it alone, so whatever a killed or timed-out step leaves in it --
+// go-build trees, fixture directories -- is this run's to delete in one go. GOCACHE is untouched, so a warm build stays warm.
 func pinTempDir(e env.Env, dir string, childEnv []string) []string {
 	if dir == "" {
 		return childEnv

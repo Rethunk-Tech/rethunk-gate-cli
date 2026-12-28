@@ -12,6 +12,7 @@ Notable changes to `gate`. The format follows
 
 ### Fixed
 
+- A run's `TMPDIR`/`GOTMPDIR` path is now the same from one run of a project to the next, so `go test` reuses cached results.
 - A `gitleaks` gate whose last-pass record is missing or unreadable, as in a new worktree, takes the same unpushed-commits scan as a stale record instead of the whole history.
 
 ## [0.13.0] - 2026-12-27

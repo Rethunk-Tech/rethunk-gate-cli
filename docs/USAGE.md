@@ -981,8 +981,9 @@ When any step failed, the report ends with one line per failure,
 
 ## Temporary files
 
-One directory per run, `/var/tmp/gr-<pid>-<random>` (`GATE_TMPDIR`
-moves the parent), and every gate runs with `TMPDIR` and `GOTMPDIR` pointing
+One directory per run, `/var/tmp/gs-<project>-<slot>` (`GATE_TMPDIR`
+moves the parent; the path repeats from run to run so the Go test cache holds,
+and a concurrent run takes the next slot; `gr-<pid>-<random>` on Windows), and every gate runs with `TMPDIR` and `GOTMPDIR` pointing
 at it. Whatever a step leaves there — a `go-build` work tree, a test's fixture
 directory — goes with it when the run ends, however it ends: pass, fail,
 Ctrl-C, or a step's own timeout. `GOCACHE` is untouched, so the Go build cache
@@ -995,7 +996,7 @@ sweeps first, and prints one line:
 gate: removed 2 dead run dir(s), 1 go-build dir(s), 0 isolated home(s), 3 log(s) older than 1 days or beyond the newest 20000, 0 idle lock(s)
 ```
 
-`gr-*` goes once its pid is gone and it is over an hour old; a
+A `gs-*` slot no run holds, or a `gr-*` whose pid is gone, goes once over an hour old; a
 `go-build<digits>` left loose in that parent goes after a day; logs in gate's own
 directory go after **1 day**, and the oldest beyond 20000 (never one written within the hour). `--quiet` silences the line, not the sweep. The pass that kills a dead run's leftover processes reads every process's environment, so it runs at most once a minute (a stamp beside the log directory's `.pruned`); each gate still kills its own leftovers when its command ends.
 `--log` paths are never swept.
