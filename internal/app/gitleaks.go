@@ -63,8 +63,21 @@ func gitleaksVersion(ctx context.Context, e env.Env) string {
 	return strings.TrimSpace(string(out))
 }
 
+// unpushedRange is the commits HEAD has beyond its upstream, else beyond the
+// origin default branch. ok is false when there is neither.
+func unpushedRange(ctx context.Context, e env.Env, root string) (rng string, ok bool) {
+	for _, ref := range []string{"@{upstream}", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"} {
+		cmd := e.Command(ctx, "git", "-C", root, "merge-base", ref, "HEAD")
+		cmd.Env = e.Git(root, "")
+		if out, err := cmd.Output(); err == nil {
+			return strings.TrimSpace(string(out)) + "..HEAD", true
+		}
+	}
+	return "", false
+}
+
 // scanSinceLastPass narrows the convention gitleaks gate to the commits since
-// the last pass, --force included: force re-runs the gate, it does not widen it. Applied at exec, not to the spec, so the record fingerprint
+// the last pass, else to the unpushed ones, --force included: force re-runs the gate, it does not widen it. Applied at exec, not to the spec, so the record fingerprint
 // stays the same from run to run.
 func scanSinceLastPass(ctx context.Context, spec gateSpec, opts options) gateSpec {
 	if spec.role != gitleaksRole || spec.source != gitleaksSource || opts.root == "" {
@@ -75,6 +88,11 @@ func scanSinceLastPass(ctx context.Context, spec gateSpec, opts options) gateSpe
 		return spec
 	}
 	rng, ok := gitleaksSince(ctx, opts.environ(), opts.root, gitleaksVersion(ctx, opts.environ()), rec)
+	// CI keeps the whole history: a push build's HEAD is its own remote branch,
+	// so a base there would scan nothing.
+	if !ok && !envOn(opts.environ().Getenv, "CI") {
+		rng, ok = unpushedRange(ctx, opts.environ(), opts.root)
+	}
 	if !ok {
 		return spec
 	}

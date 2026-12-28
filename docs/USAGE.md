@@ -360,8 +360,10 @@ file a test opened) than it saves. Top-level `go-test-cache = true` in
    when `canon` is on PATH (absent: see [The canon gate](#the-canon-gate)); `gitleaks git --redact --no-banner
    --log-level warn` where `.gitleaks.toml` exists and `gitleaks` is on PATH
    (absent: silent; scans only the commits since the head of the last record
-   that passed it, the whole history when there is none, that head is no
-   longer an ancestor of HEAD, or `.gitleaks.toml` or the gitleaks version changed (a new gate build or `--force` keeps the range)). Absent actionlint / shellcheck
+   that passed it; when there is none, that head is no longer an ancestor of
+   HEAD, or `.gitleaks.toml` or the gitleaks version changed, only the commits
+   beyond the upstream (else the origin default branch), and the whole history
+   when there is no such base or `CI` is set (a new gate build or `--force` keeps the range)). Absent actionlint / shellcheck
    / clippy / cargo-audit is a note naming the install, never a lesser gate.
 
 No Rust typecheck gate: `cargo build` already type-checks.

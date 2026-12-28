@@ -74,4 +74,14 @@ func TestScanSinceLastPassKeysOnTheGitleaksVersionAndSurvivesForce(t *testing.T)
 	rec.Version = "8.29.0"
 	qt.Assert(t, qt.IsNil(writeRecord(opts.env, rec)))
 	qt.Check(t, qt.DeepEquals(scanSinceLastPass(ctx, spec, opts).argv, spec.argv))
+
+	// An origin default branch bounds the scan when the record cannot, except in CI.
+	testutil.Git(t, root, "update-ref", "refs/remotes/origin/main", first)
+	setenv(t, "CI", "")
+	opts.env = testEnv(t)
+	got = scanSinceLastPass(ctx, spec, opts)
+	qt.Check(t, qt.DeepEquals(got.argv, []string{"gitleaks", "detect", "--log-opts=" + first + "..HEAD"}))
+	setenv(t, "CI", "true")
+	opts.env = testEnv(t)
+	qt.Check(t, qt.DeepEquals(scanSinceLastPass(ctx, spec, opts).argv, spec.argv))
 }
