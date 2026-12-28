@@ -10,6 +10,10 @@ Notable changes to `gate`. The format follows
 
 - With no usable last pass, the convention `gitleaks` gate scans only the commits beyond the upstream or origin default branch instead of the whole history; CI, and a repo with no such base, still scan everything.
 
+### Fixed
+
+- A `gitleaks` gate whose last-pass record is missing or unreadable, as in a new worktree, takes the same unpushed-commits scan as a stale record instead of the whole history.
+
 ## [0.13.0] - 2026-12-27
 
 ### Changed

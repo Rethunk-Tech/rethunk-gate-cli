@@ -83,10 +83,8 @@ func scanSinceLastPass(ctx context.Context, spec gateSpec, opts options) gateSpe
 	if spec.role != gitleaksRole || spec.source != gitleaksSource || opts.root == "" {
 		return spec
 	}
-	rec, err := loadRecord(opts.environ(), opts.root)
-	if err != nil {
-		return spec
-	}
+	// No record, or one that does not read, is a zero record: it bounds nothing.
+	rec, _ := loadRecord(opts.environ(), opts.root)
 	rng, ok := gitleaksSince(ctx, opts.environ(), opts.root, gitleaksVersion(ctx, opts.environ()), rec)
 	// CI keeps the whole history: a push build's HEAD is its own remote branch,
 	// so a base there would scan nothing.

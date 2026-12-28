@@ -129,7 +129,8 @@ func TestAnInterruptedRunsTempDirIsRemoved(t *testing.T) {
 		var out, errBuf bytes.Buffer
 		done <- Run(ctx, "v0.0.0-test", []string{
 			"--timeout", "0", "--log", log,
-			"sh", "-c", "echo \"$TMPDIR\" > " + started + "; sleep 10",
+			// Renamed into place, so the file never exists still empty.
+			"sh", "-c", "echo \"$TMPDIR\" > " + started + ".new && mv " + started + ".new " + started + "; sleep 10",
 		}, &out, &errBuf)
 	}()
 

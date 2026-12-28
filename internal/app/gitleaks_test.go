@@ -81,6 +81,11 @@ func TestScanSinceLastPassKeysOnTheGitleaksVersionAndSurvivesForce(t *testing.T)
 	opts.env = testEnv(t)
 	got = scanSinceLastPass(ctx, spec, opts)
 	qt.Check(t, qt.DeepEquals(got.argv, []string{"gitleaks", "detect", "--log-opts=" + first + "..HEAD"}))
+	// A checkout with no record at all, as every new worktree is.
+	fresh := opts
+	setenv(t, "XDG_STATE_HOME", t.TempDir())
+	fresh.env = testEnv(t)
+	qt.Check(t, qt.DeepEquals(scanSinceLastPass(ctx, spec, fresh).argv, got.argv))
 	setenv(t, "CI", "true")
 	opts.env = testEnv(t)
 	qt.Check(t, qt.DeepEquals(scanSinceLastPass(ctx, spec, opts).argv, spec.argv))
