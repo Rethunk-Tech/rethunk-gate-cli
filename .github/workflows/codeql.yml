@@ -4,6 +4,7 @@ name: CodeQL
 
 on:
   pull_request:
+    paths-ignore: ["**.md"]
     branches: [main]
   schedule:
     - cron: "42 20 * * 0"
