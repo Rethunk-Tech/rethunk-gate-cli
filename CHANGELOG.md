@@ -6,6 +6,8 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-28
+
 ### Changed
 
 - With no usable last pass, the convention `gitleaks` gate scans only the commits beyond the upstream or origin default branch instead of the whole history; CI, and a repo with no such base, still scan everything.
