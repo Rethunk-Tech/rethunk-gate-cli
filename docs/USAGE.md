@@ -693,17 +693,24 @@ has the same in `reuse.gates`. Reasons: `no-base`, `expired`,
 ### `inputs`
 
 ```toml
-inputs = ["../nomad-hud", "../shell-parse"]
+inputs = ["../nomad-hud/packages", "../shell-parse/src"]
 ```
 
-Folders a pass also depends on, each relative to the project root; a top-level
-key, so it goes above the first table. A folder that is a git checkout counts by
-its `HEAD`, its tracked changes and its untracked, not ignored files. Any other
-folder counts by its files, without `.git` and `node_modules`. When one changes,
-no stored pass answers: not a bare or named run's skip, a pass from another
-worktree, an inert reuse or `gate record`. Changing the content back counts as
-unchanged again (in a checkout, a new commit does not). A folder that is missing,
-an empty entry or an absolute one is an error. Without the key, nothing changes.
+Folders or files a pass also depends on, relative to the project root; a
+top-level key, so it goes above the first table. An entry counts by the path,
+mode (file, executable, symlink) and content of its files, never by commit
+history, so a checkout and a plain copy of it count the same. In a checkout
+those are the tracked and untracked, not ignored files; in a plain folder, the
+files its `.gitignore` files do not ignore. `node_modules` and `.git` never
+count. A file named directly always counts. Name subfolders where copies and
+checkouts differ at the top (a marker file, say).
+
+When an entry changes, no stored pass answers: not a bare or named run's skip,
+a pass from another worktree, an inert reuse, `gate record` or `gate doctor`.
+Changing the content back counts as unchanged. A missing entry counts as
+absent, equal only to absent, so `[install] pre` may create it: a run reads the
+entries after its installs and before its first gate. An empty or absolute
+entry is an error. Without the key, nothing changes.
 
 ### Which file wins
 

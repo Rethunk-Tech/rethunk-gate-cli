@@ -736,6 +736,16 @@ func TestStaleResultIsAFindingAndAFreshOneIsNot(t *testing.T) {
 	findings = runDoctor(t, dir)
 	qt.Check(t, qt.IsTrue(reported(findings, "result-not-fresh")),
 		qt.Commentf("a leftover schema-2 record was quiet: %v", checkNames(findings)))
+
+	// A record taken without the linked folders the config now names.
+	testutil.Write(t, dir, ".gate.toml", "inputs = [\"../absent\"]\n")
+	testutil.CommitAll(t, dir)
+	linked := resultRecord(result.ReadTree(t.Context(), dir))
+	writeFixtureRecord(t, dir, linked)
+	qt.Check(t, qt.IsTrue(reported(runDoctor(t, dir), "result-not-fresh")))
+	linked["inputs"] = result.LinkedInputs(t.Context(), dir)
+	writeFixtureRecord(t, dir, linked)
+	qt.Check(t, qt.IsFalse(reported(runDoctor(t, dir), "result-not-fresh")))
 }
 
 func resultRecord(state result.State) map[string]any {

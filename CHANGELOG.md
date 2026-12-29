@@ -7,7 +7,7 @@ Notable changes to `gate`. The format follows
 ## [Unreleased]
 
 ### Added
-- `.gate.toml` `inputs = ["../sibling"]`: a stored pass also depends on those folders' content, so a change in a linked repo runs the gates again.
+- `.gate.toml` `inputs = ["../sibling/src"]`: a stored pass also depends on the content of those folders or files, so a change in a linked repo runs the gates again. A checkout and a plain copy of the same files count the same.
 
 ### Changed
 - `gate --help` is shorter and groups its flags. `docs/USAGE.md` keeps the detail.

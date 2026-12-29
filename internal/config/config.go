@@ -160,7 +160,7 @@ type Config struct {
 	// replaces it; convention gates ignore it.
 	Inert []string
 
-	// Inputs are folders, relative to the project root, whose content a pass
+	// Inputs are folders or files, relative to the project root, whose content a pass
 	// also depends on.
 	Inputs []string
 
@@ -335,16 +335,7 @@ func ParseSizeBytes(value string) (uint64, error) {
 // back to defaults after failing to understand a file the caller wrote is the
 // classic configuration failure, and it is silent.
 func Load(e env.Env, projectRoot string) (Config, error) {
-	cfg, err := loadFiles(userPath(e), filepath.Join(projectRoot, ProjectFile))
-	if err != nil {
-		return cfg, err
-	}
-	for _, in := range cfg.Inputs {
-		if info, err := os.Stat(filepath.Join(projectRoot, in)); err != nil || !info.IsDir() {
-			return Config{}, fmt.Errorf("%s: unusable setting(s):\ninputs: %q is not a folder beside %s", ProjectFile, in, projectRoot)
-		}
-	}
-	return cfg, nil
+	return loadFiles(userPath(e), filepath.Join(projectRoot, ProjectFile))
 }
 
 // LoadUser reads the user-level config alone, for what holds outside any
@@ -526,7 +517,7 @@ func (c *Config) mergeInstall(f File) {
 	}
 }
 
-// mergeInputs takes the linked folders; the nearer file's list replaces.
+// mergeInputs takes the linked entries; the nearer file's list replaces.
 func (c *Config) mergeInputs(f File) (unusable []string) {
 	if f.Inputs == nil {
 		return nil
@@ -534,7 +525,7 @@ func (c *Config) mergeInputs(f File) (unusable []string) {
 	c.Inputs = nil
 	for _, in := range *f.Inputs {
 		if in == "" || filepath.IsAbs(in) {
-			unusable = append(unusable, fmt.Sprintf("inputs wants folders relative to the project root, got %q", in))
+			unusable = append(unusable, fmt.Sprintf("inputs wants paths relative to the project root, got %q", in))
 			continue
 		}
 		c.Inputs = append(c.Inputs, in)

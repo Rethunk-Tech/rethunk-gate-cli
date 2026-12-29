@@ -647,3 +647,13 @@ func TestParseMemoryTakesOnlyWhatSystemdTakes(t *testing.T) {
 		qt.Check(t, qt.IsNotNil(err), qt.Commentf("%q", bad))
 	}
 }
+
+func TestInputsRefuseEmptyAndAbsoluteEntries(t *testing.T) {
+	t.Parallel()
+	for _, entry := range []string{"", "/abs"} {
+		dir := t.TempDir()
+		qt.Assert(t, qt.IsNil(os.WriteFile(filepath.Join(dir, ProjectFile), []byte("inputs = [\""+entry+"\"]\n"), 0o600)))
+		_, err := Load(env.Env{}, dir)
+		qt.Check(t, qt.ErrorMatches(err, "(?s).*inputs wants paths relative.*"))
+	}
+}
