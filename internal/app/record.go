@@ -79,7 +79,9 @@ type record struct {
 	Holes bool `json:"holes,omitempty"`
 	// Tree is the work tree's git tree id at the start of the run, so a commit
 	// of exactly that tree can carry the record to its own head.
-	Tree     string    `json:"tree,omitempty"`
+	Tree string `json:"tree,omitempty"`
+	// Inputs is the hash of the linked folders .gate.toml names, at the start.
+	Inputs   string    `json:"inputs,omitempty"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"`
 	Exit     int       `json:"exit"`
@@ -465,6 +467,14 @@ func requestedPass(ctx context.Context, root string, opts options, roles []strin
 	return rec, ""
 }
 
+// inputsVerdict is Verdict, stale when a linked folder changed since the run.
+func inputsVerdict(ctx context.Context, root string, rec record, state stored.State) (bool, string) {
+	if rec.Inputs != stored.LinkedInputs(ctx, root) {
+		return false, "stale"
+	}
+	return stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
+}
+
 // runRecord prints the last result for the project at dir. The exit is 0 only
 // when that record is fresh for the current tree and the run itself exited 0.
 // A partial run is printed, then refused: head and status can match a subset.
@@ -504,7 +514,7 @@ func runRecord(ctx context.Context, run *runState, dir string, roles []string, a
 		}
 	}
 	carryRecord(ctx, env.From(ctx), &rec, state, false, io.Discard)
-	fresh, reason := stored.Verdict(rec.Schema, rec.Head, rec.Status, rec.Partial, rec.Exit, state)
+	fresh, reason := inputsVerdict(ctx, root, rec, state)
 	if asJSON {
 		reusable, why, gates := recordReuseFor(ctx, run, dir, roles, &state, stderr)
 		if err := writeRecordView(stdout, &rec, state, fresh, reason, reuseVerdict(reusable, why, gates)); err != nil {
@@ -592,8 +602,10 @@ func findReuse(ctx context.Context, root string, opts options, persist bool, std
 	read := sync.OnceFunc(func() {
 		var tw sync.WaitGroup
 		tw.Go(func() { state = opts.readTree(ctx, root) })
+		opts.inputsHash = stored.LinkedInputs(ctx, root)
 		exact, portable = gateFingerprints(ctx, opts)
 		tw.Wait()
+		state.Inputs = opts.inputsHash
 		settleInertState(ctx, opts, &state)
 		if opts.seen != nil {
 			*opts.seen = treeRead{state: state, exact: exact, portable: portable, read: true}
@@ -1037,6 +1049,13 @@ func gateFingerprints(ctx context.Context, opts options) (exact, portable string
 	_ = enc.Encode(dotenvs)
 	_ = enc.Encode(buildEnv(opts.environ()))
 	_ = enc.Encode(opts.memory)
+	// Without the key nothing is encoded, so earlier records stay valid.
+	if opts.inputsHash == "" && opts.root != "" {
+		opts.inputsHash = stored.LinkedInputs(ctx, opts.root)
+	}
+	if opts.inputsHash != "" {
+		_ = enc.Encode(opts.inputsHash)
+	}
 	sum := sha256.Sum256(buf.Bytes())
 	exact = hex.EncodeToString(sum[:])
 	if opts.root == "" {
@@ -1138,7 +1157,7 @@ func selectFailed(ctx context.Context, root string, opts *options, stderr io.Wri
 // until the union covers every role a bare run would run. ok is false for a
 // different tree or schema, which keeps the new record alone.
 func mergeRecord(old, rec record, roles []string, holes bool) (record, bool) {
-	if len(roles) == 0 || old.Schema != recordSchema || old.Root != rec.Root || old.Head != rec.Head || old.Status != rec.Status {
+	if len(roles) == 0 || old.Schema != recordSchema || old.Root != rec.Root || old.Head != rec.Head || old.Status != rec.Status || old.Inputs != rec.Inputs {
 		return rec, false
 	}
 	replaced := map[string]bool{}

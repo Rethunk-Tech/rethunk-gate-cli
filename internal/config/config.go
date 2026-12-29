@@ -160,6 +160,10 @@ type Config struct {
 	// replaces it; convention gates ignore it.
 	Inert []string
 
+	// Inputs are folders, relative to the project root, whose content a pass
+	// also depends on.
+	Inputs []string
+
 	// GoTestCache leaves Go's test-result cache on for every gate instead of
 	// appending -count=1 to GOFLAGS. Default off.
 	GoTestCache bool
@@ -228,6 +232,7 @@ type File struct {
 	GoTestCache *bool     `toml:"go-test-cache"`
 	Trusted     *[]string `toml:"trusted-orgs"`
 	Inert       *[]string `toml:"inert"`
+	Inputs      *[]string `toml:"inputs"`
 	MaxLoad     *float64  `toml:"max-load"`
 	MaxLoadWait *string   `toml:"max-load-wait"`
 	Detect      struct {
@@ -330,7 +335,16 @@ func ParseSizeBytes(value string) (uint64, error) {
 // back to defaults after failing to understand a file the caller wrote is the
 // classic configuration failure, and it is silent.
 func Load(e env.Env, projectRoot string) (Config, error) {
-	return loadFiles(userPath(e), filepath.Join(projectRoot, ProjectFile))
+	cfg, err := loadFiles(userPath(e), filepath.Join(projectRoot, ProjectFile))
+	if err != nil {
+		return cfg, err
+	}
+	for _, in := range cfg.Inputs {
+		if info, err := os.Stat(filepath.Join(projectRoot, in)); err != nil || !info.IsDir() {
+			return Config{}, fmt.Errorf("%s: unusable setting(s):\ninputs: %q is not a folder beside %s", ProjectFile, in, projectRoot)
+		}
+	}
+	return cfg, nil
 }
 
 // LoadUser reads the user-level config alone, for what holds outside any
@@ -512,6 +526,22 @@ func (c *Config) mergeInstall(f File) {
 	}
 }
 
+// mergeInputs takes the linked folders; the nearer file's list replaces.
+func (c *Config) mergeInputs(f File) (unusable []string) {
+	if f.Inputs == nil {
+		return nil
+	}
+	c.Inputs = nil
+	for _, in := range *f.Inputs {
+		if in == "" || filepath.IsAbs(in) {
+			unusable = append(unusable, fmt.Sprintf("inputs wants folders relative to the project root, got %q", in))
+			continue
+		}
+		c.Inputs = append(c.Inputs, in)
+	}
+	return unusable
+}
+
 func (c *Config) mergeSettings(f File) (unusable []string) {
 	// Same parse as a gate's timeout, and the same refusal for a value that
 	// is not a duration.
@@ -580,6 +610,7 @@ func (c *Config) mergeSettings(f File) (unusable []string) {
 		}
 	}
 
+	unusable = append(unusable, c.mergeInputs(f)...)
 	for _, pattern := range f.Detect.Exclude {
 		if _, err := pathpkg.Match(pattern, ""); err != nil || pattern == "" {
 			unusable = append(unusable, fmt.Sprintf("detect.exclude has an unusable pattern %q", pattern))

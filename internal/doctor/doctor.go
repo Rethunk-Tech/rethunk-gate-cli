@@ -172,6 +172,9 @@ func checkResultRecord(ctx context.Context, root string, add func(Finding)) {
 		loaded.Head, loaded.Status = state.Head, state.Status
 	}
 	fresh, reason := result.Verdict(loaded.Schema, loaded.Head, loaded.Status, loaded.Partial, loaded.Exit, state)
+	if loaded.Inputs != result.LinkedInputs(ctx, root) {
+		fresh, reason = false, "stale"
+	}
 	if fresh {
 		return
 	}

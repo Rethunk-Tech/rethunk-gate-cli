@@ -6,6 +6,9 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+### Added
+- `.gate.toml` `inputs = ["../sibling"]`: a stored pass also depends on those folders' content, so a change in a linked repo runs the gates again.
+
 ### Changed
 - `gate --help` is shorter and groups its flags. `docs/USAGE.md` keeps the detail.
 

@@ -42,6 +42,8 @@ type State struct {
 	// Unreadable is a repository with a HEAD whose worktree could not be
 	// read, as opposed to a directory that is not a repository.
 	Unreadable bool
+	// Inputs is LinkedInputs as read with this.
+	Inputs string
 }
 
 // Loaded is the part of a stored record a freshness check reads.
@@ -54,6 +56,8 @@ type Loaded struct {
 	Path    string
 	// Tree is the work tree's id when the run started; empty in a record from before it was kept.
 	Tree string
+	// Inputs is LinkedInputs as read with this.
+	Inputs string
 }
 
 // TreeID is the git tree id of root's whole work tree: HEAD's tree when it
@@ -833,13 +837,14 @@ func Load(e env.Env, root string) (Loaded, error) {
 		Partial bool   `json:"partial"`
 		Exit    int    `json:"exit"`
 		Tree    string `json:"tree"`
+		Inputs  string `json:"inputs"`
 	}
 	if err := json.Unmarshal(data, &rec); err != nil {
 		return Loaded{}, err
 	}
 	return Loaded{
 		Schema: rec.Schema, Head: rec.Head, Status: rec.Status,
-		Partial: rec.Partial, Exit: rec.Exit, Path: path, Tree: rec.Tree,
+		Partial: rec.Partial, Exit: rec.Exit, Path: path, Tree: rec.Tree, Inputs: rec.Inputs,
 	}, nil
 }
 

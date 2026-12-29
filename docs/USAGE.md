@@ -690,6 +690,21 @@ is the tree it was reused from. `gate --list` shows `inert reuse since SHA` or
 has the same in `reuse.gates`. Reasons: `no-base`, `expired`,
 `not-inert:PATH`, `config-changed`, `fingerprint`, `failed-at-base`, `no-inert` (the gate has no list).
 
+### `inputs`
+
+```toml
+inputs = ["../nomad-hud", "../shell-parse"]
+```
+
+Folders a pass also depends on, each relative to the project root; a top-level
+key, so it goes above the first table. A folder that is a git checkout counts by
+its `HEAD`, its tracked changes and its untracked, not ignored files. Any other
+folder counts by its files, without `.git` and `node_modules`. When one changes,
+no stored pass answers: not a bare or named run's skip, a pass from another
+worktree, an inert reuse or `gate record`. Changing the content back counts as
+unchanged again (in a checkout, a new commit does not). A folder that is missing,
+an empty entry or an absolute one is an error. Without the key, nothing changes.
+
 ### Which file wins
 
 1. Flags

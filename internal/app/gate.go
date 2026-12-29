@@ -135,6 +135,8 @@ func (o options) withEnv(ctx context.Context) options {
 
 // options is one resolved invocation of gate.
 type options struct {
+	// inputsHash is stored.LinkedInputs when already read; empty reads it.
+	inputsHash string
 	// env is what this run reads and its children inherit.
 	env env.Env
 	// timeoutSet is whether --timeout set the limit, which then beats a gate's own key.
@@ -796,8 +798,10 @@ func readStart(ctx context.Context, opts options, waited bool) (tree stored.Stat
 	}
 	var tw sync.WaitGroup
 	tw.Go(func() { tree = readTreeWithID(ctx, opts.root) })
+	opts.inputsHash = stored.LinkedInputs(ctx, opts.root)
 	exact, portable = gateFingerprints(ctx, opts)
 	tw.Wait()
+	tree.Inputs = opts.inputsHash
 	return tree, exact, portable
 }
 
@@ -826,7 +830,7 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 		Schema: recordSchema, Root: stored.Canonical(opts.root), Head: state.Head, Dirty: state.Dirty, Status: state.Status,
 		Partial: opts.partial || len(opts.partialWhy) > 0, Started: started, Finished: started.Add(wall), Exit: int(code),
 		Fingerprint: fingerprint, PortableFingerprint: portable, LoadWaitMs: waited.Milliseconds(),
-		Gates: make([]result, 0, len(results)), Tree: state.Tree,
+		Gates: make([]result, 0, len(results)), Tree: state.Tree, Inputs: state.Inputs,
 		Holes:   len(opts.partialWhy) > 0 || len(opts.skippedTools) > 0,
 		Version: gitleaksVersion(ctx, opts.environ()), GitleaksCfg: gitleaksFingerprint(opts.root), Base: opts.inertBase,
 	}
@@ -840,12 +844,15 @@ func saveRecord(ctx context.Context, stderr io.Writer, opts options, results []g
 	fullPass := false
 	if err == nil {
 		fullPass, _ = stored.Verdict(old.Schema, old.Head, old.Status, old.Partial, old.Exit, state)
+		fullPass = fullPass && old.Inputs == rec.Inputs
 	}
 	if err == nil && rec.Partial {
 		var merged bool
 		if rec, merged = mergeRecord(old, rec, opts.fullRoles, opts.fullHoles); merged && !rec.Partial && opts.fullGates != nil {
 			full := opts
 			full.gates = opts.fullGates
+			// As the run started, not as the folders read now.
+			full.inputsHash = state.Inputs
 			rec.Fingerprint, rec.PortableFingerprint = gateFingerprints(ctx, full)
 		}
 	}
