@@ -6,6 +6,8 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-29
+
 ### Added
 - `.gate.toml` `inputs = ["../sibling/src"]`: a stored pass also depends on the content of those folders or files, so a change in a linked repo runs the gates again. A checkout and a plain copy of the same files count the same.
 
