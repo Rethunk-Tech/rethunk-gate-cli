@@ -602,11 +602,13 @@ func findReuse(ctx context.Context, root string, opts options, persist bool, std
 	read := sync.OnceFunc(func() {
 		var tw sync.WaitGroup
 		tw.Go(func() { state = opts.readTree(ctx, root) })
-		opts.inputsHash = stored.LinkedInputs(ctx, root)
-		exact, portable = gateFingerprints(ctx, opts)
+		// A copy: the tree read beside it reads opts.
+		linked := opts
+		linked.inputsHash = stored.LinkedInputs(ctx, root)
+		exact, portable = gateFingerprints(ctx, linked)
 		tw.Wait()
-		state.Inputs = opts.inputsHash
-		settleInertState(ctx, opts, &state)
+		state.Inputs = linked.inputsHash
+		settleInertState(ctx, linked, &state)
 		if opts.seen != nil {
 			*opts.seen = treeRead{state: state, exact: exact, portable: portable, read: true}
 		}
