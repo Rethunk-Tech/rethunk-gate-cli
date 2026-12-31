@@ -18,6 +18,13 @@ func TestOverloaded(t *testing.T) {
 	qt.Check(t, qt.IsFalse(overloaded(99, 0)))
 }
 
+func TestRunnableReadsTheTasksRunningNow(t *testing.T) {
+	t.Parallel()
+	qt.Check(t, qt.Equals(runnable("128.50 88.00 70.00 2/10298 704124\n", 128.5), 2.0))
+	qt.Check(t, qt.Equals(runnable("128.50 88.00 70.00\n", 128.5), 128.5))
+	qt.Check(t, qt.Equals(runnable("1 1 1 x/9 7\n", 1), 1.0))
+}
+
 func TestLoadWaiterWaitsOncePerRun(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer

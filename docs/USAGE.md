@@ -239,11 +239,11 @@ that fails is noted on stderr and never changes the exit status.
 
 ### Load wait
 
-Before the first gate, while the 1-minute loadavg exceeds 3 x the CPU count,
-gate waits (polled each second, at most 2m per run). It prints
+Before the first gate, while both the 1-minute loadavg and the tasks runnable
+right now exceed 3 x the CPU count, gate waits (polled each second, at most 2m per run). It prints
 `gate: waiting for load (L > MAX, up to BOUND)` once as the wait starts (not
 under `--quiet`), and afterwards one
-`gate: waited T for load (L > MAX)` line to stderr, `L` the load that held it.
+`gate: waited T for load (L > MAX)` line to stderr, `L` the lower of the two when it began.
 When the bound runs out the run goes ahead and the line ends `, running anyway`.
 Top-level `max-load = 32` and `max-load-wait = "30m"` (in
 `~/.config/gate/config.toml`, or `.gate.toml`) set the ceiling absolutely and

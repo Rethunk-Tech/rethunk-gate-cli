@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -53,6 +55,32 @@ func loadBound(e env.Env, configured time.Duration) time.Duration {
 	return loadWaitBound
 }
 
+// currentLoad is systemLoad, or the tasks runnable right now when they are
+// fewer: the average stays high for a minute after the machine goes idle.
+func currentLoad() (float64, int) {
+	load, cpus := systemLoad()
+	data, err := os.ReadFile("/proc/loadavg")
+	if err != nil {
+		return load, cpus
+	}
+	return min(load, runnable(string(data), load)), cpus
+}
+
+// runnable is the count of runnable tasks in a /proc/loadavg line (the 33 of
+// "33/10298"), or fallback where it has none.
+func runnable(line string, fallback float64) float64 {
+	fields := strings.Fields(line)
+	if len(fields) < 4 {
+		return fallback
+	}
+	now, _, _ := strings.Cut(fields[3], "/")
+	n, err := strconv.ParseFloat(now, 64)
+	if err != nil {
+		return fallback
+	}
+	return n
+}
+
 // overloaded is the decision: the 1-minute load average exceeds the CPU count.
 func overloaded(load float64, cpus int) bool {
 	return cpus > 0 && load > float64(cpus)
@@ -60,10 +88,10 @@ func overloaded(load float64, cpus int) bool {
 
 // loadForJobs is the load reader defaultJobs uses when neither -j nor
 // GATE_JOBS nor a config jobs key set a cap. A test replaces it.
-var loadForJobs = systemLoad
+var loadForJobs = currentLoad
 
 // defaultJobs is the concurrency cap when the caller did not set one: none,
-// unless the 1-minute loadavg exceeds nproc, then nproc/2 (at least 1).
+// unless the load exceeds nproc, then nproc/2 (at least 1).
 func defaultJobs(read func() (float64, int)) int {
 	load, cpus := read()
 	if !overloaded(load, cpus) {
@@ -90,7 +118,7 @@ func newLoadWaiter(opts options, stderr io.Writer) *loadWaiter {
 	if opts.noLoadWait || envOn(opts.environ().Getenv, loadWaitOffEnv) {
 		return nil
 	}
-	return &loadWaiter{env: opts.environ(), stderr: stderr, quiet: opts.quiet, read: systemLoad, poll: loadWaitPoll, bound: loadBound(opts.environ(), opts.maxLoadWait), max: opts.maxLoad}
+	return &loadWaiter{env: opts.environ(), stderr: stderr, quiet: opts.quiet, read: currentLoad, poll: loadWaitPoll, bound: loadBound(opts.environ(), opts.maxLoadWait), max: opts.maxLoad}
 }
 
 // wait holds the whole run back once, before its first gate: the first caller
