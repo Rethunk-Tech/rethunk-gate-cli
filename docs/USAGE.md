@@ -297,7 +297,7 @@ over the run, less the processor time of gate and the children it waited for,
 divided by the wall time after the load wait. An eighth of the CPUs or more, at
 least one core (4 of 32), excuses it: the run warns as usual, says why, and
 exits 0. So does a run where those numbers cannot be read, as off Linux. Work a
-check hands to a daemon or container that outlives it counts as other work.
+check hands to a daemon or container that outlives it counts as other work. A `--force` run is never failed for the budget: it warns as usual, exits 0 and reads no processor time.
 
 ### Cache awareness
 

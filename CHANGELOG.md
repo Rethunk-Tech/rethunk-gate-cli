@@ -7,7 +7,7 @@ Notable changes to `gate`. The format follows
 ## [Unreleased]
 
 ### Added
-- `.gate.toml` `budget-fail = true`: a pass over `budget` fails, unless other work used an eighth of the machine's cores or more during the run.
+- `.gate.toml` `budget-fail = true`: a pass over `budget` fails, unless other work used an eighth of the machine's cores or more during the run. A `--force` run is never failed for the budget.
 
 ### Fixed
 - A headless browser that a check left running, with its profile in the run's temporary directory, is stopped when the run ends.

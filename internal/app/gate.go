@@ -688,7 +688,7 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	loads := newLoadWaiter(opts, stderr)
 	loads.wait(ctx)
 	var atStart cpuSample
-	if opts.budgetFail && opts.budget > 0 {
+	if opts.budgetFail && opts.budget > 0 && !opts.force {
 		atStart = readCPU()
 	}
 	if opts.root != "" {
@@ -796,7 +796,9 @@ func overBudget(stderr io.Writer, opts options, results []gateResult, busy, wait
 	_, _, slowest := profile(results)
 	fmt.Fprintf(stderr, "gate: wall %s is over the %s budget; slowest %s%s\n",
 		busy.Round(time.Millisecond), opts.budget, slowest, waitedNote(waited))
-	if opts.budgetFail {
+	// A forced run does far more than an ordinary one on purpose, so it is
+	// reported over budget but never failed for it.
+	if opts.budgetFail && !opts.force {
 		return judgeBudget(stderr, atStart, readCPU())
 	}
 	return code
