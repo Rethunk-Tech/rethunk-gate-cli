@@ -6,6 +6,8 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-31
+
 ### Added
 - `.gate.toml` `budget-fail = true`: a pass over `budget` fails, unless other work used an eighth of the machine's cores or more during the run. A `--force` run is never failed for the budget.
 
