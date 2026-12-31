@@ -138,6 +138,13 @@ func sweepHomes(base string) (n int) {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), isolatedHomePrefix) {
 			continue
 		}
+		// Its run is over, whatever its pid and age.
+		if strings.Contains(e.Name(), trashMark) {
+			if sweepTrash(filepath.Join(base, e.Name())) {
+				n++
+			}
+			continue
+		}
 		if !sameRunNamespace(e.Name(), isolatedHomePrefix) {
 			continue
 		}
@@ -201,7 +208,7 @@ func randomRunTemp(base string) (string, func()) {
 	if err != nil {
 		return "", func() {}
 	}
-	return dir, func() { _ = removeAllWritable(dir) }
+	return dir, func() { discardDir(dir) }
 }
 
 // sweepTemp removes dead runs' temp directories and stale go-build ones under
@@ -219,6 +226,11 @@ func sweepTemp(base string) (runs, builds int) {
 		name := e.Name()
 		isRun := strings.HasPrefix(name, runTempPrefix)
 		switch {
+		case strings.HasPrefix(name, tempSlotPrefix), isRun && strings.Contains(name, trashMark):
+			if sweepUnheld(base, e) {
+				runs++
+			}
+			continue
 		case isRun:
 			if !sameRunNamespace(name, runTempPrefix) {
 				continue
@@ -228,12 +240,6 @@ func sweepTemp(base string) (runs, builds int) {
 			if pid, ok := pidFromName(name, runTempPrefix); !ok || pidAlive(pid) {
 				continue
 			}
-		case strings.HasPrefix(name, tempSlotPrefix):
-			// A killed run's slot whose project never ran again.
-			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) >= orphanRunAge && sweepSlot(filepath.Join(base, name)) {
-				runs++
-			}
-			continue
 		case !isGoWorkDir(name):
 			continue
 		}
@@ -255,6 +261,17 @@ func sweepTemp(base string) (runs, builds int) {
 		}
 	}
 	return runs, builds
+}
+
+// sweepUnheld removes a discarded directory, or a killed run's slot whose
+// project never ran again, unless something still holds it.
+func sweepUnheld(base string, e os.DirEntry) bool {
+	path := filepath.Join(base, e.Name())
+	if strings.Contains(e.Name(), trashMark) {
+		return sweepTrash(path)
+	}
+	info, err := e.Info()
+	return err == nil && time.Since(info.ModTime()) >= orphanRunAge && sweepSlot(path)
 }
 
 // isGoWorkDir is a name the Go tool makes: go-build and decimal digits. A

@@ -1011,6 +1011,11 @@ directory — goes with it when the run ends, however it ends: pass, fail,
 Ctrl-C, or a step's own timeout. `GOCACHE` is untouched, so the Go build cache
 stays shared and warm.
 
+On Linux and other unix systems the exit does not wait for the deletion: the
+directory, and an isolated gate's throwaway HOME, is renamed to
+`<name>.trash-<id>` beside itself and removed by a detached process. If that
+process dies, the next run's sweep removes what is left, whatever its age.
+
 A run killed outright (`SIGKILL`) cannot remove its own directory, so each run
 sweeps first, and prints one line:
 

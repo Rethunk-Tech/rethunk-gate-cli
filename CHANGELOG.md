@@ -7,6 +7,7 @@ Notable changes to `gate`. The format follows
 ## [Unreleased]
 
 ### Fixed
+- A run no longer keeps its caller waiting while its temporary directory is deleted: it is renamed aside and removed by a detached process.
 - The load wait, and the halved job count on a busy machine, end as soon as the machine does: both went by the 1-minute load average, which stays high for about a minute after the work has stopped.
 
 ## [0.15.0] - 2026-12-29

@@ -16,3 +16,10 @@ func newRunTemp(e env.Env, _ string) (string, func()) {
 }
 
 func sweepSlot(string) bool { return false }
+
+// Only unix renames a directory aside and deletes it from a child.
+const trashMark = ".trash-"
+
+func discardDir(dir string) { _ = removeAllWritable(dir) }
+
+func sweepTrash(dir string) bool { return removeAllWritable(dir) == nil }

@@ -1676,7 +1676,7 @@ func runOne(ctx context.Context, spec gateSpec, opts options) gateResult {
 			return res
 		}
 		home = dir
-		defer func() { _ = removeAllWritable(home) }()
+		defer discardDir(home)
 		linkHomeCaches(opts.environ(), home)
 	}
 

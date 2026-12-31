@@ -366,9 +366,13 @@ func TestSweepKeepsRecentGoBuildAndPidlessRunDirs(t *testing.T) {
 	qt.Check(t, qt.IsTrue(exists(named)))
 }
 
+// A run's temp dir is deleted by a child that outlives it, so this waits.
 func checkEmptyDir(t *testing.T, dir string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
+	for deadline := time.Now().Add(10 * time.Second); err == nil && len(entries) > 0 && time.Now().Before(deadline); entries, err = os.ReadDir(dir) {
+		time.Sleep(10 * time.Millisecond)
+	}
 	qt.Assert(t, qt.IsNil(err))
 	qt.Check(t, qt.HasLen(entries, 0), qt.Commentf("left in %s: %v", dir, entries))
 }

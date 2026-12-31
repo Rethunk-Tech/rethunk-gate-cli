@@ -32,8 +32,12 @@ func newRunTemp(e env.Env, root string) (string, func()) {
 		sum := sha256.Sum256([]byte(strconv.Itoa(os.Getuid()) + "\x00" + root))
 		stem := filepath.Join(base, tempSlotPrefix+hex.EncodeToString(sum[:4])+"-")
 		for slot := range tempSlots {
-			if release, ok := takeSlot(stem + strconv.Itoa(slot)); ok {
-				return stem + strconv.Itoa(slot), release
+			dir := stem + strconv.Itoa(slot)
+			if f, ok := takeSlot(dir); ok {
+				return dir, func() {
+					discardLocked(dir, f)
+					_ = f.Close()
+				}
 			}
 		}
 	}
@@ -41,7 +45,7 @@ func newRunTemp(e env.Env, root string) (string, func()) {
 }
 
 // takeSlot makes dir, locks it and empties it of what a killed run left.
-func takeSlot(dir string) (release func(), ok bool) {
+func takeSlot(dir string) (lock *os.File, ok bool) {
 	if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
 		return nil, false
 	}
@@ -61,10 +65,7 @@ func takeSlot(dir string) (release func(), ok bool) {
 		_ = f.Close()
 		return nil, false
 	}
-	return func() {
-		_ = removeAllWritable(dir)
-		_ = f.Close()
-	}, true
+	return f, true
 }
 
 func emptyDir(dir string) bool {
@@ -82,9 +83,10 @@ func emptyDir(dir string) bool {
 
 // sweepSlot removes a slot no live run holds.
 func sweepSlot(dir string) bool {
-	release, ok := takeSlot(dir)
+	f, ok := takeSlot(dir)
 	if ok {
-		release()
+		_ = removeAllWritable(dir)
+		_ = f.Close()
 	}
 	return ok
 }
