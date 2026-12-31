@@ -6,6 +6,8 @@ package app
 // environment.
 func killOrphans(string, uint64) {}
 
+func killProfileHolders(string) {}
+
 func liveRunLogs() map[string]bool { return nil }
 
 // processStart has no start time to read off Linux.

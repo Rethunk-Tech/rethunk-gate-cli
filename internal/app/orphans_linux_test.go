@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -60,6 +61,47 @@ func TestInstallKillsASetsidChildItLeftBehind(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	qt.Check(t, qt.IsTrue(gone()), qt.Commentf("the install's setsid child is still running after the run"))
+}
+
+// A browser overwrites its environment and leaves the process group, so its
+// profile argument is what ties it to the run, pass or fail. The bare temp
+// path in another process's arguments does not.
+func TestGateKillsABrowserWithItsProfileInTheRunsTempDir(t *testing.T) {
+	setOrphanScan(t)
+	root := t.TempDir()
+	browser, editor := filepath.Join(root, "browser"), filepath.Join(root, "editor")
+	// Chromium's own rewritten form: the whole command line in one string.
+	rewritten, fifo := filepath.Join(root, "rewritten"), filepath.Join(root, "fifo")
+	qt.Assert(t, qt.IsNil(syscall.Mkfifo(fifo, 0o600)))
+	// env -i and setsid, as argv0 the argument under test; the script waits
+	// for the exec so the run cannot end before the argument is there.
+	start := func(arg, pidFile string) string {
+		return `env -i setsid bash -c 'exec -a "$1" sleep 300' _ "` + arg + `" >/dev/null 2>&1 & echo $! > ` + pidFile +
+			`; until [ "$(cat /proc/$!/comm)" = sleep ]; do sleep 0.01; done; `
+	}
+	// cat with no arguments, held open by a fifo, keeps a one-string cmdline.
+	script := start("--user-data-dir=$TMPDIR/profile", browser) +
+		`env -i setsid bash -c 'exec -a "$1" cat' _ "chrome --headless --user-data-dir=$TMPDIR/p2 about:blank" <>"` + fifo +
+		`" >/dev/null 2>&1 & echo $! > ` + rewritten + `; until [ "$(cat /proc/$!/comm)" = cat ]; do sleep 0.01; done; ` +
+		start("$TMPDIR/notes", editor) + "exit 3"
+	t.Cleanup(func() {
+		raw, _ := os.ReadFile(filepath.Clean(editor))
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+
+	_, stderr, code := runGateTest(t, "-C", root, "--", "sh", "-c", script)
+	qt.Assert(t, qt.Equals(code, Code(3)), qt.Commentf("stderr = %q", stderr))
+
+	for _, pidFile := range []string{browser, rewritten} {
+		gone := exited(pidFile)
+		for deadline := time.Now().Add(5 * time.Second); !gone() && time.Now().Before(deadline); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		qt.Check(t, qt.IsTrue(gone()), qt.Commentf("the stand-in browser is still running: %s", pidFile))
+	}
+	qt.Check(t, qt.IsFalse(exited(editor)()), qt.Commentf("a process naming only a temp path was killed"))
 }
 
 // A process that started before the gate's command cannot be its descendant,

@@ -1019,6 +1019,13 @@ directory — goes with it when the run ends, however it ends: pass, fail,
 Ctrl-C, or a step's own timeout. `GOCACHE` is untouched, so the Go build cache
 stays shared and warm.
 
+On Linux, before that deletion, gate kills each of your processes that has a
+`--user-data-dir=` argument inside the directory: a headless browser Playwright
+or Puppeteer started and no check stopped, which may have left gate's process
+group, environment and cgroup. A run that reuses a killed run's directory does
+the same first. It does not put such a browser under the run's memory cap or
+CPU weight while it runs.
+
 On Linux and other unix systems the exit does not wait for the deletion: the
 directory, and an isolated gate's throwaway HOME, is renamed to
 `<name>.trash-<id>` beside itself and removed by a detached process. If that

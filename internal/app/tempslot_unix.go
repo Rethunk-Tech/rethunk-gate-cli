@@ -73,6 +73,10 @@ func emptyDir(dir string) bool {
 	if err != nil {
 		return false
 	}
+	// What a killed run left may still be in use by its browser.
+	if len(entries) > 0 {
+		killProfileHolders(dir)
+	}
 	for _, entry := range entries {
 		if removeAllWritable(filepath.Join(dir, entry.Name())) != nil {
 			return false

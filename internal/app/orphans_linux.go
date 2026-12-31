@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -47,6 +48,50 @@ func killOrphans(entry string, since uint64) {
 		}
 		pending = still
 	}
+}
+
+// killProfileHolders SIGKILLs each of this user's processes whose browser
+// profile is inside dir, a temp directory one run holds alone. A browser that
+// overwrote its environment, or left for a cgroup of its own, still names its
+// profile on its command line. Only that argument matches, so an editor open
+// on a file in dir is left alone. Chromium rewrites its command line into one
+// space-joined string, so in a command line of one string the argument is
+// looked for after a space too. No start-time bound is needed: dir is locked
+// by its holder, or freshly made under a random name, so no other run's
+// browser can name it.
+func killProfileHolders(dir string) {
+	if dir == "" {
+		return
+	}
+	flag := []byte("--user-data-dir=" + dir + "/")
+	uid := uint32(os.Getuid())
+	for _, proc := range procDirs() {
+		pid, err := strconv.Atoi(filepath.Base(proc))
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Clean(filepath.Join(proc, "cmdline")))
+		if err != nil || !namesProfile(data, flag) {
+			continue
+		}
+		info, err := os.Stat(proc)
+		if err != nil {
+			continue
+		}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Uid == uid {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}
+
+// namesProfile reports whether the command line has an argument that starts
+// with flag.
+func namesProfile(cmdline, flag []byte) bool {
+	args := bytes.Split(bytes.TrimRight(cmdline, "\x00"), []byte{0})
+	if len(args) == 1 {
+		args = bytes.Split(args[0], []byte{' '})
+	}
+	return slices.ContainsFunc(args, func(a []byte) bool { return bytes.HasPrefix(a, flag) })
 }
 
 // processStart is the start time, in clock ticks since boot, of pid; 0 when

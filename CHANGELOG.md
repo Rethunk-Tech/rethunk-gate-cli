@@ -10,6 +10,7 @@ Notable changes to `gate`. The format follows
 - `.gate.toml` `budget-fail = true`: a pass over `budget` fails, unless other work used an eighth of the machine's cores or more during the run.
 
 ### Fixed
+- A headless browser that a check left running, with its profile in the run's temporary directory, is stopped when the run ends.
 - A run no longer keeps its caller waiting while its temporary directory is deleted: it is renamed aside and removed by a detached process.
 - The load wait, and the halved job count on a busy machine, end as soon as the machine does: both went by the 1-minute load average, which stays high for about a minute after the work has stopped.
 

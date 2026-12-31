@@ -897,13 +897,23 @@ func (st *runState) run(ctx context.Context, version string, args []string, stdo
 	*opts = opts.withEnv(ctx)
 	tempDir, removeTemp := newRunTemp(opts.environ(), project.Root)
 	opts.tempDir = tempDir
-	defer removeTemp()
+	// Deferred, so every way out of the run reaches it, after its gates.
+	defer endRunTemp(ctx, tempDir, removeTemp)
 	if code := st.install(ctx, project, configured.InstallPre, stderr); code != Success {
 		return code
 	}
 	st.setBudget(project, configured, roles)
 	st.fullSet(ctx, len(roles) > 0)
 	return runGates(ctx, *opts, stdout, stderr)
+}
+
+// endRunTemp stops the browsers still using the run's temp directory, then
+// removes it.
+func endRunTemp(ctx context.Context, dir string, remove func()) {
+	if orphanScanOf(ctx) {
+		killProfileHolders(dir)
+	}
+	remove()
 }
 
 // scopeFirst re-execs a run under its memory scope. The size is final once
