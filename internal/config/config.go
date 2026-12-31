@@ -137,6 +137,9 @@ type Config struct {
 	// "not set", which takes the default, from a deliberate 0.
 	Budget    time.Duration
 	HasBudget bool
+	// BudgetFail makes a pass over budget fail, unless other work kept the
+	// machine busy.
+	BudgetFail bool
 
 	// FuzzBudget is the total wall time a local run gives the fuzz gate's
 	// targets; zero fuzzes every target.
@@ -226,6 +229,7 @@ var DefaultTrustedOrgs = []string{
 // DisallowUnknownFields, the same as any typo, rather than silently accepted.
 type File struct {
 	Budget      *string   `toml:"budget"`
+	BudgetFail  *bool     `toml:"budget-fail"`
 	FuzzBudget  *string   `toml:"fuzz-budget"`
 	Jobs        *int      `toml:"jobs"`
 	FailFast    *bool     `toml:"fail-fast"`
@@ -511,6 +515,12 @@ func (c *Config) mergeGoTestCache(f File) {
 	}
 }
 
+func (c *Config) mergeBudgetFail(f File) {
+	if f.BudgetFail != nil {
+		c.BudgetFail = *f.BudgetFail
+	}
+}
+
 func (c *Config) mergeInstall(f File) {
 	if f.Install.Pre != nil {
 		c.InstallPre = *f.Install.Pre
@@ -544,6 +554,8 @@ func (c *Config) mergeSettings(f File) (unusable []string) {
 			c.Budget, c.HasBudget = d, true
 		}
 	}
+
+	c.mergeBudgetFail(f)
 
 	if f.FuzzBudget != nil {
 		d, err := ParseTimeout(*f.FuzzBudget)

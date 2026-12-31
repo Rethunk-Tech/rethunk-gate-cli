@@ -256,6 +256,8 @@ type options struct {
 	// budget is the wall time a passing run may take before gate warns;
 	// zero means no warning.
 	budget time.Duration
+	// budgetFail makes going over budget fail the run.
+	budgetFail bool
 
 	// jobs caps how many gates run at once. Zero means no cap: every group
 	// that schedule made concurrent still starts together. Serial groups
@@ -685,6 +687,10 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	// part of what the gates run on, so the record must name it.
 	loads := newLoadWaiter(opts, stderr)
 	loads.wait(ctx)
+	var atStart cpuSample
+	if opts.budgetFail && opts.budget > 0 {
+		atStart = readCPU()
+	}
 	if opts.root != "" {
 		at, waited := opts, loads.slept()
 		before.Go(func() { start.tree, start.fingerprint, start.portable = readStart(ctx, at, waited) })
@@ -768,20 +774,30 @@ func runGates(ctx context.Context, opts options, stdout, stderr io.Writer) Code 
 	}
 	writeStepSummary(opts.environ(), results, stderr)
 	writeOOMNote(ctx, stderr, opts)
-	// A warning, never a verdict: the command's status is the verdict, and
-	// a slow pass is still a pass.
 	waited := sc.loads.waitedFor()
-	if busy := wall - waited; code == Success && opts.budget > 0 && busy > opts.budget {
-		_, _, slowest := profile(results)
-		fmt.Fprintf(stderr, "gate: wall %s is over the %s budget; slowest %s%s\n",
-			busy.Round(time.Millisecond), opts.budget, slowest, waitedNote(waited))
-	}
+	code = overBudget(stderr, opts, results, wall-waited, waited, atStart, code)
 	if opts.root != "" {
 		if start.tree.OK {
 			saveRecord(ctx, stderr, opts, results, start.tree, start.fingerprint, start.portable, started, wall, waited, code)
 		} else if start.tree.Unreadable {
 			warnUnreadableTree(stderr, opts)
 		}
+	}
+	return code
+}
+
+// overBudget reports a passing run that took longer than its budget and
+// returns the run's status: a slow pass is still a pass unless the project
+// asked for budget-fail.
+func overBudget(stderr io.Writer, opts options, results []gateResult, busy, waited time.Duration, atStart cpuSample, code Code) Code {
+	if code != Success || opts.budget <= 0 || busy <= opts.budget {
+		return code
+	}
+	_, _, slowest := profile(results)
+	fmt.Fprintf(stderr, "gate: wall %s is over the %s budget; slowest %s%s\n",
+		busy.Round(time.Millisecond), opts.budget, slowest, waitedNote(waited))
+	if opts.budgetFail {
+		return judgeBudget(stderr, atStart, readCPU())
 	}
 	return code
 }

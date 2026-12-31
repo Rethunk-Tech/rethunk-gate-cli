@@ -1474,6 +1474,7 @@ func (st *runState) applyConfig(ctx context.Context, cfg config.Config, roles []
 	if cfg.HasBudget && !st.budgetSet {
 		st.budget = cfg.Budget
 	}
+	opts.budgetFail = cfg.BudgetFail
 	if cfg.HasJobs && !st.jobsSet {
 		opts.jobs = cfg.Jobs
 	} else if !st.jobsSet {

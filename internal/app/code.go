@@ -22,7 +22,8 @@ const (
 	// and the result is partial, so a later bare run does not reuse it.
 	CommandSkip Code = 77
 
-	// Findings is a verb that ran and reported problems (actions-allowed).
+	// Findings is gate itself finding a problem: actions-allowed, or a pass
+	// over a budget-fail budget.
 	Findings Code = 1
 
 	// TimedOut is a gate killed for exceeding its timeout. 124 is timeout(1)'s
