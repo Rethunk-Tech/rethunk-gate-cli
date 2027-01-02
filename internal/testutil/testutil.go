@@ -132,19 +132,17 @@ func writeFile(t *testing.T, path, body string, perm os.FileMode) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(body), perm); err != nil {
+	// A fork that starts while the file is open for writing can keep a copy of
+	// the descriptor past the parent's vfork return: Linux wakes the parent at
+	// exec's mm_release, before the child closes its close-on-exec fds. Exec of
+	// the file then fails with ETXTBSY. Holding the fork lock across the open
+	// means no child can inherit the descriptor at all.
+	syscall.ForkLock.Lock()
+	err := os.WriteFile(path, []byte(body), perm)
+	syscall.ForkLock.Unlock()
+	if err != nil {
 		t.Fatal(err)
 	}
-	awaitForks()
-}
-
-// awaitForks returns once no fork that began before it is still running. A
-// child forked by a parallel test while the file was open for writing holds
-// that descriptor until it execs, and executing the file meanwhile fails with
-// ETXTBSY. os/exec holds syscall.ForkLock until the child has exec'd.
-func awaitForks() {
-	syscall.ForkLock.Lock()
-	syscall.ForkLock.Unlock() //nolint:staticcheck // the lock is the barrier; nothing runs inside it
 }
 
 // Git runs git in dir under a config that cannot reach the developer's own and

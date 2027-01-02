@@ -7,7 +7,7 @@ import (
 )
 
 // A fixture is written while another goroutine may be forking; the write must
-// not return before that fork has exec'd, or the caller's exec can hit ETXTBSY.
+// not open the file until that fork is over, or the caller's exec can hit ETXTBSY.
 func TestWriteWaitsForAForkInFlight(t *testing.T) {
 	syscall.ForkLock.Lock()
 	done := make(chan struct{})
