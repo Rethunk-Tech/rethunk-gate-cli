@@ -176,9 +176,9 @@ type Config struct {
 	// all, it also locks a wrapped command.
 	LockScope string
 
-	// MaxLoad is the 1-minute loadavg above which a run waits before its
+	// MaxLoad is the count of busy CPUs above which a run waits before its
 	// first gate, and MaxLoadWait the longest it waits. Zero takes the app
-	// default (3 x the CPU count, 2m).
+	// default (half the CPU count, 2m).
 	MaxLoad     float64
 	MaxLoadWait time.Duration
 

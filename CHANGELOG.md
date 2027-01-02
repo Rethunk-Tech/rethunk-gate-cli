@@ -6,6 +6,9 @@ Notable changes to `gate`. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The load wait goes by idle CPU, not load average: a run waits while more than half the CPUs are busy. `max-load` and `GATE_MAX_LOAD` now count busy CPUs.
+
 ## [0.16.0] - 2026-12-31
 
 ### Added

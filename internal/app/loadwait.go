@@ -20,19 +20,18 @@ const (
 	// not hang the run.
 	loadWaitBound = 2 * time.Minute
 	loadWaitPoll  = time.Second
+	// idleSample is the window one busy-CPU reading covers.
+	idleSample = 100 * time.Millisecond
 	// loadWaitOffEnv disables the wait when on (envOn).
 	loadWaitOffEnv = "GATE_NO_LOAD_WAIT"
-	// loadMaxEnv sets the wait ceiling as an absolute 1-minute load average.
+	// loadMaxEnv sets the wait ceiling as an absolute count of busy CPUs.
 	loadMaxEnv = "GATE_MAX_LOAD"
 	// loadBoundEnv sets the longest wait, as a duration.
 	loadBoundEnv = "GATE_MAX_LOAD_WAIT"
-	// loadCeilingPerCPU is the default ceiling per CPU: a box runs gates fine
-	// well past load == nproc, and waiting at nproc stalls every run.
-	loadCeilingPerCPU = 3
 )
 
-// loadCeiling is the load above which a run waits: GATE_MAX_LOAD, else the
-// configured max-load, else loadCeilingPerCPU per CPU.
+// loadCeiling is the count of busy CPUs above which a run waits:
+// GATE_MAX_LOAD, else the configured max-load, else half the CPUs.
 func loadCeiling(e env.Env, configured float64, cpus int) float64 {
 	if v, err := strconv.ParseFloat(e.Getenv(loadMaxEnv), 64); err == nil && v > 0 {
 		return v
@@ -40,7 +39,7 @@ func loadCeiling(e env.Env, configured float64, cpus int) float64 {
 	if configured > 0 {
 		return configured
 	}
-	return float64(cpus * loadCeilingPerCPU)
+	return float64(cpus) / 2
 }
 
 // loadBound is the longest a run waits: GATE_MAX_LOAD_WAIT, else the
@@ -81,6 +80,52 @@ func runnable(line string, fallback float64) float64 {
 	return n
 }
 
+// busyCPUs is how many CPUs are not idle right now, sampled from /proc/stat
+// over idleSample, and the CPU count. A load average counts tasks blocked on
+// I/O and lags by a minute. Without /proc/stat nothing is busy.
+func busyCPUs() (float64, int) {
+	_, cpus := systemLoad()
+	before, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, cpus
+	}
+	time.Sleep(idleSample)
+	after, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, cpus
+	}
+	return busyShare(string(before), string(after)) * float64(cpus), cpus
+}
+
+// busyShare is the fraction of CPU time not idle or waiting on I/O between two
+// /proc/stat readings, 0 where they do not tell.
+func busyShare(before, after string) float64 {
+	t0, i0 := cpuTimes(before)
+	t1, i1 := cpuTimes(after)
+	if t1 <= t0 {
+		return 0
+	}
+	return min(1, max(0, 1-(i1-i0)/(t1-t0)))
+}
+
+// cpuTimes is the total and idle (idle + iowait) ticks of the first line of
+// /proc/stat. Guest time is already inside user, so only 8 fields count.
+func cpuTimes(stat string) (total, idle float64) {
+	line, _, _ := strings.Cut(stat, "\n")
+	fields := strings.Fields(line)
+	for i := 1; i < len(fields) && i <= 8; i++ {
+		n, err := strconv.ParseFloat(fields[i], 64)
+		if err != nil {
+			return 0, 0
+		}
+		total += n
+		if i == 4 || i == 5 {
+			idle += n
+		}
+	}
+	return total, idle
+}
+
 // overloaded is the decision: the 1-minute load average exceeds the CPU count.
 func overloaded(load float64, cpus int) bool {
 	return cpus > 0 && load > float64(cpus)
@@ -118,7 +163,7 @@ func newLoadWaiter(opts options, stderr io.Writer) *loadWaiter {
 	if opts.noLoadWait || envOn(opts.environ().Getenv, loadWaitOffEnv) {
 		return nil
 	}
-	return &loadWaiter{env: opts.environ(), stderr: stderr, quiet: opts.quiet, read: currentLoad, poll: loadWaitPoll, bound: loadBound(opts.environ(), opts.maxLoadWait), max: opts.maxLoad}
+	return &loadWaiter{env: opts.environ(), stderr: stderr, quiet: opts.quiet, read: busyCPUs, poll: loadWaitPoll, bound: loadBound(opts.environ(), opts.maxLoadWait), max: opts.maxLoad}
 }
 
 // wait holds the whole run back once, before its first gate: the first caller

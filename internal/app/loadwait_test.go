@@ -25,6 +25,14 @@ func TestRunnableReadsTheTasksRunningNow(t *testing.T) {
 	qt.Check(t, qt.Equals(runnable("1 1 1 x/9 7\n", 1), 1.0))
 }
 
+func TestBusyShareCountsIOWaitAsIdle(t *testing.T) {
+	t.Parallel()
+	before := "cpu  100 0 100 700 100 0 0 0 50 0\ncpu0 1 1 1 1\n"
+	qt.Check(t, qt.Equals(busyShare(before, "cpu  130 0 110 740 120 0 0 0 80 0\n"), 0.4))
+	qt.Check(t, qt.Equals(busyShare(before, before), 0.0))
+	qt.Check(t, qt.Equals(busyShare("", ""), 0.0))
+}
+
 func TestLoadWaiterWaitsOncePerRun(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
@@ -69,11 +77,11 @@ func TestLoadWaiterCeilingAndBound(t *testing.T) {
 		name, env        string
 		configured, want float64
 	}{
-		{"default", "", 0, 96},
+		{"default", "", 0, 16},
 		{"config", "", 32, 32},
 		{"env beats config", "50.5", 32, 50.5},
 		{"junk env falls back to config", "junk", 32, 32},
-		{"junk env falls back to default", "junk", 0, 96},
+		{"junk env falls back to default", "junk", 0, 16},
 	} {
 		setenv(t, loadMaxEnv, tc.env)
 		qt.Check(t, qt.Equals(loadCeiling(testEnv(t), tc.configured, 32), tc.want), qt.Commentf(tc.name))
@@ -103,10 +111,10 @@ func TestLoadWaiterCeilingAndBound(t *testing.T) {
 	reads := 0
 	w := &loadWaiter{
 		stderr: &out, poll: time.Millisecond, bound: time.Minute,
-		read: func() (float64, int) { reads++; return 90, 32 },
+		read: func() (float64, int) { reads++; return 16, 32 },
 	}
 	w.wait(testCtx(t))
-	qt.Check(t, qt.Equals(reads, 1), qt.Commentf("load 90 of 32 cpus is under 3x and must not wait"))
+	qt.Check(t, qt.Equals(reads, 1), qt.Commentf("half of 32 cpus busy must not wait"))
 }
 
 // The line names the load that held the run and the ceiling, and says when
